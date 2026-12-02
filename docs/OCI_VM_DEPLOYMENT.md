@@ -4,6 +4,8 @@ Follow the sections in order. Stop at the end of each section until its check pa
 
 The Vue app stays on Vercel at `app.arivusystems.com`. This runbook does not move it.
 
+AMDS and the inbound parser are not part of these pools. Deploy them as their own VMs with [OCI_AMDS_PARSER_DEPLOYMENT.md](./OCI_AMDS_PARSER_DEPLOYMENT.md). Do that after this runbook’s API load balancer and `api.arivusystems.com` are up.
+
 You do not change application code for a second API or a second Worker. OCI instance pools launch more copies of the same API process and the same Worker process. MongoDB and Redis stay single VMs. They are not in a pool.
 
 This path does not use Docker or Kubernetes.
@@ -729,7 +731,7 @@ STORAGE_SECRET_KEY=<secret>
 STORAGE_FORCE_PATH_STYLE=true
 PUPPETEER_EXECUTABLE_PATH=/usr/bin/google-chrome-stable
 SENTRY_DSN=<dsn-or-omit>
-AMDS_BASE_URL=<amds-origin>
+AMDS_BASE_URL=<amds-private-origin>
 AMDS_API_KEY=<amds-key>
 AMDS_WEBHOOK_SECRET=<shared-secret>
 ```
@@ -776,7 +778,7 @@ STORAGE_ACCESS_KEY=<secret>
 STORAGE_SECRET_KEY=<secret>
 STORAGE_FORCE_PATH_STYLE=true
 SENTRY_DSN=<dsn-or-omit>
-AMDS_BASE_URL=<amds-origin>
+AMDS_BASE_URL=<amds-private-origin>
 AMDS_API_KEY=<amds-key>
 AMDS_WEBHOOK_SECRET=<shared-secret>
 ```

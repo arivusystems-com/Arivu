@@ -1,0 +1,172 @@
+#cloud-config
+write_files:
+  - path: /usr/local/sbin/arivu-bootstrap.sh
+    owner: root:root
+    permissions: "0700"
+    content: |
+      #!/usr/bin/env bash
+      set -Eeuo pipefail
+      exec > >(tee -a /var/log/arivu-bootstrap.log) 2>&1
+
+      if [ -f /var/lib/arivu-bootstrap-ok ]; then
+        echo "Worker bootstrap already completed; skipping."
+        exit 0
+      fi
+
+      ROLE="worker"
+      RELEASE_TAG="v1.0.0"
+      REPO_URL="git@github.com:arivusystems-com/Arivu.git"
+      REGION="ap-hyderabad-1"
+      WORKER_ENV_SECRET_OCID="ocid1.vaultsecret.oc1.ap-hyderabad-1.amaaaaaan5rofsqahdtkjitndcxx2ngvbos5rhrnpqk6sdzo7capgc3v4jza"
+      GIT_KEY_SECRET_OCID="ocid1.vaultsecret.oc1.ap-hyderabad-1.amaaaaaan5rofsqayi5bln6of7pui7aclpjp3p77hq4ihxmm2uzulfrn4fnq"
+      GITHUB_ED25519_FINGERPRINT="SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU"
+
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update
+      apt-get install -y build-essential python3 ca-certificates curl gnupg git openssh-client sudo
+
+      node_ok=0
+      if command -v node >/dev/null 2>&1; then
+        if node -e 'const p=process.versions.node.split(".").map(Number); process.exit(p[0]===22 && p[1]>=12 ? 0 : 1)'; then
+          node_ok=1
+        fi
+      fi
+      if [ "$node_ok" -ne 1 ]; then
+        curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+        apt-get install -y nodejs
+      fi
+      node -e 'const p=process.versions.node.split(".").map(Number); if (!(p[0]===22 && p[1]>=12)) process.exit(1)'
+      node --version
+
+      if [ ! -x /root/bin/oci ]; then
+        bash -c "$(curl -fsSL https://raw.githubusercontent.com/oracle/oci-cli/master/scripts/install/install.sh)" -- --accept-all-defaults --exec-dir /root/bin
+      fi
+      test -x /root/bin/oci
+
+      id -u arivu >/dev/null 2>&1 || useradd --system --create-home --home-dir /opt/arivu --shell /usr/sbin/nologin arivu
+      install -d -o arivu -g arivu -m 0750 /opt/arivu /etc/arivu
+      install -d -o arivu -g arivu -m 0700 /opt/arivu/.ssh
+
+      fetch_secret() {
+        local secret_id="$1" dest="$2" owner="$3" group="$4" mode="$5" tmp
+        tmp="$(mktemp)"
+        if ! /root/bin/oci secrets secret-bundle get \
+          --auth instance_principal \
+          --region "$REGION" \
+          --secret-id "$secret_id" \
+          --query 'data."secret-bundle-content".content' \
+          --raw-output | base64 -d > "$tmp"; then
+          rm -f "$tmp"
+          echo "Secret retrieval failed for requested secret; value withheld."
+          return 1
+        fi
+        if [ ! -s "$tmp" ]; then
+          rm -f "$tmp"
+          echo "Retrieved secret was empty; value withheld."
+          return 1
+        fi
+        install -o "$owner" -g "$group" -m "$mode" "$tmp" "$dest"
+        rm -f "$tmp"
+      }
+
+      fetch_secret "$GIT_KEY_SECRET_OCID" /opt/arivu/.ssh/id_ed25519 arivu arivu 0600
+      fetch_secret "$WORKER_ENV_SECRET_OCID" /etc/arivu/worker.env root arivu 0640
+
+      # Obtain GitHub's public Ed25519 host key, then verify its fingerprint
+      # against the value pinned above before trusting it.
+      scan_file="$(mktemp)"
+      trap 'rm -f "${scan_file:-}"' EXIT
+      ssh-keyscan -T 10 -t ed25519 github.com > "$scan_file" 2>/dev/null
+      fingerprint="$(ssh-keygen -lf "$scan_file" -E sha256 | awk 'NR==1 {print $2}')"
+      if [ "$fingerprint" != "$GITHUB_ED25519_FINGERPRINT" ]; then
+        echo "GitHub SSH host-key fingerprint mismatch; refusing to clone."
+        exit 1
+      fi
+      install -o arivu -g arivu -m 0644 "$scan_file" /opt/arivu/.ssh/known_hosts
+      rm -f "$scan_file"
+      scan_file=""
+
+      install -d -o arivu -g arivu -m 0755 /opt/arivu/src
+      if [ -e /opt/arivu/src/.git ] || [ -n "$(find /opt/arivu/src -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+        echo "Source directory already contains files; refusing to overwrite it."
+        exit 1
+      fi
+
+      sudo -u arivu env HOME=/opt/arivu \
+        GIT_SSH_COMMAND='ssh -i /opt/arivu/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/opt/arivu/.ssh/known_hosts' \
+        git clone --branch "$RELEASE_TAG" --depth 1 "$REPO_URL" /opt/arivu/src
+
+      sudo -u arivu env HOME=/opt/arivu NPM_CONFIG_CACHE=/opt/arivu/.npm \
+        npm ci --omit=dev --prefix /opt/arivu/src/server
+
+      cat > /etc/systemd/system/arivu-worker.service <<'UNIT'
+      [Unit]
+      Description=Arivu Worker
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      Type=simple
+      User=arivu
+      Group=arivu
+      WorkingDirectory=/opt/arivu/src/server
+      EnvironmentFile=/etc/arivu/worker.env
+      ExecStart=/usr/bin/node worker.js
+      Restart=on-failure
+      RestartSec=5
+      LimitNOFILE=65535
+      NoNewPrivileges=true
+
+      [Install]
+      WantedBy=multi-user.target
+      UNIT
+
+      systemctl daemon-reload
+      systemctl enable --now arivu-worker
+
+      # A running systemd process alone does not prove successful initialization.
+      required_logs=(
+        "MongoDB connected"
+        "Scheduled jobs started"
+        "Email queue worker is running"
+        "Inbound email worker is running"
+        "Import CSV worker is running"
+        "Analytics execute worker is running"
+        "Analytics schedule worker is running"
+        "Campaign send worker is running"
+        "AI embed worker is running"
+        "Tally sync worker is running"
+        "Telephony worker is running"
+      )
+
+      for attempt in $(seq 1 90); do
+        systemctl is-active --quiet arivu-worker || {
+          journalctl -u arivu-worker -n 80 --no-pager
+          echo "Worker service exited before initialization completed."
+          exit 1
+        }
+
+        journal="$(journalctl -u arivu-worker --no-pager -o cat 2>/dev/null || true)"
+        all_ready=1
+        for expected in "${required_logs[@]}"; do
+          if ! grep -Fq "$expected" <<< "$journal"; then
+            all_ready=0
+            break
+          fi
+        done
+
+        if [ "$all_ready" -eq 1 ]; then
+          install -d -m 0755 /var/lib
+          touch /var/lib/arivu-bootstrap-ok
+          echo "Worker startup checks passed."
+          exit 0
+        fi
+        sleep 2
+      done
+
+      journalctl -u arivu-worker -n 100 --no-pager
+      echo "Worker startup checks timed out; success marker not created."
+      exit 1
+
+runcmd:
+  - ["/usr/local/sbin/arivu-bootstrap.sh"]
