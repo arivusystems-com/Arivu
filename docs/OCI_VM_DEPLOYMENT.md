@@ -35,25 +35,28 @@ Numbers are section numbers.
 14. Legacy quote/invoice migration
 15. Increase API pool to 2
 16. Increase Worker pool to 2
-17. Consider autoscaling later
+17. Metric autoscaling (optional)
+18. Deploy a later release (after go-live)
+
+Section 19 (what stays manual) is reference only.
 
 Do not raise the API pool above 1 until section 14 has finished. There is no production env template in git (`server/.env.example` is the development template). Section 8 is the complete production environment.
 
 ## What you are building
 
-| Order | What you create in OCI | How many | Public internet |
-|------:|------------------------|----------|-----------------|
-| 1 | Compartment `arivu-production` | 1 | — |
-| 2 | Network (VCN, subnets, NAT, service gateway) | 1 | — |
-| 3 | Bastion | 1 | You connect through Oracle. Port 22 is not open to the world. |
-| 4 | MongoDB VM | 1 | Private |
-| 5 | Redis VM | 1 | Private |
-| 6 | Object Storage bucket | 1 | Private bucket |
-| 7 | Vault secrets for the API env, the Worker env, and the git deploy key | 3 | — |
-| 8 | API instance pool | Start at 1 instance. Grow to 2 only after smoke tests and the legacy quote/invoice migration. | Private. The load balancer calls port 5000. |
-| 9 | Worker instance pool | Start at 1 instance. Grow to 2 after the API pool is at 2. | Private. No load balancer. |
-| 10 | Load balancer | 1 | HTTPS 443 |
-| 11 | DNS `api.arivusystems.com` | 1 | Points at the load balancer |
+| Section | What you create in OCI | How many | Public internet |
+|--------:|------------------------|----------|-----------------|
+| 0 | Compartment `arivu-production` | 1 | — |
+| 1 | Network (VCN, subnets, NAT, service gateway) | 1 | — |
+| 2 | Bastion | 1 | You connect through Oracle. Port 22 is not open to the world. |
+| 3 | MongoDB VM | 1 | Private |
+| 4 | Redis VM | 1 | Private |
+| 5 | Object Storage bucket | 1 | Private bucket |
+| 6 | Vault secrets for the API env, the Worker env, and the git deploy key | 3 | — |
+| 9 | API instance pool | Start at 1 instance. Grow to 2 only after smoke tests and the legacy quote/invoice migration. | Private. The load balancer calls port 5000. |
+| 10 | Worker instance pool | Start at 1 instance. Grow to 2 after the API pool is at 2. | Private. No load balancer. |
+| 11 | Load balancer | 1 | HTTPS 443 |
+| 12 | DNS `api.arivusystems.com` | 1 | Points at the load balancer |
 
 An instance pool is a group that keeps a chosen number of identical VMs running. The template for those VMs is an instance configuration. Adding API #2 or Worker #2 means raising that number from 1 to 2. You do not create those VMs by hand.
 
@@ -568,6 +571,11 @@ write_files:
       set -euo pipefail
       exec > >(tee -a /var/log/arivu-bootstrap.log) 2>&1
 
+      if [ -f /var/lib/arivu-bootstrap-ok ]; then
+        echo "Bootstrap already completed; skipping."
+        exit 0
+      fi
+
       ROLE="api"
       RELEASE_TAG="<release-tag>"
       REPO_URL="git@github.com:<org>/<repo>.git"
@@ -575,6 +583,7 @@ write_files:
       API_ENV_SECRET_OCID="<ocid1.vaultsecret...>"
       WORKER_ENV_SECRET_OCID="<ocid1.vaultsecret...>"
       GIT_KEY_SECRET_OCID="<ocid1.vaultsecret...>"
+      GITHUB_ED25519_FINGERPRINT="SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU"
 
       export DEBIAN_FRONTEND=noninteractive
       apt-get update
@@ -601,8 +610,9 @@ write_files:
       fi
 
       if [ ! -x /root/bin/oci ]; then
-        bash -c "$(curl -fsSL https://raw.githubusercontent.com/oracle/oci-cli/master/scripts/install.sh)" -- --accept-all-defaults
+        bash -c "$(curl -fsSL https://raw.githubusercontent.com/oracle/oci-cli/master/scripts/install/install.sh)" -- --accept-all-defaults --exec-dir /root/bin
       fi
+      test -x /root/bin/oci
 
       id -u arivu >/dev/null 2>&1 || useradd --system --create-home --home-dir /opt/arivu --shell /usr/sbin/nologin arivu
       install -d -o arivu -g arivu -m 0750 /opt/arivu /etc/arivu
@@ -611,20 +621,39 @@ write_files:
       fetch_secret() {
         local secret_id="$1" dest="$2" owner="$3" group="$4" mode="$5" tmp
         tmp="$(mktemp)"
-        /root/bin/oci secrets secret-bundle get \
+        if ! /root/bin/oci secrets secret-bundle get \
           --auth instance_principal \
           --region "$REGION" \
           --secret-id "$secret_id" \
           --query 'data."secret-bundle-content".content' \
-          --raw-output | base64 -d > "$tmp"
+          --raw-output | base64 -d > "$tmp"; then
+          rm -f "$tmp"
+          echo "Secret retrieval failed for requested secret; value withheld."
+          return 1
+        fi
+        if [ ! -s "$tmp" ]; then
+          rm -f "$tmp"
+          echo "Retrieved secret was empty; value withheld."
+          return 1
+        fi
         install -o "$owner" -g "$group" -m "$mode" "$tmp" "$dest"
         rm -f "$tmp"
       }
 
-      fetch_secret "$GIT_KEY_SECRET_OCID" /opt/arivu/.ssh/id_ed25519 arivu arivu 600
-      ssh-keyscan -t ed25519 github.com > /opt/arivu/.ssh/known_hosts
-      chown arivu:arivu /opt/arivu/.ssh/known_hosts
-      chmod 644 /opt/arivu/.ssh/known_hosts
+      fetch_secret "$GIT_KEY_SECRET_OCID" /opt/arivu/.ssh/id_ed25519 arivu arivu 0600
+
+      # Verify GitHub's host key against the pinned fingerprint before trusting it.
+      scan_file="$(mktemp)"
+      trap 'rm -f "${scan_file:-}"' EXIT
+      ssh-keyscan -T 10 -t ed25519 github.com > "$scan_file" 2>/dev/null
+      fingerprint="$(ssh-keygen -lf "$scan_file" -E sha256 | awk 'NR==1 {print $2}')"
+      if [ "$fingerprint" != "$GITHUB_ED25519_FINGERPRINT" ]; then
+        echo "GitHub SSH host-key fingerprint mismatch; refusing to clone."
+        exit 1
+      fi
+      install -o arivu -g arivu -m 0644 "$scan_file" /opt/arivu/.ssh/known_hosts
+      rm -f "$scan_file"
+      scan_file=""
 
       if [ "$ROLE" = "api" ]; then
         fetch_secret "$API_ENV_SECRET_OCID" /etc/arivu/api.env root arivu 640
@@ -641,7 +670,12 @@ write_files:
       fi
 
       install -d -o arivu -g arivu -m 0755 /opt/arivu/src
-      sudo -u arivu HOME=/opt/arivu GIT_SSH_COMMAND="ssh -i /opt/arivu/.ssh/id_ed25519 -o IdentitiesOnly=yes" \
+      if [ -e /opt/arivu/src/.git ] || [ -n "$(find /opt/arivu/src -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+        echo "Source directory already contains files; refusing to overwrite it."
+        exit 1
+      fi
+      sudo -u arivu env HOME=/opt/arivu \
+        GIT_SSH_COMMAND='ssh -i /opt/arivu/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/opt/arivu/.ssh/known_hosts' \
         git clone --branch "$RELEASE_TAG" --depth 1 "$REPO_URL" /opt/arivu/src
       sudo -u arivu HOME=/opt/arivu NPM_CONFIG_CACHE=/opt/arivu/.npm \
         npm ci --omit=dev --prefix /opt/arivu/src/server
@@ -671,12 +705,49 @@ write_files:
 
       systemctl daemon-reload
       systemctl enable --now "$UNIT_NAME"
+
+      # Success marker only after the service proves it initialized.
+      if [ "$ROLE" = "worker" ]; then
+        required_logs=(
+          "MongoDB connected"
+          "Scheduled jobs started"
+          "Email queue worker is running"
+          "Inbound email worker is running"
+          "Import CSV worker is running"
+          "Analytics execute worker is running"
+          "Analytics schedule worker is running"
+          "Campaign send worker is running"
+          "AI embed worker is running"
+          "Tally sync worker is running"
+          "Telephony worker is running"
+        )
+        all_ready=0
+        for attempt in $(seq 1 90); do
+          systemctl is-active --quiet "$UNIT_NAME" || { journalctl -u "$UNIT_NAME" -n 80 --no-pager; exit 1; }
+          journal="$(journalctl -u "$UNIT_NAME" --no-pager -o cat 2>/dev/null || true)"
+          all_ready=1
+          for expected in "${required_logs[@]}"; do
+            grep -Fq "$expected" <<< "$journal" || { all_ready=0; break; }
+          done
+          [ "$all_ready" -eq 1 ] && break
+          sleep 2
+        done
+        [ "$all_ready" -eq 1 ] || { journalctl -u "$UNIT_NAME" -n 100 --no-pager; exit 1; }
+      else
+        for attempt in $(seq 1 90); do
+          curl -fsS http://127.0.0.1:5000/health/ready >/dev/null 2>&1 && break
+          sleep 2
+        done
+        curl -fsS http://127.0.0.1:5000/health/ready >/dev/null
+      fi
+
+      install -d -m 0755 /var/lib
       touch /var/lib/arivu-bootstrap-ok
 runcmd:
   - [/usr/local/sbin/arivu-bootstrap.sh]
 ```
 
-Make a second copy for the Worker. In that copy set `ROLE="worker"` and leave the other lines the same. If the git host is not GitHub, change `ssh-keyscan` and `REPO_URL` to that host.
+Make a second copy for the Worker. In that copy set `ROLE="worker"` and leave the other lines the same. If the git host is not GitHub, change `ssh-keyscan`, `REPO_URL`, and `GITHUB_ED25519_FINGERPRINT` to that host's published Ed25519 fingerprint. The fingerprint is pinned, so the bootstrap refuses to clone if it does not match.
 
 `git clone` of a tag needs the tag to exist on the remote before you create the pool.
 
@@ -866,7 +937,7 @@ sudo journalctl -u arivu-worker -n 80 --no-pager
 node -p "process.versions.node"
 ```
 
-Logs must include Mongo connected, scheduled jobs started, and the Bull consumers (email, inbound email, import, campaign, analytics). If Redis is down the process exits. `node -p "process.versions.node"` must be `22.12.0` or newer on the Node 22 line. The Worker uses the same `REDIS_URL` as the API.
+Logs must include `MongoDB connected`, `Scheduled jobs started`, and the Bull consumers: email, inbound email, import CSV, analytics execute, analytics schedule, campaign send, AI embed, Tally sync, and telephony. If Redis is down the process exits. `node -p "process.versions.node"` must be `22.12.0` or newer on the Node 22 line. The Worker uses the same `REDIS_URL` as the API.
 
 There is no port to curl. The Worker does not listen for HTTP. Chrome is not installed here, and the Worker env has no `PUPPETEER_EXECUTABLE_PATH`.
 
@@ -944,7 +1015,7 @@ The load balancer probe is `GET /health/ready` (and liveness is `GET /health/liv
 - `GET /health/status` returns **404** in production unless `HEALTH_DETAILS_TOKEN` is set on the API env, then requires `Authorization: Bearer <token>` (or `X-Health-Token`). It never includes the MongoDB host.
 - `GET /health/mailroom-metrics` returns **404** in production unless `MAILROOM_METRICS_TOKEN` is set, then requires `Authorization: Bearer <token>` or `X-Metrics-Token`.
 
-`GET /internal/notifications/health` returns 403 in production unless `INTERNAL_HEALTH_TOKEN` matches. That token is optional.
+`GET /internal/notifications/health` returns 403 in production unless `INTERNAL_HEALTH_TOKEN` is set and matches the `token` query parameter or the `X-Internal-Token` header. Without the token it is off in production.
 
 | Check | Pass |
 |-------|------|
