@@ -477,10 +477,11 @@ HTTP Request
 | `/api/auth/login` | POST | `{ user, organization, token }` — includes legacy `permissions`, `allowedApps` |
 | `/api/auth/google/status` | GET | `{ enabled }` — true when `GOOGLE_LOGIN_*` env is configured |
 | `/api/auth/google` | GET | Redirects to Google OAuth (`openid email profile` only) |
-| `/api/auth/google/callback` | GET | Verifies Google identity → links `User.authIdentities` → redirects to client `/login` with session transfer hash (same session shape as password login) |
+| `/api/auth/google/callback` | GET | Verifies Google identity, admits one session, redirects to `/login#gx=` with a 60-second single-use code |
+| `/api/auth/google/exchange` | POST | `{ code }` → same JSON as `POST /api/auth/login`. Deletes the code. Does not admit another session |
 | `/api/users/profile` | GET | Refreshes user + org; Pinia + localStorage |
 
-**Google Sign-In (CRM web, login only):** Authentication method for existing admin-provisioned users. Requires Google `email_verified`. Matches by linked `authIdentities` (`provider: google`, `subject`) then by verified email. Does **not** create users, orgs, seats, roles, or tenants. Password login unchanged. Dedicated env: `GOOGLE_LOGIN_CLIENT_ID`, `GOOGLE_LOGIN_CLIENT_SECRET`, `GOOGLE_LOGIN_REDIRECT_URI` — never reuse Calendar/Gmail OAuth clients or tokens (CASA-safe: no Gmail/restricted scopes on the login client).
+**Google Sign-In (CRM web, login only):** Authentication method for existing admin-provisioned users. Requires Google `email_verified`. Matches by linked `authIdentities` (`provider: google`, `subject`) then by verified email. Does **not** create users, orgs, seats, roles, or tenants. Password login unchanged. Dedicated env: `GOOGLE_LOGIN_CLIENT_ID`, `GOOGLE_LOGIN_CLIENT_SECRET`, `GOOGLE_LOGIN_REDIRECT_URI` — never reuse Calendar/Gmail OAuth clients or tokens (CASA-safe: no Gmail/restricted scopes on the login client). The callback stores the login payload on the master Mongo connection under a SHA-256 of a 60-second code and redirects with `#gx=` only. `POST /api/auth/google/exchange` deletes that row, checks `expiresAt`, and validates the stored JWT through the existing session checks (user, organization, revocation, session version) before returning the password-login JSON. `#ld_session=` remains the handoff for invite acceptance, trial setup, and instance-host redirects.
 
 **Client:** `Authorization: Bearer <token>` via `apiClient`. Token on `auth.user.token`.  
 **Store access:** Prefer `authRegistry` `useAuthStore` — no static import cycles.

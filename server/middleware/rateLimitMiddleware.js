@@ -502,6 +502,34 @@ const authTokenActionLimiter = rateLimit({
     }
 });
 
+// Google login exchange. Key by IP + code hash so the raw code is never the limiter key.
+const googleExchangeLimiter = rateLimit({
+    windowMs: AUTH_TOKEN_ACTION_RATE_LIMIT_WINDOW_MS,
+    max: AUTH_TOKEN_ACTION_RATE_LIMIT_MAX_REQUESTS,
+    ...rateLimitHeadersAndStore('google-exchange', AUTH_TOKEN_ACTION_RATE_LIMIT_WINDOW_MS, AUTH_RATE_LIMIT_REDIS_FAILURE_MODE),
+    message: {
+        error: 'Too many Google sign-in attempts, please try again later.',
+        code: 'GOOGLE_EXCHANGE_LIMIT_EXCEEDED'
+    },
+    handler: makeRateLimitHandler('google-exchange', {
+        error: 'Too many Google sign-in attempts, please try again later.',
+        code: 'GOOGLE_EXCHANGE_LIMIT_EXCEEDED'
+    }),
+    skip: (req) => {
+        if (SECURITY_DISABLED) {
+            return true;
+        }
+        return process.env.NODE_ENV !== 'production';
+    },
+    keyGenerator: (req) => {
+        const code = String(req.body?.code || '').trim();
+        const codeKey = code
+            ? crypto.createHash('sha256').update(code).digest('hex').slice(0, 16)
+            : 'missing';
+        return `google-exchange:ip:${getClientIp(req)}:code:${codeKey}`;
+    }
+});
+
 // Strict rate limiter for registration
 const registrationLimiter = rateLimit({
     windowMs: 60 * 60 * 1000, // 1 hour
@@ -875,6 +903,7 @@ module.exports = {
     authLimiter,
     passwordResetLimiter,
     authTokenActionLimiter,
+    googleExchangeLimiter,
     registrationLimiter,
     sensitiveOperationLimiter,
     searchLimiter,

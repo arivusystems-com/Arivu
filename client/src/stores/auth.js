@@ -595,6 +595,38 @@ export const useAuthStore = defineStore('auth', {
             }
         },
 
+        /**
+         * Redeem a one-time Google exchange code. The code stays in the request body
+         * and is never written to store state, storage, or logs.
+         */
+        async redeemGoogleExchangeCode(code) {
+            this.loading = true;
+            this.error = null;
+            this.sessionLimit = null;
+            try {
+                const response = await fetch(getApiUrlForFetch('/api/auth/google/exchange'), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                    body: JSON.stringify({ code })
+                });
+                let data = null;
+                try {
+                    data = await response.json();
+                } catch (_parseError) {
+                    data = null;
+                }
+                if (!response.ok || !data?.token || !data?._id) {
+                    return false;
+                }
+                this._applyAuthenticatedSession(data, 'login', { authMethod: data.authMethod || 'google' });
+                return true;
+            } catch (_error) {
+                return false;
+            } finally {
+                this.loading = false;
+            }
+        },
+
     _applyAuthenticatedSession(data, endpoint, options = {}) {
             this.sessionLimit = null;
             this.setUser(data);
