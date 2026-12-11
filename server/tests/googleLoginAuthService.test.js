@@ -1,12 +1,13 @@
 'use strict';
 
+const { describe, it, afterEach } = require('node:test');
 const assert = require('assert');
 const {
   isGoogleLoginConfigured,
   getGoogleLoginConfig,
   LOGIN_SCOPES,
   GENERIC_PROVISION_MESSAGE,
-  encodeTransferPayload,
+  buildGoogleExchangeRedirect,
   encodeSessionLimitPayload
 } = require('../services/googleLoginAuthService');
 
@@ -50,19 +51,12 @@ describe('googleLoginAuthService', () => {
     assert.match(GENERIC_PROVISION_MESSAGE, /provisioned/i);
   });
 
-  it('encodes transfer payload with user token', () => {
-    const encoded = encodeTransferPayload({
-      _id: 'u1',
-      email: 'a@b.com',
-      token: 'jwt',
-      organization: { _id: 'o1', name: 'Org' },
-      authMethod: 'google'
-    });
-    const parsed = JSON.parse(decodeURIComponent(Buffer.from(encoded, 'base64').toString('utf8')));
-    assert.strictEqual(parsed.user.token, 'jwt');
-    assert.strictEqual(parsed.user._id, 'u1');
-    assert.strictEqual(parsed.organization._id, 'o1');
-    assert.strictEqual(parsed.authMethod, 'google');
+  it('redirects Google success with a short code and no session payload', () => {
+    const url = buildGoogleExchangeRedirect('abcDEF123_-xyz');
+    assert.match(url, /#gx=abcDEF123_-xyz$/);
+    assert.equal(url.includes('ld_session'), false);
+    assert.equal(url.includes('eyJ'), false);
+    assert.ok(url.length < 500);
   });
 
   it('encodes session limit payload', () => {

@@ -11,9 +11,12 @@ const {
   resolveLoginUserFromGoogleIdentity,
   persistGoogleLink,
   buildClientLoginRedirect,
-  encodeTransferPayload,
+  buildGoogleExchangeRedirect,
   encodeSessionLimitPayload
 } = require('../services/googleLoginAuthService');
+const { issueGoogleLoginExchange, redeemGoogleLoginExchange } = require('../services/googleLoginExchangeService');
+
+const GENERIC_EXCHANGE_MESSAGE = 'Google sign-in expired. Continue with Google to try again.';
 
 function redirectProvisionError(res, reason, req) {
   securityLogger.logAuthEvent('GOOGLE_LOGIN_FAILED', {
@@ -123,19 +126,37 @@ exports.handleGoogleLoginCallback = async (req, res) => {
       return redirectProvisionError(res, finalized.body?.code || 'LOGIN_FAILED', req);
     }
 
-    const transfer = encodeTransferPayload(finalized.sessionPayload);
-    return res.redirect(
-      buildClientLoginRedirect({}, `ld_session=${encodeURIComponent(transfer)}`)
-    );
-  } catch (err) {
-    console.error('[GoogleLogin] callback error:', err);
+    const issued = await issueGoogleLoginExchange(finalized.sessionPayload);
+    return res.redirect(buildGoogleExchangeRedirect(issued.rawCode));
+  } catch (_err) {
     securityLogger.logAuthEvent('GOOGLE_LOGIN_FAILED', {
       reason: 'SERVER_ERROR',
-      detail: err.message,
       ip: req.ip,
       userAgent: req.get('user-agent')
     });
     return res.redirect(buildClientLoginRedirect({ google_auth: 'error' }));
+  }
+};
+
+/**
+ * POST /api/auth/google/exchange — redeem a single-use code for the login payload.
+ * Does not admit a session. Unknown, expired, used, and revoked codes share one response.
+ */
+exports.redeemGoogleLoginExchange = async (req, res) => {
+  try {
+    const result = await redeemGoogleLoginExchange(req.body?.code);
+    if (!result.ok) {
+      return res.status(401).json({
+        code: 'GOOGLE_EXCHANGE_INVALID',
+        message: GENERIC_EXCHANGE_MESSAGE
+      });
+    }
+    return res.json(result.sessionPayload);
+  } catch (_err) {
+    return res.status(401).json({
+      code: 'GOOGLE_EXCHANGE_INVALID',
+      message: GENERIC_EXCHANGE_MESSAGE
+    });
   }
 };
 

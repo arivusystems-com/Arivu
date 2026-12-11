@@ -17,6 +17,7 @@ import {
   isOrganizationTrialExpired
 } from '@/utils/trialStatus'
 import { isAuthLifecyclePublicRoute } from '@/utils/standaloneRoutes'
+import { stripGoogleExchangeFromLocation } from '@/utils/googleExchangeHandoff'
 
 const routes = [
   {
@@ -2277,6 +2278,8 @@ const getDefaultRoute = (authStore) => {
 
 // Add debug logging and permission checks
 router.beforeEach(async (to, from, next) => {
+  stripGoogleExchangeFromLocation()
+
   const authStore = useAuthStore()
 
   // Cross-host session transfer (accept-invite / login instance hop) must run

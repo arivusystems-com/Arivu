@@ -425,25 +425,12 @@ function buildClientLoginRedirect(query = {}, hash = null) {
   return url.toString();
 }
 
-function encodeTransferPayload(sessionPayload) {
-  const {
-    organization = null,
-    trial = null,
-    instance = null,
-    onboarding = null,
-    authMethod = 'google',
-    ...userFields
-  } = sessionPayload || {};
-  const payload = {
-    user: userFields,
-    organization,
-    trial,
-    instance,
-    onboarding,
-    transferredAt: Date.now(),
-    authMethod
-  };
-  return Buffer.from(encodeURIComponent(JSON.stringify(payload)), 'utf8').toString('base64');
+function buildGoogleExchangeRedirect(rawCode) {
+  const code = String(rawCode || '').trim();
+  if (!code) {
+    return buildClientLoginRedirect({ google_auth: 'error' });
+  }
+  return buildClientLoginRedirect({}, `gx=${encodeURIComponent(code)}`);
 }
 
 function encodeSessionLimitPayload(body) {
@@ -462,7 +449,7 @@ module.exports = {
   resolveLoginUserFromGoogleIdentity,
   persistGoogleLink,
   buildClientLoginRedirect,
-  encodeTransferPayload,
+  buildGoogleExchangeRedirect,
   encodeSessionLimitPayload,
   getOrgUserModel
 };

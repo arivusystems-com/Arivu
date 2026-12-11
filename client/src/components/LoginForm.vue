@@ -11,6 +11,7 @@ import {
 import { useAuthStore } from '@/stores/authRegistry';
 import { isOrganizationTrialExpired } from '@/utils/trialStatus';
 import { getApiUrlForFetch } from '@/config/apiBase';
+import { takeGoogleExchangeCode } from '@/utils/googleExchangeHandoff';
 
 const emit = defineEmits(['settling']);
 
@@ -289,6 +290,20 @@ watch(showSessionLimit, (visible) => {
   if (!visible) confirmSessionId.value = null;
 });
 
+const completeGoogleExchange = async (code) => {
+  redirecting.value = true;
+  const ok = await authStore.redeemGoogleExchangeCode(code);
+  if (!ok) {
+    redirecting.value = false;
+    authStore.error = t('auth.googleExchangeExpired');
+    void loadGoogleLoginStatus();
+    return;
+  }
+  await authStore.syncI18nFromOrganization();
+  await syncTrialBeforeRoute();
+  await completeSuccessfulLogin();
+};
+
 onMounted(() => {
   const queryEmail = String(route.query.email || '').trim();
   if (queryEmail) {
@@ -296,6 +311,11 @@ onMounted(() => {
   }
   if (String(route.query.verified || '') === '1') {
     loginNotice.value = t('auth.verifyEmailLoginNotice');
+  }
+  const exchangeCode = takeGoogleExchangeCode();
+  if (exchangeCode) {
+    void completeGoogleExchange(exchangeCode);
+    return;
   }
   applyGoogleAuthQuery();
   void loadGoogleLoginStatus();

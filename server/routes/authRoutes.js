@@ -10,7 +10,8 @@ const {
 const {
     getGoogleLoginStatus,
     startGoogleLogin,
-    handleGoogleLoginCallback
+    handleGoogleLoginCallback,
+    redeemGoogleLoginExchange
 } = require('../controllers/googleLoginAuthController');
 const {
     validateInvite,
@@ -26,7 +27,8 @@ const {
     authLimiter, 
     registrationLimiter, 
     passwordResetLimiter,
-    authTokenActionLimiter
+    authTokenActionLimiter,
+    googleExchangeLimiter
 } = require('../middleware/rateLimitMiddleware');
 const { progressiveAuthThrottle } = require('../middleware/progressiveAuthThrottleMiddleware');
 const { protect } = require('../middleware/authMiddleware');
@@ -56,6 +58,7 @@ router.post('/login/continue', progressiveAuthThrottle, authLimiter, continueLog
 router.get('/google/status', authLimiter, getGoogleLoginStatus);
 router.get('/google', progressiveAuthThrottle, authLimiter, startGoogleLogin);
 router.get('/google/callback', progressiveAuthThrottle, authLimiter, handleGoogleLoginCallback);
+router.post('/google/exchange', googleExchangeLimiter, redeemGoogleLoginExchange);
 
 router.get('/sessions', optionalAuth, authLimiter, listAuthSessions);
 router.delete('/sessions/:sessionId', optionalAuth, authLimiter, revokeAuthSession);
