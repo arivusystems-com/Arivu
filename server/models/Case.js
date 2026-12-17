@@ -271,7 +271,8 @@ const CaseSchema = new Schema(
     },
     deletedAt: { type: Date, default: null, index: true },
     deletedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
-    deletionReason: { type: String, trim: true, maxlength: 500 }
+    deletionReason: { type: String, trim: true, maxlength: 500 },
+    importHistoryId: { type: Schema.Types.ObjectId, ref: 'ImportHistory', default: null, index: true }
   },
   { timestamps: true }
 );

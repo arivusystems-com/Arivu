@@ -211,10 +211,6 @@
     "message": "Campi: Nome, Email, Telefono, Azienda, ecc.",
     "description": "Auto-migrated from universalImportModal"
   },
-  "universalImportModalImportCustomerContactsLeadsAndProspects": {
-    "message": "Importa contatti, lead e potenziali clienti dei clienti",
-    "description": "Auto-migrated from universalImportModal"
-  },
   "universalImportModalChooseWhichModuleYouWantTo": {
     "message": "Scegli in quale modulo desideri importare i dati",
     "description": "Auto-migrated from universalImportModal"
@@ -1101,5 +1097,25 @@
   "importAiMappingFailed": {
     "message": "Could not suggest field mappings with AI",
     "description": "Import AI mapping error"
+  },
+  "universalImportModalImportPeopleDescription": {
+    "message": "Import people, contacts, and prospects",
+    "description": "Import wizard module picker: People module description"
+  },
+  "universalImportModalNoModulesAvailable": {
+    "message": "You don't have permission to import into any module. Ask an admin to grant access.",
+    "description": "Import wizard module picker: empty state when the user can't import into any module"
+  },
+  "universalImportModalImportCasesDescription": {
+    "message": "Import support cases",
+    "description": "Import wizard module picker: Cases module description"
+  },
+  "importDupPresetItemName": {
+    "message": "Item name",
+    "description": "Duplicate check preset label for Items imports"
+  },
+  "universalImportModalImportItemsDescription": {
+    "message": "Import products and services into your catalog",
+    "description": "Import wizard module picker: Items module description"
   }
 }

@@ -286,6 +286,8 @@ const ItemSchema = new Schema({
     mergedInto: { type: Schema.Types.ObjectId, ref: 'Item', default: null, index: true },
     mergedAt: { type: Date, default: null },
     mergedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+
+    importHistoryId: { type: Schema.Types.ObjectId, ref: 'ImportHistory', default: null, index: true },
 }, {
     timestamps: true // Automatically handles 'createdAt' and 'updatedAt'
 });

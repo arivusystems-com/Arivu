@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const { wrapTenantModel } = require('../utils/tenantModelProxy');
+const { SUPPORTED_MODULES } = require('../services/import/importConstants');
 const Schema = mongoose.Schema;
 
 const ImportHistorySchema = new Schema({
@@ -11,7 +12,7 @@ const ImportHistorySchema = new Schema({
   },
   module: {
     type: String,
-    enum: ['contacts', 'deals', 'tasks', 'organizations'],
+    enum: SUPPORTED_MODULES,
     required: true
     // index: true removed - using compound indexes below instead
   },

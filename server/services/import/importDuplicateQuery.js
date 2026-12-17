@@ -2,6 +2,8 @@ const People = require('../../models/People');
 const Deal = require('../../models/Deal');
 const Task = require('../../models/Task');
 const Organization = require('../../models/Organization');
+const Case = require('../../models/Case');
+const Item = require('../../models/Item');
 const {
   DUPLICATE_CHECK_OR_CHUNK,
   DUPLICATE_CHECK_IN_CHUNK,
@@ -141,19 +143,21 @@ function buildDealsDuplicateQuery(row, fieldMapping, checkFields, organizationId
   return { query, matchedFields, canCheck };
 }
 
-function buildTasksDuplicateQuery(row, fieldMapping, checkFields, organizationId) {
-  const query = { organizationId };
-  const matchedFields = [];
-  let canCheck = true;
+function buildFieldEqualityDuplicateQuery(module, scope = {}) {
+  return (row, fieldMapping, checkFields, organizationId) => {
+    const query = { organizationId, ...scope };
+    const matchedFields = [];
+    let canCheck = true;
 
-  for (const checkField of checkFields) {
-    const raw = mapCsvField(row, fieldMapping, checkField);
-    if (!applyQueryField(query, 'tasks', checkField, raw, matchedFields)) {
-      canCheck = false;
+    for (const checkField of checkFields) {
+      const raw = mapCsvField(row, fieldMapping, checkField);
+      if (!applyQueryField(query, module, checkField, raw, matchedFields)) {
+        canCheck = false;
+      }
     }
-  }
 
-  return { query, matchedFields, canCheck };
+    return { query, matchedFields, canCheck };
+  };
 }
 
 function buildOrganizationsDuplicateQuery(row, fieldMapping, checkFields, organizationId, crmBaseQuery) {
@@ -185,7 +189,20 @@ const MODULE_HANDLERS = {
   tasks: {
     Model: Task,
     defaultCheckFields: ['title'],
-    buildQuery: buildTasksDuplicateQuery,
+    buildQuery: buildFieldEqualityDuplicateQuery('tasks'),
+  },
+  // Wizard equality for cases and items. The duplicate engine runs in the row
+  // processor after lookup ids are resolved. Default rules key on caseId / item_code,
+  // which imports never carry, so this path still serves the wizard's check fields.
+  cases: {
+    Model: Case,
+    defaultCheckFields: ['title'],
+    buildQuery: buildFieldEqualityDuplicateQuery('cases', { deletedAt: null }),
+  },
+  items: {
+    Model: Item,
+    defaultCheckFields: ['item_name'],
+    buildQuery: buildFieldEqualityDuplicateQuery('items', { deletedAt: null, mergedInto: null }),
   },
   organizations: {
     Model: Organization,
@@ -479,7 +496,6 @@ async function findImportDuplicate({
   if (
     engineModule === 'people'
     || engineModule === 'organizations'
-    || engineModule === 'items'
     || engineModule === 'deals'
     || engineModule === 'tasks'
   ) {
@@ -496,9 +512,6 @@ async function findImportDuplicate({
             candidate.first_name = firstName;
             candidate.last_name = lastName;
             candidate.name = [firstName, lastName].filter(Boolean).join(' ');
-          } else if (engineModule === 'items' && cond.field === 'item_name') {
-            candidate.item_name = mapCsvField(row, fieldMapping, 'item_name')
-              || mapCsvField(row, fieldMapping, 'name');
           } else if (engineModule === 'organizations' && cond.field === 'taxId') {
             candidate.taxId = mapCsvField(row, fieldMapping, 'taxId')
               || mapCsvField(row, fieldMapping, 'tax_id');

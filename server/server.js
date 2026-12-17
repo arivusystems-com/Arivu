@@ -332,6 +332,7 @@ app.use('/api/astra/studio', astraStudioRoutes);
 app.use('/api/connectors/tally/agent', tallyAgentRoutes);
 app.use('/api/connectors/tally', tallyConnectorRoutes);
 app.use('/api/helpdesk/cases', caseRoutes);
+app.use('/api/helpdesk/csv', require('./routes/helpdeskImportRoutes'));
 app.use('/api/helpdesk/articles', helpdeskArticlesRoutes);
 app.use('/api/marketing/campaigns', marketingCampaignRoutes);
 app.use('/api/marketing/audiences', marketingAudienceRoutes);

@@ -1,6 +1,7 @@
 /**
  * Client-side import mapping template utilities (mirrors server/utils/importMappingTemplateUtils.js).
  */
+import { getModuleLabelKey } from '@/utils/navigationLabels';
 
 export function normalizeImportFieldToken(s) {
   return String(s || '')
@@ -220,15 +221,46 @@ export function buildAutoImportFieldMapping(csvHeaders, fields) {
   return mapping;
 }
 
-export const ENTITY_TYPE_TO_IMPORT_MODULE = {
-  Contacts: 'contacts',
-  Deals: 'deals',
-  Tasks: 'tasks',
-  Organizations: 'organizations',
-};
+/**
+ * Importable modules in display order. `entityType` is the import wizard identity,
+ * `importModule` the server import key, `moduleKey` the platform module (labels, permissions).
+ * `apiBase` is the CSV route namespace that enforces the owning app.
+ * Must stay aligned with server SUPPORTED_MODULES, CREATE_ONLY_IMPORT_MODULES and route permissions.
+ */
+export const IMPORT_MODULES = Object.freeze([
+  { entityType: 'Contacts', importModule: 'contacts', moduleKey: 'people', appKey: null, apiBase: '/csv', supportsUpdate: true, listPath: '/people' },
+  { entityType: 'Organizations', importModule: 'organizations', moduleKey: 'organizations', appKey: null, apiBase: '/csv', supportsUpdate: true, listPath: '/organizations' },
+  { entityType: 'Deals', importModule: 'deals', moduleKey: 'deals', appKey: 'SALES', apiBase: '/csv', supportsUpdate: true, listPath: '/deals' },
+  { entityType: 'Tasks', importModule: 'tasks', moduleKey: 'tasks', appKey: null, apiBase: '/csv', supportsUpdate: true, listPath: '/tasks' },
+  { entityType: 'Cases', importModule: 'cases', moduleKey: 'cases', appKey: 'HELPDESK', apiBase: '/helpdesk/csv', supportsUpdate: false, listPath: '/helpdesk/cases' },
+  { entityType: 'Items', importModule: 'items', moduleKey: 'items', appKey: 'SALES', apiBase: '/csv', supportsUpdate: false, listPath: '/items' },
+]);
+
+export const ENTITY_TYPE_TO_IMPORT_MODULE = Object.freeze(
+  Object.fromEntries(IMPORT_MODULES.map((m) => [m.entityType, m.importModule]))
+);
+
+export function getImportModuleConfig(entityType) {
+  return IMPORT_MODULES.find((m) => m.entityType === entityType) || null;
+}
+
+/** Lookup by server import key (ImportHistory.module). */
+export function getImportModuleConfigByImportModule(importModule) {
+  return IMPORT_MODULES.find((m) => m.importModule === importModule) || null;
+}
+
+/** Navigation label key for a server import key; history rows may still carry the legacy `people` alias. */
+export function importModuleLabelKey(importModule) {
+  const moduleKey = getImportModuleConfigByImportModule(importModule)?.moduleKey || importModule;
+  return getModuleLabelKey(moduleKey);
+}
 
 export function importModuleForEntityType(entityType) {
   return ENTITY_TYPE_TO_IMPORT_MODULE[entityType] || null;
+}
+
+export function importModuleKeyForEntityType(entityType) {
+  return getImportModuleConfig(entityType)?.moduleKey || null;
 }
 
 /**

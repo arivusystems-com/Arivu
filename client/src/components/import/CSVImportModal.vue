@@ -138,7 +138,7 @@
             id="import-csv-title"
             class="shrink-0 truncate text-base font-semibold leading-snug text-gray-900 dark:text-white sm:max-w-[11rem] lg:max-w-[13rem]"
           >
-            {{ t('import.cSVImportModalImportEntity', { entityType }) }}
+            {{ t('import.cSVImportModalImportEntity', { entityType: entityLabel }) }}
           </h2>
 
           <nav
@@ -1129,9 +1129,11 @@ import {
   buildAutoImportFieldMapping,
   buildColumnRulesFromFieldMapping,
   buildFieldMappingSnapshot,
-  importModuleForEntityType,
+  ENTITY_TYPE_TO_IMPORT_MODULE,
+  getImportModuleConfig,
   normalizeImportFieldToken,
 } from '@/utils/importMappingTemplate';
+import { getModuleLabelKey } from '@/utils/navigationLabels';
 import { useAuthStore } from '@/stores/auth';
 import { ref, reactive, computed, watch, toRef, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import apiClient from '@/utils/apiClient';
@@ -1147,7 +1149,7 @@ const props = defineProps({
   entityType: {
     type: String,
     required: true,
-    validator: (value) => ['Contacts', 'Deals', 'Tasks', 'Organizations'].includes(value)
+    validator: (value) => Object.hasOwn(ENTITY_TYPE_TO_IMPORT_MODULE, value)
   },
   fileName: {
     type: String,
@@ -1267,7 +1269,9 @@ watch(templateApplyReport, (report) => {
 const totalWizardSteps = 5;
 const wizardStepNumber = computed(() => props.wizardStepOffset + step.value);
 
-const importModuleKey = computed(() => importModuleForEntityType(props.entityType));
+const importModuleConfig = computed(() => getImportModuleConfig(props.entityType));
+const importModuleKey = computed(() => importModuleConfig.value.importModule);
+const entityLabel = computed(() => t(getModuleLabelKey(importModuleConfig.value.moduleKey)));
 
 const canCreateImportTemplate = computed(() => authStore.hasPermission('imports', 'create'));
 
@@ -1494,8 +1498,10 @@ function applyDuplicatePolicyFromTemplate(policy) {
       availableFields.value.some((af) => af.value === f)
     );
   }
-  if (policy.duplicateAction === 'update' || policy.duplicateAction === 'skip') {
-    duplicateAction.value = policy.duplicateAction;
+  if (policy.duplicateAction === 'update' && importModuleConfig.value.supportsUpdate) {
+    duplicateAction.value = 'update';
+  } else if (policy.duplicateAction === 'update' || policy.duplicateAction === 'skip') {
+    duplicateAction.value = 'skip';
   }
   duplicateData.value = null;
 }
@@ -1968,18 +1974,21 @@ const duplicateHasAnyMatches = computed(() =>
 const duplicateExistingActionOptions = computed(() => {
   if (!duplicateData.value) return [];
   const existingCount = duplicateExistingCount.value;
-  return [
+  const options = [
     {
       value: 'skip',
       label: t('import.cSVImportModalSkipDuplicates'),
       hint: t('import.importDuplicateSkipExistingHint', { count: existingCount }),
     },
-    {
+  ];
+  if (importModuleConfig.value.supportsUpdate) {
+    options.push({
       value: 'update',
       label: t('import.cSVImportModalUpdateExistingRecords'),
       hint: t('import.importDuplicateUpdateExistingHint', { count: existingCount }),
-    },
-  ];
+    });
+  }
+  return options;
 });
 
 const showFooterBack = computed(() =>
@@ -2116,11 +2125,20 @@ function buildDuplicateCompositePresets(entityType, mapped) {
         recommended: false,
       });
     }
-  } else if (entityType === 'Tasks') {
+  } else if (entityType === 'Tasks' || entityType === 'Cases') {
     if (mapped.has('title')) {
       presets.push({
         value: 'title',
         label: t('import.importDupPresetTitle'),
+        description: t('import.importDupDescRecommended'),
+        recommended: true,
+      });
+    }
+  } else if (entityType === 'Items') {
+    if (mapped.has('item_name')) {
+      presets.push({
+        value: 'item_name',
+        label: t('import.importDupPresetItemName'),
         description: t('import.importDupDescRecommended'),
         recommended: true,
       });
@@ -2269,7 +2287,7 @@ function readFileAsText(file) {
 async function stageSelectedFile(file) {
   try {
     stagingUploading.value = true;
-    const staged = await stageCsvForImport(file);
+    const staged = await stageCsvForImport(file, importModuleConfig.value.apiBase);
     stagingId.value = staged.stagingId;
     csvHeaders.value = staged.headers || [];
     preview.value = staged.preview || [];
@@ -2496,13 +2514,8 @@ const checkDuplicates = async () => {
     showFieldDropdown.value = false;
     await scrollToDuplicateScanSection();
 
-    const entityTypeMap = {
-      'Contacts': 'contacts',
-      'Deals': 'deals',
-      'Tasks': 'tasks',
-      'Organizations': 'organizations'
-    };
-    const endpoint = `/csv/check-duplicates/${entityTypeMap[props.entityType] || 'contacts'}`;
+    const { apiBase, importModule } = importModuleConfig.value;
+    const endpoint = `${apiBase}/check-duplicates/${importModule}`;
     
     const response = await apiClient.post(endpoint, {
       fieldMapping: fieldMapping,
@@ -2551,17 +2564,12 @@ const performImport = async () => {
     importProgress.value = { processed: 0, total: totalRows.value };
     activeImportId.value = null;
 
-    const entityTypeMap = {
-      'Contacts': 'contacts',
-      'Deals': 'deals',
-      'Tasks': 'tasks',
-      'Organizations': 'organizations'
-    };
-    const endpoint = `/csv/import/${entityTypeMap[props.entityType] || 'contacts'}`;
+    const { apiBase, importModule, supportsUpdate } = importModuleConfig.value;
+    const endpoint = `${apiBase}/import/${importModule}`;
     
     const importWithDuplicateCheck = shouldCheckDuplicates.value && !!duplicateData.value;
-    const resolvedDuplicateAction = importWithDuplicateCheck
-      ? (duplicateAction.value === 'update' ? 'update' : 'skip')
+    const resolvedDuplicateAction = importWithDuplicateCheck && supportsUpdate && duplicateAction.value === 'update'
+      ? 'update'
       : 'skip';
 
     const config = {
@@ -2607,7 +2615,7 @@ const performImport = async () => {
       activeImportsStore.trackImport({
         importId,
         fileName: fileName.value,
-        module: entityTypeMap[props.entityType] || 'contacts',
+        module: importModule,
         total: importProgress.value.total,
       });
       activeImportsStore.pinImportToModal(importId);
@@ -2666,14 +2674,8 @@ watch(importResults, (results) => {
   if (!results) return;
   // Background jobs dispatch from activeImports when the job finishes.
   if (activeImportId.value) return;
-  const entityTypeMap = {
-    Contacts: 'contacts',
-    Deals: 'deals',
-    Tasks: 'tasks',
-    Organizations: 'organizations',
-  };
   dispatchImportListRefresh({
-    module: entityTypeMap[props.entityType] || 'contacts',
+    module: importModuleKey.value,
     status: 'completed',
   });
 });

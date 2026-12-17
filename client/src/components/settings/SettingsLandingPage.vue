@@ -16,7 +16,6 @@
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
           <input
-            ref="searchInputRef"
             v-model="searchQuery"
             type="search"
             class="h-10 w-full rounded-lg border border-neutral-200 bg-white pl-9 pr-16 text-sm text-neutral-900 outline-none placeholder:text-neutral-400 focus:border-primary-400 focus:ring-2 focus:ring-primary-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:focus:border-primary-500 dark:focus:ring-primary-900/40"
@@ -152,7 +151,7 @@ import {
   getSettingsHubCatalog,
   searchSettingsCatalog,
 } from '@/utils/settingsCatalog';
-import { computed, h, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, h, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/authRegistry';
@@ -164,7 +163,6 @@ const { recentIds, record } = useRecentSettingsTabs();
 
 const searchQuery = ref('');
 const activeHitIndex = ref(0);
-const searchInputRef = ref(null);
 
 const settingsAccessCtx = computed(() => ({
   isOwner: !!authStore.user?.isOwner,
@@ -240,27 +238,6 @@ function selectActiveHit() {
   const hit = searchHits.value[activeHitIndex.value];
   if (hit) navigateToEntry(hit);
 }
-
-function isTypingTarget(el) {
-  if (!el || !(el instanceof HTMLElement)) return false;
-  const tag = el.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
-}
-
-function onSlashKey(event) {
-  if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
-  if (isTypingTarget(event.target)) return;
-  event.preventDefault();
-  searchInputRef.value?.focus();
-}
-
-onMounted(() => {
-  window.addEventListener('keydown', onSlashKey);
-});
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', onSlashKey);
-});
 
 // --- Icons (same set as before; keyed for catalog reuse) ---
 const ProfileIcon = () => h('svg', { fill: 'none', stroke: 'currentColor', viewBox: '0 0 24 24' }, [

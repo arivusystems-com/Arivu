@@ -62,6 +62,7 @@ export function confirmAction(options) {
     confirmActionState.title = opts.title || t('actions.confirm');
     confirmActionState.message = message;
     confirmActionState.confirmLabel = opts.confirmLabel || inferConfirmLabel(message, tone);
+    confirmActionState.cancelLabel = opts.cancelLabel || '';
     confirmActionState.tone = tone;
     confirmActionState.mode = 'boolean';
     confirmActionState.resolving = resolve;

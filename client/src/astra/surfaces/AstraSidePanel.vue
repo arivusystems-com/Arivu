@@ -9,7 +9,7 @@
       leave-to-class="opacity-0"
     >
       <button
-        v-if="panelOpen && isSheetLayout"
+        v-if="panelVisible && isSheetLayout"
         type="button"
         class="fixed inset-0 z-[9005] bg-black/40 dark:bg-black/55"
         :aria-label="t('actions.close')"
@@ -26,7 +26,7 @@
       :leave-to-class="panelMotion?.leaveTo"
     >
       <div
-        v-if="panelOpen"
+        v-if="panelVisible"
         class="fixed z-[9010]"
         :class="isSheetLayout
           ? 'inset-x-0 bottom-0 top-auto flex h-[min(85dvh,780px)] max-h-[92dvh] flex-col'
@@ -531,6 +531,12 @@ import {
   captureAstraVoiceStarted,
 } from '@/config/posthogAi';
 import { playAstraIntroResolveSound, playAstraIntroSound } from '@/utils/astraIntroSound';
+import {
+  astraSurfaceHandoff,
+  FOCUS_ASTRA_COMPOSER_EVENT,
+  isAstraChatSurface,
+  publishAstraHandoff,
+} from '@/astra/astraSurfaceHandoff';
 
 interface PanelMessage {
   id: string;
@@ -583,6 +589,8 @@ const {
 } = useAstraConversations();
 
 const panelOpen = ref(false);
+const onAstraChat = computed(() => isAstraChatSurface(route));
+const panelVisible = computed(() => panelOpen.value && !onAstraChat.value);
 const showAstraIntro = ref(false);
 const draft = ref('');
 const messages = ref<PanelMessage[]>([]);
@@ -944,7 +952,7 @@ function persistPanelOpen(open: boolean) {
 }
 
 function syncAssistantRail({ animate = true }: { animate?: boolean } = {}) {
-  const open = Boolean(panelOpen.value);
+  const open = Boolean(panelVisible.value);
   const sheet = isSheetLayout.value;
   const inset = shellPaddingPx();
   const gap = interPanelGapPx();
@@ -1280,14 +1288,51 @@ async function onOpenConversation(id: string) {
 
 function onOpenFullCopilot() {
   historyMenuOpen.value = false;
-  closePanel();
   void router.push({ name: 'astra' });
+}
+
+let appliedPageHandoffToken = 0;
+
+function publishPanelHandoff(includeDraft: boolean) {
+  const hasThread = Boolean(conversationId.value)
+    || messages.value.length > 0
+    || draft.value.trim().length > 0;
+  if (!hasThread) return;
+  publishAstraHandoff({
+    source: 'panel',
+    conversationId: conversationId.value,
+    title: conversationTitle.value,
+    draft: draft.value,
+    includeDraft,
+    messages: messages.value.map((message) => ({ ...message })),
+  });
+}
+
+function applyPageHandoff() {
+  const handoff = astraSurfaceHandoff.value;
+  if (!handoff || handoff.source !== 'page') return;
+  if (handoff.token === appliedPageHandoffToken) return;
+  if (onAstraChat.value || asking.value) return;
+  appliedPageHandoffToken = handoff.token;
+  if (!panelOpen.value) return;
+  conversationId.value = handoff.conversationId;
+  conversationTitle.value = handoff.title || '';
+  messages.value = handoff.messages.map((message) => ({ ...message }));
+  if (handoff.includeDraft) draft.value = handoff.draft;
+  historyMenuOpen.value = false;
+  void nextTick(() => autoGrow());
 }
 
 function onOpenAssistantEvent(ev: Event) {
   const path = String(route.path || '');
   if (path.startsWith('/live-chat') || path.startsWith('/telephony') || path.startsWith('/portal')) return;
   if (!authStore.isAuthenticated || authStore.isExternalUser) return;
+  if (onAstraChat.value) {
+    window.dispatchEvent(new CustomEvent(FOCUS_ASTRA_COMPOSER_EVENT, {
+      detail: (ev instanceof CustomEvent && ev.detail && typeof ev.detail === 'object') ? ev.detail : {},
+    }));
+    return;
+  }
   if (showAstraIntro.value) return;
 
   const detail = (ev && typeof ev === 'object' && 'detail' in ev && ev.detail && typeof ev.detail === 'object')
@@ -1325,7 +1370,7 @@ function onOpenAssistantEvent(ev: Event) {
 loadStoredPanelWidth();
 
 watch(
-  () => [panelOpen.value, panelWidthPx.value, isSheetLayout.value],
+  () => [panelVisible.value, panelWidthPx.value, isSheetLayout.value],
   () => {
     syncAssistantRail({ animate: railSyncReady });
     railSyncReady = true;
@@ -1352,6 +1397,24 @@ watch(
     if (panelOpen.value) void loadRecommendations();
   },
 );
+
+watch(onAstraChat, (onChat, wasOnChat) => {
+  if (onChat && !wasOnChat) {
+    historyMenuOpen.value = false;
+    if (isListening.value) void toggleListening();
+    stopSpeaking();
+    publishPanelHandoff(true);
+  }
+  if (wasOnChat && !onChat) applyPageHandoff();
+});
+
+watch(asking, (isAsking, wasAsking) => {
+  if (wasAsking && !isAsking && onAstraChat.value) publishPanelHandoff(false);
+});
+
+watch(astraSurfaceHandoff, () => {
+  applyPageHandoff();
+});
 
 onMounted(() => {
   syncAssistantRail({ animate: false });

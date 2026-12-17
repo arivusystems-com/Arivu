@@ -105,8 +105,7 @@ describe('authStore.logout redirect', () => {
   async function logoutAndFlush(store: ReturnType<typeof useAuthStore>) {
     await store.logout();
     // logout() starts the router import without awaiting it.
-    await import('@/router');
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
   }
 
   it('revokes the token and redirects the production host to the canonical login', async () => {

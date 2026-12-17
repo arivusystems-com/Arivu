@@ -15,6 +15,7 @@ const {
   IMPORT_INLINE_MAX_ROWS,
   IMPORT_BATCH_SIZE,
   SUPPORTED_MODULES,
+  CREATE_ONLY_IMPORT_MODULES,
 } = require('./importConstants');
 const { validateFieldMappingForImport } = require('./importMappingTemplateService');
 const { sanitizeImportFieldDefaultValues } = require('../../utils/importFieldDefaults');
@@ -188,6 +189,14 @@ async function submitImportJob({ req, res, module }) {
   let importHistory = null;
   try {
     const config = parseImportConfig(req.body);
+    if (config.duplicateAction === 'update' && CREATE_ONLY_IMPORT_MODULES.includes(module)) {
+      res.status(400).json({
+        success: false,
+        code: 'IMPORT_UPDATE_NOT_SUPPORTED',
+        message: `Updating existing records is not supported when importing ${module}. Choose skip instead.`,
+      });
+      return;
+    }
     const organizationId = req.user.organizationId;
     const userId = req.user._id;
 

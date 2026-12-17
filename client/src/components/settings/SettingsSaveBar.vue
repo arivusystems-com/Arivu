@@ -71,8 +71,15 @@
 </template>
 
 <script setup>
-import { computed } from 'vue';
+import { computed, getCurrentInstance, onBeforeUnmount } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useRoute } from 'vue-router';
+import {
+  nextSettingsSaveBarId,
+  registerSettingsSaveBar,
+  settingsEditorSurface,
+  unregisterSettingsSaveBar
+} from '@/composables/useSettingsLeaveGuard';
 
 const props = defineProps({
   visible: {
@@ -117,9 +124,38 @@ const props = defineProps({
   }
 });
 
-defineEmits(['save', 'reset']);
+const emit = defineEmits(['save', 'reset']);
 
 const { t } = useI18n();
+const route = useRoute();
+const instance = getCurrentInstance();
+const barId = nextSettingsSaveBarId();
+let frozenSurface = settingsEditorSurface(route);
+
+function ownerDeactivated() {
+  let current = instance;
+  while (current) {
+    if (current.isDeactivated) return true;
+    current = current.parent;
+  }
+  return false;
+}
+
+registerSettingsSaveBar(barId, {
+  isDirty: () => props.visible,
+  isSaving: () => props.saving,
+  isSaveDisabled: () => props.saveDisabled,
+  surface: () => {
+    if (!ownerDeactivated()) frozenSurface = settingsEditorSurface(route);
+    return frozenSurface;
+  },
+  save: () => emit('save'),
+  discard: () => emit('reset')
+});
+
+onBeforeUnmount(() => {
+  unregisterSettingsSaveBar(barId);
+});
 
 const titleText = computed(() => props.error || t('settings.unsavedTitle'));
 const subtitleText = computed(() => {

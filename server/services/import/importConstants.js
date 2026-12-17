@@ -28,7 +28,10 @@ const IMPORT_RETRY_PROFILE = Object.freeze({
   removeOnFail: 500,
 });
 
-const SUPPORTED_MODULES = Object.freeze(['contacts', 'deals', 'tasks', 'organizations']);
+const SUPPORTED_MODULES = Object.freeze(['contacts', 'deals', 'tasks', 'organizations', 'cases', 'items']);
+
+/** Modules whose updates carry lifecycle rules (status transitions, SLA); import may only create. */
+const CREATE_ONLY_IMPORT_MODULES = Object.freeze(['cases', 'items']);
 
 module.exports = {
   IMPORT_QUEUE_NAME,
@@ -47,4 +50,5 @@ module.exports = {
   IMPORT_BASE_DIR,
   IMPORT_RETRY_PROFILE,
   SUPPORTED_MODULES,
+  CREATE_ONLY_IMPORT_MODULES,
 };

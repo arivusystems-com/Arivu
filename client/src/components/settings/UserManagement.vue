@@ -320,7 +320,7 @@ const stats = ref({
 const filters = ref({
   user: '',
   roleId: '',
-  status: 'active',
+  status: '',
   userType: '',
   lastLogin: '',
   createdAt: ''

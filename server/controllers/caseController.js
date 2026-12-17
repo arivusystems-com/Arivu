@@ -1,7 +1,6 @@
 const mongoose = require('mongoose');
 const Case = require('../models/Case');
 const User = require('../models/User');
-const TenantAppConfiguration = require('../models/TenantAppConfiguration');
 const { extractCustomFields, flattenCustomFieldsForResponse } = require('../utils/customFieldsExtractor');
 const {
   validateCaseRecordId,
@@ -29,12 +28,10 @@ const { fetchListMeta, sendListMetaResponse } = require('../utils/listMetaServic
 const {
   isValidCaseStatus,
   canTransitionCaseStatus,
-  createInitialSlaCycle,
   applyStatusToSlaCycle,
   createReopenedSlaState
 } = require('../services/caseLifecycleService');
 const {
-  finalizeCaseSlaOnCreate,
   applyCaseSlaLifecycle,
   recalculateCaseSlaTargets,
   reopenCaseSla,
@@ -46,12 +43,17 @@ const { applyCaseActivitySideEffects } = require('../services/caseAutoStatusServ
 const caseExecutionService = require('../services/caseExecutionService');
 const closedRecordsService = require('../services/closedRecordsService');
 const { assertRecordWritable } = require('../services/closedRecordsWriteGuard');
-
-function getActorDisplayName(user) {
-  if (!user) return 'System';
-  const fullName = [user.firstName, user.lastName].filter(Boolean).join(' ').trim();
-  return fullName || user.username || user.email || 'System';
-}
+const {
+  CASE_REF_LOOSE_TO_CANONICAL,
+  looseCaseFieldName,
+  normalizeCaseRequestBody,
+  getActorDisplayName,
+  ensureOwnerInOrg,
+  isValidOptionalObjectId,
+  isAllowedEnumValue,
+  prepareCaseCreate,
+  persistNewCase,
+} = require('../services/caseCreationService');
 
 function enrichCaseListSlaFields(row) {
   const cycle = row?.currentSlaCycle;
@@ -63,41 +65,6 @@ function enrichCaseListSlaFields(row) {
   };
 }
 
-
-/**
- * "Contact Id" / "contactid" / "ContactId" → `contactid` (matches ModuleDefinition label-style keys).
- */
-function looseCaseFieldName(key) {
-  return String(key || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '');
-}
-
-const CASE_REF_LOOSE_TO_CANONICAL = {
-  contactid: 'contactId',
-  organizationrefid: 'organizationRefId',
-  assignedto: 'assignedTo'
-};
-
-/**
- * Module definitions / UIs may send `contactid`, "Contact Id", etc.; Case schema uses `contactId`.
- * Without this, extractCustomFields routes the wrong key into `customFields` and `contactId` stays null.
- */
-function normalizeCaseRequestBody(body) {
-  if (!body || typeof body !== 'object') return;
-  const keys = Object.keys(body);
-  for (const k of keys) {
-    if (!Object.prototype.hasOwnProperty.call(body, k)) continue;
-    const loose = looseCaseFieldName(k);
-    const canonical = CASE_REF_LOOSE_TO_CANONICAL[loose];
-    if (!canonical) continue;
-    if (k === canonical) continue;
-    if (!Object.prototype.hasOwnProperty.call(body, canonical) || body[canonical] == null || body[canonical] === '') {
-      body[canonical] = body[k];
-    }
-    delete body[k];
-  }
-}
 
 /** Legacy rows may only have IDs under customFields with odd keys; promote before populate. */
 function promoteCaseReferenceIdsFromCustomFields(doc) {
@@ -162,22 +129,8 @@ async function toPopulatedSafeObject(row) {
   return toSafeObject(row);
 }
 
-async function ensureOwnerInOrg(assignedTo, organizationId) {
-  if (!assignedTo || !mongoose.Types.ObjectId.isValid(assignedTo)) return false;
-  const user = await User.findOne({ _id: assignedTo, organizationId }).select('_id').lean();
-  return Boolean(user);
-}
-
 function buildSlaContextFromCasePayload(payload) {
   return buildSlaContextFromCase(payload);
-}
-
-function isValidOptionalObjectId(value) {
-  return value == null || value === '' || mongoose.Types.ObjectId.isValid(value);
-}
-
-function isAllowedEnumValue(value, allowed) {
-  return value == null || value === '' || allowed.includes(value);
 }
 
 const MUTABLE_CASE_FIELDS = new Set([
@@ -225,228 +178,32 @@ const MUTABLE_CASE_FIELDS = new Set([
 /** Reserved incoming keys to skip when merging `incoming` onto the document (extend if needed). */
 const CASE_INCOMING_ASSIGN_BLOCKED = new Set();
 
-async function loadChannelDefaults(organizationId, channel) {
-  if (!channel) return {};
-  const config = await TenantAppConfiguration.findOne({
-    organizationId,
-    appKey: 'HELPDESK'
-  })
-    .select('settings.helpdeskExecution.channelRules settings.channelRules')
-    .lean();
-  const channelRules =
-    config?.settings?.helpdeskExecution?.channelRules ||
-    config?.settings?.channelRules ||
-    {};
-  const rule = channelRules[channel] || channelRules[String(channel).toLowerCase()] || {};
-  return {
-    defaultCaseType: rule.defaultCaseType || null,
-    defaultPriority: rule.defaultPriority || null
-  };
-}
-
 exports.createCase = async (req, res) => {
   try {
-    stripClientSource(req.body);
-    normalizeCaseRequestBody(req.body);
-    const {
-      title,
-      description,
-      caseType,
-      priority,
-      status,
-      severity,
-      impact,
-      tags,
-      contactId,
-      organizationRefId,
-      requesterEmail,
-      requesterPhone,
-      preferredLanguage,
-      customerTier,
-      vipCustomer,
-      assignedTo,
-      channel,
-      relatedItemIds,
-      serialNumber,
-      warrantyStatus,
-      amcStatus,
-      productVersion,
-      environment,
-      caseNotes,
-      resolutionSummary,
-      rootCause,
-      resolutionCode,
-      closureNotes,
-      customerConfirmation,
-      preferredReplyChannel,
-      ccEmails,
-      team,
-      queue,
-      escalationLevel,
-      watchers,
-      siteVisitRequired,
-      technicianId,
-      visitDate,
-      visitStatus,
-      replacementRequired
-    } = req.body || {};
-
-    const resolvedChannel = channel || 'Internal';
-    const channelDefaults = await loadChannelDefaults(req.user.organizationId, resolvedChannel);
-    const resolvedCaseType = caseType || channelDefaults.defaultCaseType || 'Support Ticket';
-    const resolvedPriority = priority || channelDefaults.defaultPriority || 'Medium';
-
-    if (!title || !String(title).trim()) {
-      return res.status(400).json({ success: false, message: 'title is required' });
-    }
-
-    if (!isAllowedEnumValue(resolvedCaseType, CASE_TYPES)) {
-      return res.status(400).json({ success: false, message: 'Invalid caseType value' });
-    }
-    if (!isAllowedEnumValue(resolvedPriority, CASE_PRIORITIES)) {
-      return res.status(400).json({ success: false, message: 'Invalid priority value' });
-    }
-    if (!isAllowedEnumValue(resolvedChannel, CASE_CHANNELS)) {
-      return res.status(400).json({ success: false, message: 'Invalid channel value' });
-    }
-
-    if (!isValidOptionalObjectId(contactId) || !isValidOptionalObjectId(organizationRefId)) {
-      return res.status(400).json({ success: false, message: 'Invalid contactId or organizationRefId' });
-    }
-    const relatedItemsValidation = normalizeRelatedItemIds(relatedItemIds);
-    if (!relatedItemsValidation.valid) {
-      return res.status(400).json({ success: false, message: relatedItemsValidation.error });
-    }
-    const notesValidation = normalizeOptionalText(caseNotes, 4000);
-    if (!notesValidation.valid) {
-      return res.status(400).json({ success: false, message: notesValidation.error });
-    }
-    const descValidation = normalizeOptionalText(description, 20000);
-    if (!descValidation.valid) {
-      return res.status(400).json({ success: false, message: descValidation.error });
-    }
-    const resolutionValidation = normalizeOptionalText(resolutionSummary, 4000);
-    if (!resolutionValidation.valid) {
-      return res.status(400).json({ success: false, message: resolutionValidation.error });
-    }
-
-    const tagsNormalized = Array.isArray(tags)
-      ? [...new Set(tags.map((t) => String(t || '').trim()).filter(Boolean))].slice(0, 50)
-      : [];
-    const ccNormalized = Array.isArray(ccEmails)
-      ? [...new Set(ccEmails.map((t) => String(t || '').trim()).filter(Boolean))].slice(0, 50)
-      : [];
-
-    const resolvedAssignedTo = assignedTo || req.user._id;
-    const ownerExists = await ensureOwnerInOrg(resolvedAssignedTo, req.user.organizationId);
-    if (!ownerExists) {
-      return res.status(400).json({
-        success: false,
-        message: 'assignedTo must be an active user in your organization'
-      });
+    const organizationId = req.user.organizationId;
+    const requestedCaseId = req.body?.caseId ? String(req.body.caseId).trim() : '';
+    const { payload, error } = await prepareCaseCreate({
+      organizationId,
+      actor: req.user,
+      input: req.body,
+      source: 'ui'
+    });
+    if (error) {
+      return res.status(400).json({ success: false, message: error });
     }
 
     const { validateRecordAssignmentRequest } = require('../services/recordAssignmentService');
-    const ownerAssignCheck = await validateRecordAssignmentRequest(req, resolvedAssignedTo, { skipSelf: true });
+    const ownerAssignCheck = await validateRecordAssignmentRequest(req, payload.assignedTo, { skipSelf: true });
     if (ownerAssignCheck) {
       return res.status(ownerAssignCheck.status).json(ownerAssignCheck.body);
     }
 
-    if (status && !isValidCaseStatus(status)) {
-      return res.status(400).json({ success: false, message: 'Invalid status value' });
-    }
-
-    const normalizedStatus = status || 'New';
-    if ((normalizedStatus === 'Resolved' || normalizedStatus === 'Closed') && !String(resolutionSummary || '').trim()) {
-      return res.status(400).json({
-        success: false,
-        message: 'resolutionSummary is required when creating a Resolved or Closed case'
-      });
-    }
-    const cycle = createInitialSlaCycle(1, new Date());
-    const adjustedCycle = applyStatusToSlaCycle(cycle, normalizedStatus);
-
-    const { customFieldsSet } = extractCustomFields(req.body, Case);
-    const now = new Date();
-    let caseId = req.body?.caseId ? String(req.body.caseId).trim() : '';
-    if (!caseId) {
-      const { allocateRequired } = require('../services/moduleNumberingService');
-      caseId = await allocateRequired({
-        organizationId: req.user.organizationId,
-        moduleKey: 'cases',
-        at: now,
-      });
-    }
-    const actorName = getActorDisplayName(req.user);
-
-    const payload = {
-      organizationId: req.user.organizationId,
-      caseId,
-      title: String(title).trim(),
-      description: descValidation.value,
-      caseType: resolvedCaseType,
-      priority: resolvedPriority,
-      status: normalizedStatus,
-      severity: severity ? String(severity).trim() : null,
-      impact: impact ? String(impact).trim() : null,
-      tags: tagsNormalized,
-      contactId: contactId || null,
-      organizationRefId: organizationRefId || null,
-      requesterEmail: requesterEmail ? String(requesterEmail).trim() : null,
-      requesterPhone: requesterPhone ? String(requesterPhone).trim() : null,
-      preferredLanguage: preferredLanguage ? String(preferredLanguage).trim() : null,
-      customerTier: customerTier ? String(customerTier).trim() : null,
-      vipCustomer: Boolean(vipCustomer),
-      assignedTo: resolvedAssignedTo,
-      team: team ? String(team).trim() : null,
-      queue: queue ? String(queue).trim() : null,
-      escalationLevel: escalationLevel ? String(escalationLevel).trim() : null,
-      watchers: Array.isArray(watchers) ? watchers.filter((id) => mongoose.Types.ObjectId.isValid(id)) : [],
-      channel: resolvedChannel,
-      relatedItemIds: relatedItemsValidation.ids,
-      serialNumber: serialNumber ? String(serialNumber).trim() : null,
-      warrantyStatus: warrantyStatus ? String(warrantyStatus).trim() : null,
-      amcStatus: amcStatus ? String(amcStatus).trim() : null,
-      productVersion: productVersion ? String(productVersion).trim() : null,
-      environment: environment ? String(environment).trim() : null,
-      caseNotes: notesValidation.value,
-      resolutionSummary: resolutionValidation.value,
-      rootCause: rootCause ? String(rootCause).trim() : null,
-      resolutionCode: resolutionCode ? String(resolutionCode).trim() : null,
-      closureNotes: closureNotes ? String(closureNotes).trim() : null,
-      customerConfirmation: Boolean(customerConfirmation),
-      preferredReplyChannel: preferredReplyChannel ? String(preferredReplyChannel).trim() : null,
-      ccEmails: ccNormalized,
-      siteVisitRequired: Boolean(siteVisitRequired),
-      technicianId: mongoose.Types.ObjectId.isValid(technicianId) ? technicianId : null,
-      visitDate: visitDate ? new Date(visitDate) : null,
-      visitStatus: visitStatus ? String(visitStatus).trim() : null,
-      replacementRequired: Boolean(replacementRequired),
-      currentSlaCycle: adjustedCycle,
-      activities: [
-        {
-          activityType: 'case_created',
-          message: 'Case created',
-          internal: true,
-          metadata: {},
-          actorId: req.user._id,
-          actorName,
-          createdAt: now
-        }
-      ],
-      ...(Object.keys(customFieldsSet).length > 0 && { customFields: customFieldsSet }),
-      createdBy: req.user._id,
-      updatedBy: req.user._id
-    };
-
-    assignResolvedSource(payload, 'ui');
-
     try {
       const { evaluateDuplicates } = require('../services/duplicates');
       const dupResult = await evaluateDuplicates({
-        organizationId: req.user.organizationId,
+        organizationId,
         moduleKey: 'cases',
-        candidate: payload,
+        candidate: requestedCaseId ? { ...payload, caseId: requestedCaseId } : payload,
         emitEvent: true,
         triggeredBy: req.user._id,
         limit: 5,
@@ -466,13 +223,12 @@ exports.createCase = async (req, res) => {
       console.warn('[caseController.createCase] duplicate check failed:', dupErr.message);
     }
 
-    const created = await Case.create(payload);
-    created.currentSlaCycle = await finalizeCaseSlaOnCreate({
-      organizationId: req.user.organizationId,
-      caseRecord: created,
+    const created = await persistNewCase({
+      organizationId,
+      payload,
+      caseId: requestedCaseId,
       actorId: req.user._id
     });
-    await created.save();
     await caseExecutionService.onCaseCreated({
       caseRecord: created,
       actorId: req.user._id

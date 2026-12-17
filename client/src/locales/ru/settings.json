@@ -23653,5 +23653,29 @@
   "modFieldsNewActivity": {
     "message": "New activity",
     "description": "Default playbook activity title; the stored value stays New activity"
+  },
+  "leaveUnsavedTitle": {
+    "message": "Unsaved changes",
+    "description": "Title when leaving a settings page with unsaved edits"
+  },
+  "leaveUnsavedMessage": {
+    "message": "You have unsaved changes. Save them before leaving, or leave and discard them.",
+    "description": "Body when leaving a settings page with unsaved edits"
+  },
+  "leaveUnsavedDiscardMessage": {
+    "message": "You have unsaved changes. Leave this page and discard them?",
+    "description": "Body when save is unavailable and the user tries to leave settings"
+  },
+  "saveAndLeave": {
+    "message": "Save and leave",
+    "description": "Save settings edits and continue to the next page"
+  },
+  "leaveWithoutSaving": {
+    "message": "Leave without saving",
+    "description": "Discard settings edits and continue to the next page"
+  },
+  "stayOnPage": {
+    "message": "Stay",
+    "description": "Stay on the settings page and keep unsaved edits"
   }
 }

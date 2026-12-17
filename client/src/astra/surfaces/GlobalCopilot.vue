@@ -407,7 +407,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onBeforeUnmount, onErrorCaptured, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRoute, useRouter } from 'vue-router';
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 import {
   AcademicCapIcon,
   Bars3Icon,
@@ -432,6 +432,12 @@ import { useAstraAsk, type AstraProposal, type AstraSuggestion } from '@/astra/c
 import { useAstraConversations } from '@/astra/composables/useAstraConversations';
 import { useAstraStatusLine } from '@/astra/composables/useAstraStatusLine';
 import { useAstraVoice } from '@/astra/composables/useAstraVoice';
+import {
+  astraSurfaceHandoff,
+  FOCUS_ASTRA_COMPOSER_EVENT,
+  isAstraChatSurface,
+  publishAstraHandoff,
+} from '@/astra/astraSurfaceHandoff';
 import AstraMessageBlocks from '@/astra/blocks/AstraMessageBlocks.vue';
 import AstraAnswerBody from '@/astra/components/AstraAnswerBody.vue';
 import AstraConversationSidebar from '@/astra/components/AstraConversationSidebar.vue';
@@ -785,7 +791,7 @@ watch(
 );
 
 onActivated(() => {
-  restoreCanvasSessionIfNeeded();
+  if (!restoreCanvasSessionIfNeeded()) void applyPanelHandoff();
 });
 
 const draft = ref('');
@@ -1452,7 +1458,89 @@ async function onClearOlder() {
   if (conversationId.value && beforeIds.has(conversationId.value)) onNewChat();
 }
 
+let appliedPanelHandoffToken = 0;
+
+function publishPageHandoff() {
+  if (!isAstraChatSurface(route)) return;
+  publishAstraHandoff({
+    source: 'page',
+    conversationId: conversationId.value,
+    title: conversationTitle.value,
+    draft: draft.value,
+    includeDraft: true,
+    messages: messages.value.map((message) => ({ ...message })),
+  });
+}
+
+async function applyPanelHandoff() {
+  const handoff = astraSurfaceHandoff.value;
+  if (!handoff || handoff.source !== 'panel') return;
+  if (handoff.token === appliedPanelHandoffToken) return;
+  if (!isAstraChatSurface(route)) return;
+  appliedPanelHandoffToken = handoff.token;
+
+  const switching = (handoff.conversationId || undefined) !== conversationId.value
+    && (Boolean(handoff.conversationId) || handoff.messages.length > 0);
+  if (handoff.messages.length || switching) {
+    sidebarFilter.value = 'chats';
+    composerMode.value = 'ai';
+    viewMode.value = 'chat';
+    conversationId.value = handoff.conversationId;
+    if (handoff.title) conversationTitle.value = handoff.title;
+    if (handoff.messages.length) {
+      messages.value = handoff.messages.map((message) => ({
+        ...message,
+        role: message.role === 'assistant' ? 'assistant' : 'user',
+      }));
+    }
+    await scrollToEnd();
+  }
+  if (handoff.includeDraft && (switching || handoff.draft)) {
+    draft.value = handoff.draft;
+    await nextTick();
+    autoGrow();
+  }
+  if (handoff.includeDraft) {
+    await nextTick();
+    inputEl.value?.focus();
+  }
+}
+
+function onFocusAstraComposer(ev: Event) {
+  if (!isAstraChatSurface(route)) return;
+  const detail = (ev instanceof CustomEvent && ev.detail && typeof ev.detail === 'object')
+    ? ev.detail as { prompt?: string; autoAsk?: boolean }
+    : {};
+  const prompt = String(detail.prompt || '').trim();
+  if (prompt && detail.autoAsk) {
+    void ask(prompt);
+    return;
+  }
+  if (prompt) {
+    draft.value = prompt;
+    void nextTick(() => {
+      autoGrow();
+      inputEl.value?.focus();
+    });
+    return;
+  }
+  inputEl.value?.focus();
+}
+
+watch(astraSurfaceHandoff, () => {
+  void applyPanelHandoff();
+});
+
+onBeforeRouteLeave(() => {
+  publishPageHandoff();
+});
+
+onBeforeRouteUpdate((to) => {
+  if (isAstraChatSurface(route) && !isAstraChatSurface(to)) publishPageHandoff();
+});
+
 onMounted(async () => {
+  window.addEventListener(FOCUS_ASTRA_COMPOSER_EVENT, onFocusAstraComposer);
   window.addEventListener(ARIVU_OPEN_EMAIL_COMPOSE, onOpenEmailComposeEvent as EventListener);
   void refreshCanvasList();
   await Promise.all([
@@ -1519,6 +1607,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener(FOCUS_ASTRA_COMPOSER_EVENT, onFocusAstraComposer);
   window.removeEventListener(ARIVU_OPEN_EMAIL_COMPOSE, onOpenEmailComposeEvent as EventListener);
 });
 

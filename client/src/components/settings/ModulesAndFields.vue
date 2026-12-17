@@ -4096,7 +4096,7 @@ import { confirmAction } from '@/composables/useConfirmAction';
 
 import { ref, onMounted, onUnmounted, computed, watch, reactive, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRoute, useRouter } from 'vue-router';
+import { isNavigationFailure, NavigationFailureType, useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/authRegistry';
 import { Switch, Dialog, DialogPanel, DialogTitle, TransitionChild, TransitionRoot } from '@headlessui/vue';
 import apiClient from '@/utils/apiClient';
@@ -4889,20 +4889,21 @@ const getInitialTab = () => {
 };
 const activeTopTab = ref(getInitialTab());
 
-function setActiveTopTab(id) {
+async function setActiveTopTab(id) {
   const mod = selectedModule.value;
   if (!mod) return;
   const allowed = getAllowedTopTabs(mod.key);
   if (!allowed.includes(id)) return;
   const prev = activeTopTab.value;
   if (prev === id) return;
+  // Route before switching: the settings leave guard reads the current tab's dirty state
+  // and may cancel the switch.
+  const result = await router.replace({ query: { ...route.query, module: mod.key, field: editFields.value[selectedFieldIdx.value]?.key || '', mode: id, subtab: activeSubTab.value } });
+  if (isNavigationFailure(result, NavigationFailureType.aborted)) return;
   if (id === 'relationships') {
     ensureDefaultRelationshipsInState(mod);
   }
   activeTopTab.value = id;
-  // Update URL and localStorage immediately from click handler so the watcher doesn't trigger
-  // a route change (which can cause re-renders and the "two clicks / random tab" bug)
-  router.replace({ query: { ...route.query, module: mod.key, field: editFields.value[selectedFieldIdx.value]?.key || '', mode: id, subtab: activeSubTab.value } });
   try {
     localStorage.setItem(`arivu-modfields-tab-${mod.key}`, id);
   } catch (e) {}

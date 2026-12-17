@@ -415,6 +415,7 @@ import { useActiveImportsStore } from '@/stores/activeImports';
 import apiClient from '@/utils/apiClient';
 import { formatUserDate, formatNumber, formatTime as formatLocaleTime } from '@/utils/localeFormat';
 import { formatCurrencyValue, resolveOrgCurrencyCode } from '@/utils/currencyOptions';
+import { getImportModuleConfigByImportModule, importModuleLabelKey } from '@/utils/importMappingTemplate';
 
 const route = useRoute();
 const activeImportsStore = useActiveImportsStore();
@@ -422,21 +423,7 @@ const { openTab, findTabByPath, switchToTab, activeTabId, findTabById, closeTab 
 
 const IMPORTS_LIST_PATH = '/imports';
 
-const MODULE_LABEL_KEYS = {
-  contacts: 'navigation.modulePeople',
-  people: 'navigation.modulePeople',
-  deals: 'navigation.moduleDeals',
-  tasks: 'navigation.moduleTasks',
-  organizations: 'navigation.moduleOrganizations'
-};
-
-const MODULE_ROUTES = {
-  contacts: '/people',
-  people: '/people',
-  deals: '/deals',
-  tasks: '/tasks',
-  organizations: '/organizations'
-};
+const LEGACY_MODULE_ROUTES = { people: '/people' };
 
 const importRecord = ref(null);
 const loading = ref(true);
@@ -535,7 +522,9 @@ const tableHeaders = computed(() => {
     contacts: ['Name', 'Email', 'Phone', 'Company', 'Created At'],
     deals: ['Name', 'Amount', 'Stage', 'Status', 'Expected Close', 'Created At'],
     tasks: ['Title', 'Status', 'Priority', 'Due Date', 'Assigned To', 'Created At'],
-    organizations: ['Name', 'Industry', 'Website', 'Phone', 'Created At']
+    organizations: ['Name', 'Industry', 'Website', 'Phone', 'Created At'],
+    cases: ['Case ID', 'Title', 'Status', 'Priority', 'Created At'],
+    items: ['Item Code', 'Name', 'Type', 'Selling Price', 'Created At']
   };
   
   return headers[importRecord.value.module] || [];
@@ -568,7 +557,7 @@ const fetchImportDetails = async (silent = false) => {
 };
 
 const formatModule = (module) => {
-  const key = MODULE_LABEL_KEYS[module];
+  const key = importModuleLabelKey(module);
   return key ? t(key) : module.charAt(0).toUpperCase() + module.slice(1);
 };
 
@@ -678,6 +667,20 @@ const getRecordValue = (record, header) => {
       'Website': r => r.website || 'N/A',
       'Phone': r => r.phone || 'N/A',
       'Created At': r => formatUserDate(r.createdAt) || 'N/A'
+    },
+    cases: {
+      'Case ID': r => r.caseId || 'N/A',
+      'Title': r => r.title || 'N/A',
+      'Status': r => r.status || 'N/A',
+      'Priority': r => r.priority || 'N/A',
+      'Created At': r => formatUserDate(r.createdAt) || 'N/A'
+    },
+    items: {
+      'Item Code': r => r.item_code || 'N/A',
+      'Name': r => r.item_name || 'N/A',
+      'Type': r => r.item_type || 'N/A',
+      'Selling Price': r => r.selling_price != null ? formatCurrencyValue(r.selling_price, { currencyCode: r.currency || resolveOrgCurrencyCode() }) : 'N/A',
+      'Created At': r => formatUserDate(r.createdAt) || 'N/A'
     }
   };
   
@@ -740,7 +743,8 @@ const navigateToImportsList = () => {
 };
 
 const navigateToModule = () => {
-  const path = MODULE_ROUTES[importRecord.value?.module];
+  const module = importRecord.value?.module;
+  const path = getImportModuleConfigByImportModule(module)?.listPath || LEGACY_MODULE_ROUTES[module];
   if (!path) return;
 
   openTab(path, {

@@ -150,6 +150,7 @@ import apiClient from '../utils/apiClient';
 import ListView from '@/components/common/ListView.vue';
 import BadgeCell from '../components/common/table/BadgeCell.vue';
 import UniversalImportModal from '../components/import/UniversalImportModal.vue';
+import { IMPORT_MODULES, importModuleLabelKey } from '@/utils/importMappingTemplate';
 import { useActiveImportsStore } from '@/stores/activeImports';
 import { startBulkDelete } from '@/utils/runBulkDelete';
 import { formatUserDate, formatNumber, formatTime as formatLocaleTime } from '@/utils/localeFormat';
@@ -178,14 +179,6 @@ const filters = reactive({
   status: ''
 });
 
-const MODULE_LABEL_KEYS = {
-  contacts: 'navigation.modulePeople',
-  people: 'navigation.modulePeople',
-  deals: 'navigation.moduleDeals',
-  tasks: 'navigation.moduleTasks',
-  organizations: 'navigation.moduleOrganizations'
-};
-
 const statsConfig = computed(() => [
   { name: t('import.importsStatTotalImports'), key: 'totalImports', formatter: 'number' },
   { name: t('import.importsStatRecordsCreated'), key: 'totalRecordsCreated', formatter: 'number' },
@@ -202,12 +195,10 @@ const columns = computed(() => {
       label: t('import.importsColModule'),
       dataType: 'select',
       sortable: true,
-      options: [
-        { value: 'contacts', label: t('navigation.modulePeople') },
-        { value: 'deals', label: t('navigation.moduleDeals') },
-        { value: 'tasks', label: t('navigation.moduleTasks') },
-        { value: 'organizations', label: t('navigation.moduleOrganizations') }
-      ]
+      options: IMPORT_MODULES.map(({ importModule }) => ({
+        value: importModule,
+        label: formatModule(importModule),
+      }))
     },
     { key: 'importedBy', label: t('import.importsColImportedBy'), dataType: 'user', sortable: true },
     { key: 'createdAt', label: t('import.importsColDate'), dataType: 'date', sortable: true },
@@ -426,7 +417,7 @@ const handleBulkAction = async (actionId, payloadOrRows) => {
 
 // Format helpers
 const formatModule = (module) => {
-  const key = MODULE_LABEL_KEYS[module];
+  const key = importModuleLabelKey(module);
   return key ? t(key) : module.charAt(0).toUpperCase() + module.slice(1);
 };
 

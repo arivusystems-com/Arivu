@@ -8,6 +8,8 @@ const IMPORT_MODULE_TO_DEFINITION_KEY = Object.freeze({
   deals: 'deals',
   tasks: 'tasks',
   organizations: 'organizations',
+  cases: 'cases',
+  items: 'items',
 });
 
 const IMPORT_EXCLUDED_KEYS = new Set([
@@ -52,6 +54,7 @@ function isImportableField(field, moduleKey) {
 function resolvePlatformAppKey(moduleKey) {
   const key = String(moduleKey || '').toLowerCase();
   if (key === 'deals') return 'sales';
+  if (key === 'cases') return 'helpdesk';
   return 'platform';
 }
 
