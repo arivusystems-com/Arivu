@@ -747,6 +747,9 @@
   "importBackgroundHint": {
     "message": "This import continues in the background. You can navigate away safely."
   },
+  "importCloseRunsInBackground": {
+    "message": "You can close this window. The import continues in the background."
+  },
   "importBackgroundConfirmTitle": {
     "message": "Continue import in background?"
   },

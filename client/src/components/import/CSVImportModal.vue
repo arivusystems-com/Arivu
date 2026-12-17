@@ -985,7 +985,18 @@
               <div class="h-2 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
                 <div class="h-full rounded-full bg-indigo-600 transition-all" :style="{ width: `${importProgressPercent}%` }" />
               </div>
-              <p class="text-center text-xs text-gray-500">{{ t('import.cSVImportModalThisMayTakeAMoment') }}</p>
+              <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div
+                  v-for="metric in importProgressMetrics"
+                  :key="metric.key"
+                  class="rounded-lg border border-gray-200 px-2 py-2.5 text-center dark:border-gray-700"
+                >
+                  <p class="text-lg font-semibold text-gray-900 dark:text-white">{{ metric.value }}</p>
+                  <p class="text-[11px] text-gray-500">{{ metric.label }}</p>
+                </div>
+              </div>
+              <p v-if="activeImportId" class="text-center text-xs text-gray-500">{{ t('import.importCloseRunsInBackground') }}</p>
+              <p v-else class="text-center text-xs text-gray-500">{{ t('import.cSVImportModalThisMayTakeAMoment') }}</p>
             </div>
 
             <div v-else-if="importResults" class="space-y-4">
@@ -1043,7 +1054,7 @@
             class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-800"
             @click="requestClose"
           >
-            {{ importResults ? t('import.cSVImportModalClose') : t('import.cSVImportModalCancel') }}
+            {{ importResults || activeImportId ? t('import.cSVImportModalClose') : t('import.cSVImportModalCancel') }}
           </button>
 
           <button
@@ -1732,6 +1743,16 @@ const formattedImportTotal = computed(() =>
   formatNumber(importProgress.value.total ?? 0)
 );
 
+const importProgressMetrics = computed(() => {
+  const progress = importProgress.value;
+  return [
+    { key: 'created', value: formatNumber(progress.created || 0), label: t('forms.hubColCreated') },
+    { key: 'updated', value: formatNumber(progress.updated || 0), label: t('import.cSVImportModalUpdated') },
+    { key: 'skipped', value: formatNumber(progress.skipped || 0), label: t('import.importResultsSkipped') },
+    { key: 'failed', value: formatNumber(progress.failed || 0), label: t('process.execFailed') },
+  ];
+});
+
 const importResultSummary = computed(() => {
   const r = importResults.value;
   if (!r) {
@@ -1817,7 +1838,7 @@ function setFieldDefaultValue(header, value) {
 
 const updateExisting = ref(false);
 const importing = ref(false);
-const importProgress = ref({ processed: 0, total: 0 });
+const importProgress = ref({ processed: 0, total: 0, created: 0, updated: 0, skipped: 0, failed: 0 });
 const importResults = ref(null);
 const checkingDuplicates = ref(false);
 const duplicateData = ref(null);
@@ -2561,7 +2582,7 @@ const performImport = async () => {
   try {
     importing.value = true;
     step.value = 3;
-    importProgress.value = { processed: 0, total: totalRows.value };
+    importProgress.value = { processed: 0, total: totalRows.value, created: 0, updated: 0, skipped: 0, failed: 0 };
     activeImportId.value = null;
 
     const { apiBase, importModule, supportsUpdate } = importModuleConfig.value;
@@ -2665,6 +2686,10 @@ watch(
     importProgress.value = {
       processed: item.processed ?? 0,
       total: item.total ?? importProgress.value.total,
+      created: item.created ?? 0,
+      updated: item.updated ?? 0,
+      skipped: item.skipped ?? 0,
+      failed: item.failed ?? 0,
     };
   },
   { deep: true }

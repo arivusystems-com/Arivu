@@ -1117,5 +1117,8 @@
   "universalImportModalImportItemsDescription": {
     "message": "Import products and services into your catalog",
     "description": "Import wizard module picker: Items module description"
+  },
+  "importCloseRunsInBackground": {
+    "message": "You can close this window. The import continues in the background."
   }
 }
