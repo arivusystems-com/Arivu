@@ -1,6 +1,6 @@
 <template>
   <!-- Density Mode: Balanced (entity detail screen) -->
-  <div class="mx-auto max-w-7xl density-balanced">
+  <div class="mx-auto w-full max-w-7xl density-balanced">
     <!-- Loading State (Skeleton Structure) -->
     <div v-if="loading">
       <!-- Header Skeleton -->

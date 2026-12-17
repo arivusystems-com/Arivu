@@ -18,7 +18,7 @@
     </div>
 
     <!-- Contact Detail -->
-    <div v-else-if="contact" class="max-w-7xl mx-auto p-3 sm:p-4 lg:p-6">
+    <div v-else-if="contact" class="w-full max-w-7xl mx-auto p-3 sm:p-4 lg:p-6">
       <!-- Header Actions -->
       <div class="flex items-center justify-between mb-4">
         <button @click="$router.push('/people')" class="inline-flex items-center gap-2 px-3 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors">

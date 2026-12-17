@@ -1,7 +1,7 @@
 <template>
-  <div class="min-h-screen bg-gray-50 dark:bg-gray-900">
+  <div class="flex h-full min-h-0 flex-col overflow-hidden bg-gray-50 dark:bg-gray-900">
     <!-- Loading State -->
-    <div v-if="loading" class="flex items-center justify-center min-h-screen">
+    <div v-if="loading" class="flex flex-1 items-center justify-center">
       <div class="text-center">
         <div class="w-16 h-16 border-4 border-gray-200 dark:border-gray-700 border-t-indigo-600 dark:border-t-indigo-500 rounded-full animate-spin mx-auto mb-4"></div>
         <p class="text-gray-600 dark:text-gray-400 font-medium">{{ t('import.importDetailLoadingImport') }}</p>
@@ -9,7 +9,7 @@
     </div>
 
     <!-- Error State -->
-    <div v-else-if="error" class="flex items-center justify-center min-h-screen p-4">
+    <div v-else-if="error" class="flex flex-1 items-center justify-center p-4">
       <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-xl p-8 max-w-md w-full text-center">
         <svg class="mx-auto h-12 w-12 text-red-500 dark:text-red-400 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
@@ -21,7 +21,8 @@
     </div>
 
     <!-- Import Detail Content -->
-    <div v-else-if="importRecord" class="max-w-7xl mx-auto p-3 sm:p-4 lg:p-6">
+    <div v-else-if="importRecord" class="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col overflow-hidden p-3 sm:p-4 lg:p-6">
+    <div class="shrink-0">
       <!-- Header Actions -->
       <div class="flex items-center justify-between mb-4">
         <button @click="navigateToImportsList" class="inline-flex items-center gap-2 px-3 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors">
@@ -278,10 +279,12 @@
         </div>
       </div>
 
+    </div>
+
       <!-- Main Content -->
-      <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700">
+      <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800">
         <!-- Tabs -->
-        <div class="border-b border-gray-200 dark:border-gray-700">
+        <div class="shrink-0 border-b border-gray-200 dark:border-gray-700">
           <nav class="flex space-x-6 px-4">
             <button
               v-for="tab in tabs"
@@ -303,12 +306,12 @@
         </div>
 
         <!-- Tab Content -->
-        <div class="p-4">
+        <div class="min-h-0 flex-1 overflow-y-auto p-4">
           <!-- Overview Tab -->
-          <div v-if="activeTab === 'overview'" class="space-y-3">
-            <div class="flex items-center justify-between py-2 border-b border-gray-200 dark:border-gray-700">
+          <div v-if="activeTab === 'overview'" class="divide-y divide-gray-200 dark:divide-gray-700">
+            <div class="grid grid-cols-[12rem_minmax(0,1fr)] items-center gap-x-4 py-2.5">
               <span class="text-sm font-medium text-gray-600 dark:text-gray-400">{{ t('import.importDetailImportedBy') }}</span>
-              <div class="flex items-center gap-2">
+              <div class="flex min-w-0 items-center gap-2">
                 <div class="w-6 h-6 rounded-full bg-gradient-to-br from-indigo-400 to-indigo-600 flex items-center justify-center text-white text-xs font-medium">
                   {{ (importRecord.importedBy?.firstName?.[0] || '') + (importRecord.importedBy?.lastName?.[0] || '') }}
                 </div>
@@ -318,17 +321,17 @@
               </div>
             </div>
 
-            <div class="flex items-center justify-between py-2 border-b border-gray-200 dark:border-gray-700">
+            <div class="grid grid-cols-[12rem_minmax(0,1fr)] items-center gap-x-4 py-2.5">
               <span class="text-sm font-medium text-gray-600 dark:text-gray-400">{{ t('import.importDetailProcessingTime') }}</span>
               <span class="text-sm font-medium text-gray-900 dark:text-white">{{ formatProcessingTime(importRecord.processingTime) }}</span>
             </div>
 
-            <div class="flex items-center justify-between py-2 border-b border-gray-200 dark:border-gray-700">
+            <div class="grid grid-cols-[12rem_minmax(0,1fr)] items-center gap-x-4 py-2.5">
               <span class="text-sm font-medium text-gray-600 dark:text-gray-400">{{ t('import.importDetailTotalRows') }}</span>
               <span class="text-sm font-medium text-gray-900 dark:text-white">{{ importRecord.metadata?.totalRows || importRecord.stats?.total || 0 }}</span>
             </div>
 
-            <div class="flex items-center justify-between py-2 border-b border-gray-200 dark:border-gray-700">
+            <div class="grid grid-cols-[12rem_minmax(0,1fr)] items-center gap-x-4 py-2.5">
               <span class="text-sm font-medium text-gray-600 dark:text-gray-400">{{ t('import.importDetailDuplicateCheck') }}</span>
               <span class="text-sm font-medium text-gray-900 dark:text-white">
                 {{ importRecord.duplicateCheckEnabled ? t('import.importDetailDuplicateEnabled') : t('import.importDetailDuplicateDisabled') }}
@@ -338,9 +341,9 @@
               </span>
             </div>
 
-            <div v-if="importRecord.duplicateCheckFields?.length" class="flex items-start justify-between py-2">
+            <div v-if="importRecord.duplicateCheckFields?.length" class="grid grid-cols-[12rem_minmax(0,1fr)] items-start gap-x-4 py-2.5">
               <span class="text-sm font-medium text-gray-600 dark:text-gray-400">{{ t('import.importDetailCheckedFields') }}</span>
-              <div class="flex flex-wrap gap-1.5 max-w-md justify-end">
+              <div class="flex flex-wrap gap-1.5">
                 <span 
                   v-for="field in importRecord.duplicateCheckFields" 
                   :key="field"
@@ -354,26 +357,24 @@
 
           <!-- Field Mapping Tab -->
           <div v-if="activeTab === 'mapping'" class="space-y-3">
-            <p class="text-sm text-gray-600 dark:text-gray-400 mb-3">{{ t('import.importDetailCsvColumnsWereMappedToThe') }}</p>
-            <div class="bg-gray-50 dark:bg-gray-900 rounded-lg p-3 space-y-2">
+            <p class="text-sm text-gray-600 dark:text-gray-400">{{ t('import.importDetailCsvColumnsWereMappedToThe') }}</p>
+            <div class="divide-y divide-gray-200 rounded-lg bg-gray-50 px-3 dark:divide-gray-700 dark:bg-gray-900">
               <div 
                 v-for="(crmField, csvField) in importRecord.metadata?.fieldMapping || {}"
                 :key="csvField"
-                class="flex items-center justify-between py-2 border-b border-gray-200 dark:border-gray-700 last:border-0"
+                class="grid grid-cols-[12rem_minmax(0,1fr)] items-center gap-x-3 py-2"
               >
-                <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ csvField }}</span>
-                <div class="flex items-center gap-2">
-                  <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7l5 5m0 0l-5 5m5-5H6" />
-                  </svg>
-                  <span class="text-sm text-indigo-600 dark:text-indigo-400 font-medium">{{ crmField }}</span>
+                <span class="break-words text-sm font-medium text-gray-700 dark:text-gray-300">{{ csvField }}</span>
+                <div class="flex min-w-0 items-center gap-2">
+                  <ArrowRightIcon class="h-4 w-4 shrink-0 text-gray-400" />
+                  <span class="break-words text-sm font-medium text-indigo-600 dark:text-indigo-400">{{ crmField }}</span>
                 </div>
               </div>
             </div>
           </div>
 
           <!-- Errors Tab -->
-          <div v-if="activeTab === 'errors'">
+          <div v-if="activeTab === 'errors'" class="h-full min-h-0">
             <div v-if="importErrors.length === 0" class="text-center py-8">
               <svg class="mx-auto h-12 w-12 text-green-500 dark:text-green-400 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -409,6 +410,7 @@ import { useI18n } from 'vue-i18n';
 
 const { t } = useI18n();
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
+import { ArrowRightIcon } from '@heroicons/vue/24/outline';
 import { useRoute } from 'vue-router';
 import { useTabs } from '@/composables/useTabs';
 import { useActiveImportsStore } from '@/stores/activeImports';
