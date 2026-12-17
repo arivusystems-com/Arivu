@@ -23677,5 +23677,9 @@
   "stayOnPage": {
     "message": "Stay",
     "description": "Stay on the settings page and keep unsaved edits"
+  },
+  "searchClear": {
+    "message": "Clear search",
+    "description": "Clears the settings quick-jump search field"
   }
 }

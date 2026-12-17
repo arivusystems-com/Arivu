@@ -1,5 +1,5 @@
 <template>
-  <div class="flex min-h-0 flex-1 flex-col" @focusout="onFocusOut">
+  <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" @focusout="onFocusOut">
     <div v-if="visible" class="shrink-0 px-2 pt-2">
       <div class="relative">
         <MagnifyingGlassIcon
@@ -9,7 +9,7 @@
         <input
           ref="inputRef"
           v-model="query"
-          type="search"
+          type="text"
           role="combobox"
           aria-autocomplete="list"
           :aria-expanded="isSearching"
@@ -26,8 +26,18 @@
           @keydown.enter.prevent="selectActive"
           @keydown.esc.prevent="reset"
         />
+        <button
+          v-if="query"
+          type="button"
+          class="absolute right-1 top-1/2 -translate-y-1/2 rounded p-0.5 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200"
+          :aria-label="t('settings.searchClear')"
+          @mousedown.prevent
+          @click="clearQuery"
+        >
+          <XMarkIcon class="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
         <kbd
-          v-if="!query"
+          v-else
           class="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 rounded border border-neutral-200 px-1 py-0.5 text-[0.65rem] leading-none text-neutral-500 dark:border-neutral-600"
           aria-hidden="true"
         >/</kbd>
@@ -48,9 +58,9 @@
     <div
       v-if="visible && isSearching"
       ref="listRef"
-      class="min-h-0 flex-1 overflow-y-auto px-[0.5rem] py-2"
+      class="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-[0.5rem] py-2"
     >
-      <ul :id="listId" class="space-y-0.5" role="listbox" :aria-label="t('settings.searchResults')">
+      <ul :id="listId" class="min-w-0 space-y-0.5" role="listbox" :aria-label="t('settings.searchResults')">
         <li v-if="!hits.length" class="px-2 py-3 text-center text-[0.75rem] leading-tight text-neutral-500 dark:text-neutral-400">
           {{ t('settings.searchEmpty') }}
         </li>
@@ -65,14 +75,14 @@
           <button
             type="button"
             :class="hitClass(idx === activeIndex)"
+            :title="hitTitle(hit)"
             @mouseenter="activeIndex = idx"
             @mousedown.prevent
             @click="navigate(hit)"
           >
-            <span class="block truncate text-[0.875rem] leading-tight">
+            <span class="block w-full min-w-0 truncate text-[0.875rem] leading-tight">
               <span v-if="hit.parentLabel" class="text-neutral-500 dark:text-neutral-400">{{ hit.parentLabel }} · </span>{{ hit.label }}
             </span>
-            <span class="mt-0.5 block truncate text-[0.75rem] leading-tight text-neutral-500 dark:text-neutral-400">{{ hit.description }}</span>
           </button>
         </li>
       </ul>
@@ -87,7 +97,7 @@
 import { computed, nextTick, ref, useId, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { isNavigationFailure, NavigationFailureType, useRouter } from 'vue-router';
-import { MagnifyingGlassIcon } from '@heroicons/vue/24/outline';
+import { MagnifyingGlassIcon, XMarkIcon } from '@heroicons/vue/24/outline';
 import { useRecentSettingsTabs } from '@/composables/useRecentSettingsTabs';
 import {
   SETTINGS_RAIL_ITEM_ACTIVE_CLASS,
@@ -167,9 +177,13 @@ function optionId(id: string): string {
   return `${listId}-opt-${id}`;
 }
 
+function hitTitle(hit: SettingsSearchHit): string {
+  return hit.parentLabel ? `${hit.parentLabel} · ${hit.label}` : hit.label;
+}
+
 function hitClass(active: boolean): string[] {
   return [
-    'flex w-full flex-col items-start rounded-lg px-[0.5rem] py-1.5 text-left transition-colors',
+    'flex w-full min-w-0 items-center overflow-hidden rounded-lg px-[0.5rem] py-1.5 text-left transition-colors',
     active ? SETTINGS_RAIL_ITEM_ACTIVE_CLASS : SETTINGS_RAIL_ITEM_INACTIVE_CLASS,
   ];
 }
@@ -206,6 +220,12 @@ function onFocusOut(event: FocusEvent): void {
   if (next instanceof Node && root.contains(next)) return;
   if (!engaged.value) return;
   reset();
+}
+
+function clearQuery(): void {
+  query.value = '';
+  activeIndex.value = 0;
+  inputRef.value?.focus();
 }
 
 function reset(): void {

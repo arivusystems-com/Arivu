@@ -19,6 +19,10 @@
     "message": "No settings match. Try another name or synonym.",
     "description": "Settings search empty state"
   },
+  "searchClear": {
+    "message": "Clear search",
+    "description": "Clears the settings quick-jump search field"
+  },
   "recentLabel": {
     "message": "Recent",
     "description": "Settings overview recent lane label"

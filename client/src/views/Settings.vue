@@ -213,7 +213,7 @@
 
 <script setup>
 defineOptions({ name: 'SettingsView' });
-import { ref, computed, h, watch, nextTick, onMounted, onActivated, onUnmounted, defineAsyncComponent } from 'vue';
+import { ref, computed, h, watch, nextTick, onMounted, onActivated, onDeactivated, onUnmounted, defineAsyncComponent } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { isNavigationFailure, useRoute, useRouter } from 'vue-router';
 import { Bars3Icon } from '@heroicons/vue/24/outline';
@@ -1134,24 +1134,40 @@ function onSettingsSlashKey(event) {
   if (isSettingsTypingTarget(event.target)) return;
   event.preventDefault();
   event.stopImmediatePropagation();
-  if (railShowsFullLabels.value) {
-    railSearchRef.value?.focus();
-    return;
-  }
-  openRailSearch();
+  quickJumpOpen.value = true;
+}
+
+let settingsSlashBound = false;
+
+function bindSettingsSlashKey() {
+  if (settingsSlashBound) return;
+  settingsSlashBound = true;
+  window.addEventListener('keydown', onSettingsSlashKey, true);
+}
+
+function unbindSettingsSlashKey() {
+  if (!settingsSlashBound) return;
+  settingsSlashBound = false;
+  window.removeEventListener('keydown', onSettingsSlashKey, true);
 }
 
 onMounted(() => {
-  window.addEventListener('keydown', onSettingsSlashKey, true);
+  bindSettingsSlashKey();
   bindSettingsTabCloseGuard();
 });
 
 onActivated(() => {
+  bindSettingsSlashKey();
   bindSettingsTabCloseGuard();
 });
 
+onDeactivated(() => {
+  unbindSettingsSlashKey();
+  quickJumpOpen.value = false;
+});
+
 onUnmounted(() => {
-  window.removeEventListener('keydown', onSettingsSlashKey, true);
+  unbindSettingsSlashKey();
   const tab = findTabByPath('/settings');
   if (tab?.beforeClose === onSettingsTabClose) tab.beforeClose = null;
 });
