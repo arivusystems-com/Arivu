@@ -28,7 +28,7 @@
     </div>
 
     <!-- Main Summary View -->
-    <div v-else-if="record" class="max-w-full mx-auto">
+    <div v-else-if="record" class="w-full max-w-full mx-auto">
       <!-- Header Component - Fixed below TabBar -->
       <div 
         class="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 fixed top-[65px] md:top-[113px] lg:top-[49px] z-40 transition-all duration-300 ease-in-out"

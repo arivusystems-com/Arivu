@@ -50,6 +50,8 @@ async function run() {
   automationEngine.init();
   const processExecutor = require('./services/processExecutor');
   processExecutor.init();
+  const outgoingWebhookDispatcher = require('./services/outgoingWebhookDispatcher');
+  outgoingWebhookDispatcher.init();
   const targetContributionEngine = require('./services/targets/targetContributionEngine');
   targetContributionEngine.init();
   console.log('[worker] Domain-event listeners initialized');
@@ -108,6 +110,10 @@ async function run() {
   const telephonyQueueService = require('./services/telephony/telephonyQueueService');
   telephonyQueueService.startWorker();
   console.log(`[worker] Telephony worker is running (Bull: ${telephonyQueueService.TELEPHONY_QUEUE_NAME})`);
+
+  const webhookQueueService = require('./services/webhookQueueService');
+  webhookQueueService.startWorker();
+  console.log(`[worker] CRM webhook worker is running (Bull: ${webhookQueueService.QUEUE_NAME})`);
 }
 
 async function stop(signal) {

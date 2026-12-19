@@ -1510,5 +1510,9 @@
   "listStatSlaBreached": {
     "message": "SLA Breached",
     "description": "Cases list statistics card — open cases with breached SLA"
+  },
+  "casesToastFailedToExportCases": {
+    "message": "Failed to export cases.",
+    "description": "Toast when cases CSV export fails"
   }
 }

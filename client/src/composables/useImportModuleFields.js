@@ -5,13 +5,7 @@ import { getFieldMetadataFromRegistry, isModuleRegistered } from '@/platform/fie
 import { mergePeopleVirtualFieldDefinitions } from '@/platform/fields/peopleFieldRegistry';
 import { isGlobalSystemFieldKey } from '@/platform/fields/globalSystemFields';
 import { normalizeFieldKeyForMetadataLookup } from '@/platform/fields/BaseFieldModel';
-
-const IMPORT_ENTITY_TO_MODULE = {
-  Contacts: 'people',
-  Deals: 'deals',
-  Tasks: 'tasks',
-  Organizations: 'organizations',
-};
+import { importModuleKeyForEntityType } from '@/utils/importMappingTemplate';
 
 /** Fields that must never appear in CSV import mapping. */
 const IMPORT_EXCLUDED_KEYS = new Set([
@@ -77,7 +71,7 @@ export function useImportModuleFields(entityTypeRef) {
 
   const moduleKey = computed(() => {
     const entityType = entityTypeRef?.value ?? entityTypeRef;
-    return IMPORT_ENTITY_TO_MODULE[entityType] || null;
+    return importModuleKeyForEntityType(entityType);
   });
 
   async function load() {

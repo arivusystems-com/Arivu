@@ -38,7 +38,7 @@ const { notifications, remove, show } = useNotifications();
 function isToastClickable(notification) {
   if (!notification) return false;
   if (typeof notification.onClick === 'function') return true;
-  return canNavigateFromNotification(notification.appKey, notification.entity);
+  return canNavigateFromNotification(notification.appKey, notification.entity, notification.eventType);
 }
 
 async function handleToastClick(notification) {
@@ -48,7 +48,7 @@ async function handleToastClick(notification) {
     return;
   }
 
-  const path = getNotificationPath(notification.appKey, notification.entity);
+  const path = getNotificationPath(notification.appKey, notification.entity, notification.eventType);
   if (!path) return;
 
   if (notification.notificationId) {

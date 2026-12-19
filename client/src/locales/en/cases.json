@@ -31,6 +31,10 @@
     "message": "Failed to update case status",
     "description": "Fallback error toast when case status update fails"
   },
+  "casesToastFailedToExportCases": {
+    "message": "Failed to export cases.",
+    "description": "Toast when cases CSV export fails"
+  },
   "recordLoading": {
     "message": "Loading case…",
     "description": "Case record page loading message"

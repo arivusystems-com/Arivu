@@ -24,7 +24,7 @@ function createAzureOpenAiLlmAdapter() {
   return {
     provider: 'azure_openai',
 
-    async complete({ apiKey, messages, temperature = 0.2, maxTokens = 800, providerOptions = {} }) {
+    async complete({ apiKey, messages, temperature = 0.2, maxTokens = 800, providerOptions = {}, tools, toolChoice }) {
       if (!apiKey) {
         throw new AiProviderError('Azure OpenAI API key is not configured', 'AZURE_OPENAI_KEY_MISSING', 400);
       }
@@ -40,6 +40,19 @@ function createAzureOpenAiLlmAdapter() {
           messages: toOpenAiMessages(messages),
           temperature,
           max_tokens: maxTokens,
+          ...(Array.isArray(tools) && tools.length
+            ? {
+              tools: tools.map((tool) => ({
+                type: 'function',
+                function: {
+                  name: tool.name,
+                  description: tool.description || '',
+                  parameters: tool.parameters || { type: 'object', properties: {} },
+                },
+              })),
+              tool_choice: toolChoice || 'auto',
+            }
+            : {}),
         }),
       });
 
@@ -49,6 +62,16 @@ function createAzureOpenAiLlmAdapter() {
         throw new AiProviderError(message, payload?.error?.code || 'AZURE_OPENAI_REQUEST_FAILED', response.status);
       }
 
+      const toolCalls = (payload?.choices?.[0]?.message?.tool_calls || []).map((call) => {
+        let args = {};
+        try {
+          args = call?.function?.arguments ? JSON.parse(call.function.arguments) : {};
+        } catch {
+          args = {};
+        }
+        return { id: call.id, name: call?.function?.name, arguments: args };
+      }).filter((call) => call.name);
+
       return {
         text: payload?.choices?.[0]?.message?.content || '',
         usage: {
@@ -56,6 +79,7 @@ function createAzureOpenAiLlmAdapter() {
           completionTokens: payload?.usage?.completion_tokens || 0,
           totalTokens: payload?.usage?.total_tokens || 0,
         },
+        toolCalls,
         raw: payload,
       };
     },

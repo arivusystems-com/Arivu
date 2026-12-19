@@ -128,12 +128,13 @@
         <div
           v-else
           ref="messagesEl"
-          class="arivu-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6"
+          class="arivu-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 [overflow-anchor:none]"
         >
           <div class="mx-auto w-full max-w-3xl space-y-6">
             <div
               v-for="msg in messages"
               :key="msg.id"
+              :data-astra-message="msg.id"
               class="flex gap-3"
               :class="msg.role === 'user' ? 'justify-end' : 'justify-start'"
             >
@@ -251,6 +252,33 @@
                     </div>
                   </div>
                 </div>
+                <p
+                  v-if="msg.citations?.length"
+                  class="mt-1 text-[11px] text-neutral-400"
+                >
+                  {{ t('astra.sourcesLabel') }}:
+                  {{ msg.citations.map((c) => c.title).filter(Boolean).join(' · ') }}
+                </p>
+                <p
+                  v-if="msg.tools?.length"
+                  class="mt-1 text-[11px] text-neutral-400"
+                >
+                  {{ t('astra.toolsLabel') }}:
+                  {{ msg.tools.join(' · ') }}
+                </p>
+                <button
+                  v-if="msg.role === 'assistant'"
+                  type="button"
+                  class="mt-1 text-[11px] text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
+                  @click="onCorrectAnswer(msg)"
+                >
+                  {{ t('astra.correctAnswer') }}
+                </button>
+                <AstraNextActions
+                  v-if="msg.nextActions?.length"
+                  :actions="msg.nextActions"
+                  @select="onNextAction"
+                />
                 <AstraFollowUps
                   v-if="msg.suggestions?.length"
                   :suggestions="msg.suggestions"
@@ -282,6 +310,12 @@
             >
               {{ error }}
             </p>
+            <div
+              v-if="messages.length"
+              aria-hidden="true"
+              class="pointer-events-none shrink-0"
+              :style="{ height: `${answerRoomPx}px` }"
+            />
           </div>
         </div>
 
@@ -407,7 +441,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onBeforeUnmount, onErrorCaptured, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRoute, useRouter } from 'vue-router';
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 import {
   AcademicCapIcon,
   Bars3Icon,
@@ -428,15 +462,24 @@ import { useAuthStore } from '@/stores/authRegistry';
 import { useNotifications } from '@/composables/useNotifications';
 import { useTabs } from '@/composables/useTabs';
 import apiClient from '@/utils/apiClient';
-import { useAstraAsk, type AstraProposal, type AstraSuggestion } from '@/astra/composables/useAstraAsk';
+import { useAstraAsk, type AstraNextAction, type AstraProposal, type AstraSuggestion } from '@/astra/composables/useAstraAsk';
 import { useAstraConversations } from '@/astra/composables/useAstraConversations';
 import { useAstraStatusLine } from '@/astra/composables/useAstraStatusLine';
 import { useAstraVoice } from '@/astra/composables/useAstraVoice';
+import {
+  astraSurfaceHandoff,
+  FOCUS_ASTRA_COMPOSER_EVENT,
+  isAstraChatSurface,
+  publishAstraHandoff,
+} from '@/astra/astraSurfaceHandoff';
 import AstraMessageBlocks from '@/astra/blocks/AstraMessageBlocks.vue';
 import AstraAnswerBody from '@/astra/components/AstraAnswerBody.vue';
 import AstraConversationSidebar from '@/astra/components/AstraConversationSidebar.vue';
 import type { SidebarFilter } from '@/astra/components/AstraConversationSidebar.vue';
 import AstraFollowUps from '@/astra/components/AstraFollowUps.vue';
+import AstraNextActions from '@/astra/components/AstraNextActions.vue';
+import { runAstraNextAction } from '@/astra/utils/runAstraNextAction';
+import { playAstraAnswer, scrollMessageToStart, scrollMessagesToEnd } from '@/astra/utils/playAstraAnswer';
 import AstraLogo from '@/astra/components/AstraLogo.vue';
 import AstraLivingCanvas from '@/astraStudio/surfaces/AstraLivingCanvas.vue';
 import { deleteCanvas, listCanvases } from '@/astraStudio/api/studioApi';
@@ -466,6 +509,9 @@ interface CopilotMessage {
   blocks?: AstraUiBlock[];
   proposals?: AstraProposal[];
   suggestions?: AstraSuggestion[];
+  nextActions?: AstraNextAction[];
+  citations?: Array<{ source?: string; title?: string }>;
+  tools?: string[];
   agentKey?: string;
   agentName?: string;
   href?: string;
@@ -488,7 +534,7 @@ const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
 const { findTabByPath } = useTabs();
-const { asking, confirming, error, askSync, confirmProposal, fetchNba } = useAstraAsk('copilot');
+const { asking, confirming, error, askSync, confirmProposal, dismissProposal, fetchNba } = useAstraAsk('copilot');
 const { statusLine } = useAstraStatusLine(asking);
 const {
   isListening,
@@ -785,7 +831,7 @@ watch(
 );
 
 onActivated(() => {
-  restoreCanvasSessionIfNeeded();
+  if (!restoreCanvasSessionIfNeeded()) void applyPanelHandoff();
 });
 
 const draft = ref('');
@@ -809,6 +855,8 @@ watch(sidebarDesktopOpen, (open) => {
   }
 });
 const messagesEl = ref<HTMLElement | null>(null);
+const answerRoomPx = ref(320);
+let revealToken = '';
 const inputEl = ref<HTMLTextAreaElement | null>(null);
 const showEmailModal = ref(false);
 const emailComposeDraft = ref<EmailComposeDraft | null>(null);
@@ -1074,9 +1122,21 @@ function historyForAsk() {
   return messages.value.slice(-8).map((m) => ({ role: m.role, content: m.body }));
 }
 
+function syncAnswerRoom() {
+  const root = messagesEl.value;
+  if (root) answerRoomPx.value = Math.max(180, root.clientHeight - 64);
+}
+
+async function pinAnswerStart(messageId: string) {
+  await nextTick();
+  syncAnswerRoom();
+  await nextTick();
+  scrollMessageToStart(messagesEl.value, messageId);
+}
+
 async function scrollToEnd() {
   await nextTick();
-  if (messagesEl.value) messagesEl.value.scrollTop = messagesEl.value.scrollHeight;
+  scrollMessagesToEnd(messagesEl.value);
 }
 
 function autoGrow() {
@@ -1110,6 +1170,7 @@ async function ask(text: string, focus: {
     return;
   }
   conversationId.value = result.conversationId;
+  persistCopilotConversation(result.conversationId);
   if (result.conversationId) {
     const title = result.conversationTitle || conversationTitle.value || prompt.slice(0, 80);
     conversationTitle.value = title;
@@ -1121,19 +1182,55 @@ async function ask(text: string, focus: {
       messageCount: messages.value.length + 1,
     });
   }
-  messages.value.push({
-    id: `a-${Date.now()}`,
+  const messageId = `a-${Date.now()}`;
+  const message: CopilotMessage = {
+    id: messageId,
     role: 'assistant',
-    body: result.answer,
-    blocks: result.blocks,
-    proposals: result.proposals,
-    suggestions: result.suggestions,
+    body: '',
+    blocks: [],
+    proposals: [],
+    suggestions: [],
+    nextActions: [],
+    citations: [],
+    tools: [],
     agentKey: result.agentKey,
     agentName: result.agentName,
-  });
-  await scrollToEnd();
-  await nextTick();
+  };
+  messages.value.push(message);
+  const live = messages.value[messages.value.length - 1];
+  if (!live) return;
+  await pinAnswerStart(messageId);
+  const token = messageId;
+  revealToken = token;
+  await playAstraAnswer(result.answer, (visible) => {
+    live.body = visible;
+    void pinAnswerStart(messageId);
+  }, () => revealToken !== token);
+  live.body = result.answer;
+  live.blocks = result.blocks;
+  live.citations = result.citations;
+  live.tools = result.trace?.tools;
+  live.proposals = result.proposals;
+  live.suggestions = result.suggestions;
+  live.nextActions = result.nextActions;
+  await pinAnswerStart(messageId);
   inputEl.value?.focus();
+}
+
+async function onCorrectAnswer(msg: CopilotMessage) {
+  const correction = window.prompt(t('astra.correctAnswerPrompt'));
+  if (!correction || !correction.trim()) return;
+  const confirmed = window.confirm(t('astra.confirmPromoteCorrection'));
+  try {
+    await apiClient.post('/ai/v2/feedback', {
+      conversationId: conversationId.value,
+      correction: correction.trim(),
+      confirmed,
+    });
+    msg.body = `${msg.body}\n${t('astra.correctionSaved')}`;
+  } catch {
+    /* keep the original answer visible */
+  }
 }
 
 async function onSend() {
@@ -1188,6 +1285,13 @@ function onSpeakAnswer(msg: CopilotMessage) {
   }
   captureAstraTtsPlayed({ surface: 'copilot' });
   speakAnswer(msg.id, body);
+}
+
+async function onNextAction(action: AstraNextAction) {
+  await runAstraNextAction(action, {
+    router,
+    ask: (prompt) => ask(prompt),
+  });
 }
 
 async function onSuggestion(suggestion: string | AstraSuggestion | {
@@ -1373,6 +1477,9 @@ function onNavigateProposal(href: string) {
 }
 
 function onDismissProposal(messageId: string, proposalId: string) {
+  const proposal = messages.value
+    .find((m) => m.id === messageId)
+    ?.proposals?.find((p) => p.id === proposalId);
   messages.value = messages.value.map((m) => {
     if (m.id !== messageId) return m;
     return {
@@ -1380,6 +1487,31 @@ function onDismissProposal(messageId: string, proposalId: string) {
       proposals: (m.proposals || []).filter((p) => p.id !== proposalId),
     };
   });
+  if (proposal) {
+    void dismissProposal(proposal, { conversationId: conversationId.value });
+  }
+}
+
+const COPILOT_CONVERSATION_KEY = 'arivu_astra_copilot_conversation_v1';
+
+function persistCopilotConversation(id?: string) {
+  try {
+    if (id) sessionStorage.setItem(COPILOT_CONVERSATION_KEY, id);
+    else sessionStorage.removeItem(COPILOT_CONVERSATION_KEY);
+  } catch {
+    /* ignore quota / private mode */
+  }
+}
+
+async function restoreCopilotConversation() {
+  if (messages.value.length || conversationId.value) return;
+  let id = '';
+  try {
+    id = String(sessionStorage.getItem(COPILOT_CONVERSATION_KEY) || '').trim();
+  } catch {
+    id = '';
+  }
+  if (id) await onSelectConversation(id);
 }
 
 function onNewChat() {
@@ -1388,6 +1520,7 @@ function onNewChat() {
   composerMode.value = 'ai';
   messages.value = [];
   conversationId.value = undefined;
+  persistCopilotConversation();
   conversationTitle.value = '';
   error.value = '';
   draft.value = '';
@@ -1408,6 +1541,7 @@ async function onSelectConversation(id: string) {
     const detail = await loadOne(id);
     if (!detail) return;
     conversationId.value = detail.id;
+    persistCopilotConversation(detail.id);
     conversationTitle.value = detail.title || '';
     messages.value = (detail.messages || []).map((m, index) => ({
       id: m.id || `m-${index}`,
@@ -1421,6 +1555,9 @@ async function onSelectConversation(id: string) {
         }))
         : [],
       suggestions: Array.isArray(m.suggestions) ? (m.suggestions as AstraSuggestion[]) : [],
+      nextActions: Array.isArray(m.nextActions) ? (m.nextActions as AstraNextAction[]) : [],
+      citations: Array.isArray(m.citations) ? m.citations : [],
+      tools: Array.isArray(m.tools) ? m.tools : [],
       href: m.navigate?.href,
       navigateLabel: m.navigate?.label,
     }));
@@ -1452,7 +1589,89 @@ async function onClearOlder() {
   if (conversationId.value && beforeIds.has(conversationId.value)) onNewChat();
 }
 
+let appliedPanelHandoffToken = 0;
+
+function publishPageHandoff() {
+  if (!isAstraChatSurface(route)) return;
+  publishAstraHandoff({
+    source: 'page',
+    conversationId: conversationId.value,
+    title: conversationTitle.value,
+    draft: draft.value,
+    includeDraft: true,
+    messages: messages.value.map((message) => ({ ...message })),
+  });
+}
+
+async function applyPanelHandoff() {
+  const handoff = astraSurfaceHandoff.value;
+  if (!handoff || handoff.source !== 'panel') return;
+  if (handoff.token === appliedPanelHandoffToken) return;
+  if (!isAstraChatSurface(route)) return;
+  appliedPanelHandoffToken = handoff.token;
+
+  const switching = (handoff.conversationId || undefined) !== conversationId.value
+    && (Boolean(handoff.conversationId) || handoff.messages.length > 0);
+  if (handoff.messages.length || switching) {
+    sidebarFilter.value = 'chats';
+    composerMode.value = 'ai';
+    viewMode.value = 'chat';
+    conversationId.value = handoff.conversationId;
+    if (handoff.title) conversationTitle.value = handoff.title;
+    if (handoff.messages.length) {
+      messages.value = handoff.messages.map((message) => ({
+        ...message,
+        role: message.role === 'assistant' ? 'assistant' : 'user',
+      }));
+    }
+    await scrollToEnd();
+  }
+  if (handoff.includeDraft && (switching || handoff.draft)) {
+    draft.value = handoff.draft;
+    await nextTick();
+    autoGrow();
+  }
+  if (handoff.includeDraft) {
+    await nextTick();
+    inputEl.value?.focus();
+  }
+}
+
+function onFocusAstraComposer(ev: Event) {
+  if (!isAstraChatSurface(route)) return;
+  const detail = (ev instanceof CustomEvent && ev.detail && typeof ev.detail === 'object')
+    ? ev.detail as { prompt?: string; autoAsk?: boolean }
+    : {};
+  const prompt = String(detail.prompt || '').trim();
+  if (prompt && detail.autoAsk) {
+    void ask(prompt);
+    return;
+  }
+  if (prompt) {
+    draft.value = prompt;
+    void nextTick(() => {
+      autoGrow();
+      inputEl.value?.focus();
+    });
+    return;
+  }
+  inputEl.value?.focus();
+}
+
+watch(astraSurfaceHandoff, () => {
+  void applyPanelHandoff();
+});
+
+onBeforeRouteLeave(() => {
+  publishPageHandoff();
+});
+
+onBeforeRouteUpdate((to) => {
+  if (isAstraChatSurface(route) && !isAstraChatSurface(to)) publishPageHandoff();
+});
+
 onMounted(async () => {
+  window.addEventListener(FOCUS_ASTRA_COMPOSER_EVENT, onFocusAstraComposer);
   window.addEventListener(ARIVU_OPEN_EMAIL_COMPOSE, onOpenEmailComposeEvent as EventListener);
   void refreshCanvasList();
   await Promise.all([
@@ -1509,6 +1728,7 @@ onMounted(async () => {
       nbaCards.value = cards;
     }),
   ]);
+  await restoreCopilotConversation();
   const seedPrompt = String(route.query.prompt || '').trim();
   if (seedPrompt) {
     const { prompt: _omitPrompt, ...restQuery } = route.query;
@@ -1519,6 +1739,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener(FOCUS_ASTRA_COMPOSER_EVENT, onFocusAstraComposer);
   window.removeEventListener(ARIVU_OPEN_EMAIL_COMPOSE, onOpenEmailComposeEvent as EventListener);
 });
 

@@ -258,7 +258,7 @@ const FormSchema = new Schema({
     }],
     formType: {
         type: String,
-        enum: ['Audit', 'Survey', 'Feedback'],
+        trim: true,
         required: true,
         default: 'Audit'
     },
@@ -267,7 +267,6 @@ const FormSchema = new Schema({
     // **********************************
     visibility: {
         type: String,
-        enum: ['Internal', 'Partner', 'Public'],
         default: 'Internal'
     },
     status: {

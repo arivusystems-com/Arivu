@@ -14,7 +14,7 @@
       </button>
     </header>
 
-    <div v-if="answer || proposals.length || error" class="border-t border-gray-100 px-4 py-3 dark:border-gray-800">
+    <div v-if="answer || proposals.length || nextActions.length || error" class="border-t border-gray-100 px-4 py-3 dark:border-gray-800">
       <p v-if="answer" class="whitespace-pre-wrap text-sm leading-relaxed text-gray-800 dark:text-gray-100">
         {{ answer }}
       </p>
@@ -78,6 +78,10 @@
         </div>
       </div>
 
+      <div v-if="nextActions.length" class="mt-3">
+        <AstraNextActions :actions="nextActions" @select="onNextAction" />
+      </div>
+
       <p v-if="error" class="mt-2 text-xs text-red-600 dark:text-red-400">{{ error }}</p>
     </div>
   </section>
@@ -87,7 +91,9 @@
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
-import { useAstraAsk, type AstraProposal } from '@/astra/composables/useAstraAsk';
+import { useAstraAsk, type AstraNextAction, type AstraProposal } from '@/astra/composables/useAstraAsk';
+import AstraNextActions from '@/astra/components/AstraNextActions.vue';
+import { runAstraNextAction } from '@/astra/utils/runAstraNextAction';
 import { isEmailSendProposal, openEmailComposeFromAstra } from '@/astra/utils/openEmailCompose';
 import { captureAstraActionRejected } from '@/config/posthogAi';
 
@@ -103,6 +109,7 @@ const { asking, confirming, error, askSync, confirmProposal } = useAstraAsk('rec
 
 const answer = ref('');
 const proposals = ref<AstraProposal[]>([]);
+const nextActions = ref<AstraNextAction[]>([]);
 
 const defaultPrompt = computed(() => t('astra.recordSummary'));
 
@@ -111,6 +118,14 @@ async function onAsk(prompt: string) {
   if (!result) return;
   answer.value = result.answer;
   proposals.value = result.proposals;
+  nextActions.value = result.nextActions || [];
+}
+
+async function onNextAction(action: AstraNextAction) {
+  await runAstraNextAction(action, {
+    router,
+    ask: (prompt) => onAsk(prompt),
+  });
 }
 
 async function onConfirm(proposal: AstraProposal) {

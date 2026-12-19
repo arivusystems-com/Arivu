@@ -112,6 +112,10 @@ export const useActiveImportsStore = defineStore('activeImports', () => {
         module: module || '',
         total: total ?? 0,
         processed: 0,
+        created: 0,
+        updated: 0,
+        skipped: 0,
+        failed: 0,
         status: 'processing',
       });
     }
@@ -128,6 +132,10 @@ export const useActiveImportsStore = defineStore('activeImports', () => {
     item.module = record.module || item.module;
     item.processed = record.stats?.processed ?? item.processed;
     item.total = record.stats?.total ?? item.total;
+    item.created = record.stats?.created ?? item.created ?? 0;
+    item.updated = record.stats?.updated ?? item.updated ?? 0;
+    item.skipped = record.stats?.skipped ?? item.skipped ?? 0;
+    item.failed = record.stats?.failed ?? item.failed ?? 0;
     item.status = record.status || item.status;
     persistProcessingImports();
     return item;
@@ -211,6 +219,10 @@ export const useActiveImportsStore = defineStore('activeImports', () => {
       module: item.module || '',
       total: item.total ?? 0,
       processed: item.processed ?? 0,
+      created: item.created ?? 0,
+      updated: item.updated ?? 0,
+      skipped: item.skipped ?? 0,
+      failed: item.failed ?? 0,
       status: 'processing',
     }));
     if (hasProcessing.value) {

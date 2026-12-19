@@ -57,14 +57,16 @@ function toClientMessages(doc) {
   return messages.map((m) => {
     const structured = m.structured && typeof m.structured === 'object' ? m.structured : {};
     const proposals = Array.isArray(structured.proposals)
-      ? structured.proposals.map((p) => ({
-        ...p,
-        status: p?.status || 'pending',
-        href: p?.href || null,
-        navigateLabel: p?.navigateLabel || null,
-        recordId: p?.recordId || null,
-        details: Array.isArray(p?.details) ? p.details : undefined,
-      }))
+      ? structured.proposals
+        .filter((p) => p && p.status !== 'dismissed')
+        .map((p) => ({
+          ...p,
+          status: p?.status || 'pending',
+          href: p?.href || null,
+          navigateLabel: p?.navigateLabel || null,
+          recordId: p?.recordId || null,
+          details: Array.isArray(p?.details) ? p.details : undefined,
+        }))
       : [];
     return {
       id: m.id || makeMessageId('m'),
@@ -73,6 +75,9 @@ function toClientMessages(doc) {
       blocks: Array.isArray(structured.blocks) ? structured.blocks : [],
       proposals,
       suggestions: Array.isArray(structured.suggestions) ? structured.suggestions : [],
+      nextActions: Array.isArray(structured.nextActions) ? structured.nextActions : [],
+      citations: Array.isArray(structured.citations) ? structured.citations : [],
+      tools: Array.isArray(structured.trace?.tools) ? structured.trace.tools : [],
       navigate: structured.navigate && typeof structured.navigate === 'object'
         ? structured.navigate
         : null,

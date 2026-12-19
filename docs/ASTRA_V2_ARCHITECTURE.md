@@ -6,6 +6,7 @@
 > This document is the **active** source of truth for the AI platform runtime.
 > For the **agent/tool roadmap, OOTB App×Module coverage, and workforce execution plan**, see
 > [`ASTRA_AGENT_TOOL_CATALOG.md`](./ASTRA_AGENT_TOOL_CATALOG.md).
+> For the full product and runtime explanation, see [`ASTRA_AI.md`](./ASTRA_AI.md).
 > The legacy implementation under `server/services/ai/` is in **cutover** and will
 > be removed once every surface is migrated (see [Cutover](#cutover--legacy)).
 
@@ -44,12 +45,26 @@ Request → │  Context  →  Orchestrator  →  Agents  →  Tools  →  Model
   (best-effort; a memory outage never blocks an answer).
 
 ### Orchestrator (`orchestrator/runOrchestrator.js`)
-`intent → Mission Control plan → specialist tool(s) → grounded answer → LLM polish`
+`context packet → situation → intent hint → hybrid tool loop → grounding gate → answer`
+- **Context packet** — `assembleContext()` hydrates memory, playbooks, focus, and history
+  at the start of Ask. Situation context adds today, dates, notes, emails, and real
+  conversation evidence when present.
 - **Mission Control** — default Ask entry (`mission-control`). Plans specialists via
   `orchestrator/missionControl.js`, merges multi-seat outputs, enforces confirm on writes.
-- **Intent** — coarse classifier: `crm_search | knowledge | workflow | chitchat`.
-  A strong how-to phrase ("how do I configure…") outranks incidental Platform nouns.
-- **Tools** — selects and runs the tool for the intent / specialist allow-list.
+- **Intent** — hint only. The hybrid tool loop is the default Ask path for read questions.
+  Ask answers attach `nextActions` buttons from the focused record and related
+  contacts: call, email, open, and confirm-gated follow-ups.
+  Write intents keep confirm-gated fast paths and execute on the write seat
+  (`task-activity`, `record-creation`, `record-update`), even when the open page
+  is a deal or case.
+- **Tools** — permissioned `module.get|search|create|update`, relationship/knowledge reads,
+  aggregate reports, and confirm-gated domain actions. Search never defaults to deals.
+  Create/update tools check the user's role module permission (`create` / `edit`)
+  before proposing or saving. Seat allow-lists do not replace that check.
+  Creates auto-fill related records from the focused record and its one-hop graph
+  (deal → contact and organization, person → organization, and the matching
+  relationship links). Confirm persists those links. Ambiguous multi-deal graphs
+  are left unset.
 - **Grounded answer** — deterministic draft + `claims[]` derived **only** from
   tool results.
 - **Status brief** — for “status / about / details of X” on a resolved org,
@@ -93,19 +108,21 @@ modules Astra can list/search. Seed-aligned module keys are classified
 - `planCrmSearch` returns `{ entity, listIntent, openOnly, overdueOnly, searchTerm,
   filter, sort, unsupported, guidance }`; the filter is always scoped to
   `organizationId` and `deletedAt: null` when supported.
-- Entity detection covers all catalog modules (tasks/events/orgs/quotes/… win
-  over the deals default when those synonyms appear).
+- Entity detection covers all catalog modules. Search does not default to deals
+  when the query names no module.
 - Deals default to **open pipeline** on a bare list request unless won/lost/closed
   or a named record.
 - Tasks: incomplete by default; `overdue` / `today` date filters.
 - Events: `today` or upcoming Planned.
-- **Field contract:** primary title + status/subtitle fields only — tenant
-  custom fields are not NL-queryable in Astra v2.
+- **Field contract:** catalog title/status fields plus allow-listed
+  ModuleDefinition custom fields.
 
 ### Models (`models/`)
 - `modelRouter.js` — the only path to providers. Composes
   `ai/providerRegistry` + `ai/aiSettingsResolver` + `ai/vector/vectorStoreRegistry`.
   Implements `LlmPort` + `EmbeddingPort` and exposes the `VectorStorePort`.
+  Tool names are mapped to provider-safe identifiers (`module.get` → `module_get`)
+  and restored on the way back.
 - `ports/*.js` — JSDoc typedefs only (`llmPort`, `embeddingPort`,
   `vectorStorePort`).
 
@@ -121,10 +138,12 @@ modules Astra can list/search. Seed-aligned module keys are classified
 - `personalMemoryService.js` → `AstraPersonalMemory` (per-user, durable).
 - `orgMemoryService.js` → `AstraOrgMemory` (shared org grounding/glossary).
 - `sessionMemory.js` — ephemeral in-process conversation buffer.
+- `conversationStore.js` — durable Ask history and turn traces (`AiConversation`).
 
 ### Autonomous (`autonomous/autonomousService.js`)
 Goals (`AstraGoal`) + Next-Best-Action (grounded, tool-backed cards) + per-
-surface contracts (`home`, `deals`, `inbox`).
+surface contracts (`home`, `deals`, `inbox`). Record NBA is scoped to the
+focused module first; related records are supporting cards only.
 
 ### Experience (`experience/sse.js`)
 Framework-agnostic Server-Sent Events helpers for streaming turns.
@@ -152,7 +171,10 @@ Mounted at **`/api/ai/v2`** (next to legacy `/api/ai`), guarded by
 | --- | --- | --- |
 | GET | `/status` | flags + registered tools/agents |
 | POST | `/ask` | run a turn |
-| GET | `/ask/stream` | SSE turn |
+| GET/POST | `/ask/stream` | SSE turn with the same focus/history payload as POST |
+| POST | `/actions/confirm` | save a write only after the user confirms |
+| POST | `/actions/dismiss` | drop a pending proposal so reload does not re-show Confirm |
+| POST | `/feedback` | record an answer correction; promote to org memory only when confirmed |
 | GET | `/tools`, `/agents` | catalogs |
 | GET | `/next-best-actions` | autonomous cards |
 | GET/POST/PUT | `/goals` | goal CRUD |
@@ -191,6 +213,7 @@ Mounted at **`/api/ai/v2`** (next to legacy `/api/ai`), guarded by
 
 Covers: bootstrap idempotency, the golden intent set (including "list open
 deals"), `planCrmSearch` hardening, grounded answer + LLM override, `search.crm`
-grounding, and workflow execution/confirmation.
+grounding, workflow execution/confirmation, and scored customer jobs.
 
-Golden set lives in `eval/goldenIntent.js` — regressions there fail CI.
+Golden set lives in `eval/goldenIntent.js`. Job scores live in `eval/goldenJobs.js`.
+Regressions there fail CI.

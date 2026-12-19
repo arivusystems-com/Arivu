@@ -18,6 +18,28 @@ const { getVectorStore } = require('../../ai/vector/vectorStoreRegistry');
 const { assertCreditsAvailable, debitCredits } = require('../../ai/aiCreditService');
 const { AI_KEY_MODES } = require('../../../constants/aiProviders');
 
+function toProviderToolName(name) {
+  return String(name || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+}
+
+function mapToolsForProvider(tools) {
+  const reverse = new Map();
+  const mapped = (Array.isArray(tools) ? tools : []).map((tool) => {
+    const original = String(tool?.name || '');
+    const providerName = toProviderToolName(original);
+    if (providerName) reverse.set(providerName, original);
+    return { ...tool, name: providerName || original };
+  });
+  return { mapped, reverse };
+}
+
+function restoreToolCallNames(toolCalls, reverse) {
+  return (Array.isArray(toolCalls) ? toolCalls : []).map((call) => ({
+    ...call,
+    name: reverse.get(String(call?.name || '')) || call?.name,
+  }));
+}
+
 /**
  * Resolve provider/model/key config for an org + ability.
  * @param {{ organizationId: string, abilityKey: string, modelOverride?: string }} params
@@ -48,6 +70,7 @@ async function complete(organizationId, abilityKey, params = {}) {
   });
 
   const adapter = getLlmAdapter(config.provider);
+  const { mapped, reverse } = mapToolsForProvider(params.tools);
   const result = await adapter.complete({
     apiKey: config.apiKey,
     model: config.model,
@@ -55,6 +78,8 @@ async function complete(organizationId, abilityKey, params = {}) {
     temperature: params.temperature ?? 0.2,
     maxTokens: params.maxTokens ?? 800,
     providerOptions: config.providerOptions,
+    tools: mapped.length ? mapped : params.tools,
+    toolChoice: params.toolChoice,
   });
   const usage = result.usage || { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
   const creditsDebited = await debitCredits({
@@ -90,6 +115,7 @@ async function complete(organizationId, abilityKey, params = {}) {
     text: result.text || '',
     usage,
     raw: result.raw,
+    toolCalls: restoreToolCallNames(result.toolCalls, reverse),
     creditsDebited,
     config,
   };
@@ -120,4 +146,7 @@ module.exports = {
   complete,
   embed,
   vectorStore,
+  toProviderToolName,
+  mapToolsForProvider,
+  restoreToolCallNames,
 };

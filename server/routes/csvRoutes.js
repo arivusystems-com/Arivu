@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { protect } = require('../middleware/authMiddleware');
-const { organizationIsolation, checkTrialStatus } = require('../middleware/organizationMiddleware');
+const { organizationIsolation, checkTrialStatus, checkFeatureAccess } = require('../middleware/organizationMiddleware');
 const { checkPermission } = require('../middleware/permissionMiddleware');
 const { resolveAppContext } = require('../middleware/resolveAppContextMiddleware');
 const { requireAppEntitlement } = require('../middleware/requireAppEntitlementMiddleware');
@@ -14,10 +14,12 @@ const {
   checkDealDuplicates,
   checkTaskDuplicates,
   checkOrganizationDuplicates,
+  checkItemDuplicates,
   importContacts,
   importDeals,
   importTasks,
   importOrganizations,
+  importItems,
   exportContacts,
   exportDeals,
   exportTasks,
@@ -80,6 +82,14 @@ router.post('/check-duplicates/organizations',
   checkOrganizationDuplicates
 );
 
+router.post('/check-duplicates/items',
+  organizationIsolation,
+  checkTrialStatus,
+  checkFeatureAccess('items'),
+  checkPermission('items', 'view'),
+  checkItemDuplicates
+);
+
 // Import routes (require organization isolation and permissions)
 router.post('/import/contacts', 
   organizationIsolation,
@@ -124,6 +134,16 @@ router.post('/import/organizations',
   checkPermission('organizations', 'create'),
   importUploadOptional,
   importOrganizations
+);
+
+router.post('/import/items',
+  organizationIsolation,
+  checkTrialStatus,
+  checkFeatureAccess('items'),
+  checkPermission('imports', 'create'),
+  checkPermission('items', 'create'),
+  importUploadOptional,
+  importItems
 );
 
 // Export routes

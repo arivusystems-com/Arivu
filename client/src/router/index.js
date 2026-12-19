@@ -18,6 +18,15 @@ import {
 } from '@/utils/trialStatus'
 import { isAuthLifecyclePublicRoute } from '@/utils/standaloneRoutes'
 import { stripGoogleExchangeFromLocation } from '@/utils/googleExchangeHandoff'
+import {
+  clearSettingsLeaveGrant,
+  confirmSettingsLeave,
+  isConfirmedSettingsLeave,
+  rememberConfirmedSettingsLeave,
+  settleConfirmedSettingsLeave,
+  shouldPromptSettingsLeave,
+  takeSettingsLeaveGrant
+} from '@/composables/useSettingsLeaveGuard'
 
 const routes = [
   {
@@ -2278,6 +2287,19 @@ const getDefaultRoute = (authStore) => {
 
 // Add debug logging and permission checks
 router.beforeEach(async (to, from, next) => {
+  if (
+    !isConfirmedSettingsLeave(to)
+    && !takeSettingsLeaveGrant()
+    && shouldPromptSettingsLeave(to, from)
+  ) {
+    const ok = await confirmSettingsLeave(from);
+    if (!ok) {
+      next(false);
+      return;
+    }
+    rememberConfirmedSettingsLeave(to, from)
+  }
+
   stripGoogleExchangeFromLocation()
 
   const authStore = useAuthStore()
@@ -2759,6 +2781,16 @@ router.beforeEach(async (to, from, next) => {
   
   logNavDebug('Allowed: Normal navigation')
   next()
+})
+
+router.afterEach((to, _from, failure) => {
+  clearSettingsLeaveGrant()
+  // Discard/save can trigger its own route sync (e.g. module reload), which cancels the
+  // navigation the user just confirmed. Re-issue it instead of stranding them.
+  const retry = settleConfirmedSettingsLeave(to, failure)
+  if (retry) {
+    void (retry.replace ? router.replace(retry.target) : router.push(retry.target))
+  }
 })
 
 // Phase 1A: Load and register dynamic routes after router is created

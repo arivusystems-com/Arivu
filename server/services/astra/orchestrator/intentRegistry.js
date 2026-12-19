@@ -25,7 +25,7 @@ const LIST_CALENDAR = /\b(list|show|give\s+me|what|upcoming|how many)\b[\s\S]{0,
 
 const ACTIVITY_LOG = /\b((log|record)\b[\s\S]{0,30}\b(call|meeting|note|activity)\b|(add|create)\b[\s\S]{0,20}\bnote\b)/i;
 
-const CASE_CREATE = /\b((create|open|file|raise|new)\b[\s\S]{0,30}\b(case|ticket|complaint)\b)/i;
+const CASE_CREATE = /\b((create|file|raise|new)\b[\s\S]{0,30}\b(case|ticket|complaint)\b|\bopen\s+(a|an|the)\s+(case|ticket|complaint)\b)/i;
 
 const DEAL_UPDATE = /\b((update|move|mark|set)\b[\s\S]{0,40}\b(deal|stage|won|lost)\b|\bmark\s+(as\s+)?(won|lost)\b)/i;
 

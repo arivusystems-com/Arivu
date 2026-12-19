@@ -6,6 +6,8 @@ const MODULE_MODELS = {
   deals: () => require('../../models/Deal'),
   tasks: () => require('../../models/Task'),
   organizations: () => require('../../models/Organization'),
+  cases: () => require('../../models/Case'),
+  items: () => require('../../models/Item'),
 };
 
 function getModuleModel(module) {

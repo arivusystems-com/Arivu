@@ -3,7 +3,7 @@
     <div class="text-gray-500 dark:text-gray-400">{{ t('organizations.groupDetailLoadingGroup') }}</div>
   </div>
   
-  <div v-else-if="group" class="mx-auto max-w-7xl">
+  <div v-else-if="group" class="mx-auto w-full max-w-7xl">
     <!-- Header -->
     <div class="mb-8">
       <div class="flex items-center justify-between">

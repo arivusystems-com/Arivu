@@ -79,6 +79,14 @@
                 </h2>
               </div>
 
+              <SettingsRailSearch
+                ref="railSearchRef"
+                :visible="railShowsFullLabels"
+                :access-ctx="settingsAccessCtx"
+                @expand="openRailSearch"
+                @engaged="onRailSearchEngaged"
+                @navigated="mobileNavOpen = false"
+              >
               <nav class="min-h-0 flex-1 overflow-y-auto px-[0.5rem] py-2">
                 <ul class="space-y-0.5">
                   <li>
@@ -145,6 +153,7 @@
                   </template>
                 </ul>
               </nav>
+              </SettingsRailSearch>
             </div>
           </aside>
         </div>
@@ -204,14 +213,16 @@
 
 <script setup>
 defineOptions({ name: 'SettingsView' });
-import { ref, computed, h, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue';
+import { ref, computed, h, watch, nextTick, onMounted, onActivated, onDeactivated, onUnmounted, defineAsyncComponent } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRoute, useRouter } from 'vue-router';
+import { isNavigationFailure, useRoute, useRouter } from 'vue-router';
 import { Bars3Icon } from '@heroicons/vue/24/outline';
 
 const { t } = useI18n();
 import { useAuthStore } from '@/stores/authRegistry';
 import { useRecentSettingsTabs } from '@/composables/useRecentSettingsTabs';
+import { useTabs } from '@/composables/useTabs';
+import { confirmSettingsLeave } from '@/composables/useSettingsLeaveGuard';
 import { canAccessSettingsTab } from '@/utils/settingsTabAccess';
 import {
   SETTINGS_RAIL_ITEM_BASE_CLASS,
@@ -224,6 +235,7 @@ import { NESTED_PANEL_FLOATING_LG_CLASS } from '@/utils/sidebarLayout';
 import { useColorMode } from '@/composables/useColorMode';
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/vue'
 import SettingsQuickJump from '@/components/settings/SettingsQuickJump.vue';
+import SettingsRailSearch from '@/components/settings/SettingsRailSearch.vue';
 
 const ProfileSettings = defineAsyncComponent(() => import('@/components/settings/ProfileSettings.vue'));
 const OrganizationSettings = defineAsyncComponent(() => import('@/components/settings/OrganizationSettings.vue'));
@@ -262,6 +274,7 @@ const SETTINGS_TAB_KEY = 'arivu-settings-active-tab';
 const SETTINGS_LAST_ROUTE_KEY = 'arivu-settings-last-route';
 const route = useRoute();
 const router = useRouter();
+const { findTabByPath } = useTabs();
 const activeTab = ref(route.query.tab || null);
 const quickJumpOpen = ref(false);
 
@@ -371,19 +384,24 @@ const RAIL_WIDTH_TRANSITION_MS = 200;
 const isCollapsed = ref(localStorage.getItem('arivu-settings-collapsed') === 'true');
 const isHovering = ref(false);
 const isFlyoutClosing = ref(false);
+const railSearchEngaged = ref(false);
+const railSearchRef = ref(null);
 const mobileNavOpen = ref(false);
 let flyoutCloseTimer = null;
 
-const railFlyoutOpen = computed(() => isCollapsed.value && (isHovering.value || isFlyoutClosing.value));
+const railFlyoutOpen = computed(() => (
+  isCollapsed.value && (isHovering.value || isFlyoutClosing.value || railSearchEngaged.value)
+));
 const railShowsFullLabels = computed(() => (
   mobileNavOpen.value
   || !isCollapsed.value
   || isHovering.value
   || isFlyoutClosing.value
+  || railSearchEngaged.value
 ));
 const railSlotWidthClass = computed(() => (isCollapsed.value ? 'lg:w-[3.5rem]' : 'lg:w-64'));
 const railAsideWidthClass = computed(() => {
-  if (!isCollapsed.value || isHovering.value) return 'lg:w-64';
+  if (!isCollapsed.value || isHovering.value || railSearchEngaged.value) return 'lg:w-64';
   return 'lg:w-[3.5rem]';
 });
 
@@ -411,23 +429,57 @@ const toggleSidebar = () => {
   clearFlyoutCloseTimer();
   isFlyoutClosing.value = false;
   isHovering.value = false;
+  if (!isCollapsed.value) railSearchRef.value?.reset();
   isCollapsed.value = !isCollapsed.value;
 };
 
 const onRailHeaderButtonClick = () => {
   if (mobileNavOpen.value) {
+    railSearchRef.value?.reset();
     mobileNavOpen.value = false;
     return;
   }
   toggleSidebar();
 };
 
+function onRailSearchEngaged(active) {
+  railSearchEngaged.value = active;
+  if (active) {
+    clearFlyoutCloseTimer();
+    isFlyoutClosing.value = false;
+    return;
+  }
+  if (!isCollapsed.value || isHovering.value) return;
+  isFlyoutClosing.value = true;
+  clearFlyoutCloseTimer();
+  flyoutCloseTimer = setTimeout(() => {
+    isFlyoutClosing.value = false;
+    flyoutCloseTimer = null;
+  }, RAIL_WIDTH_TRANSITION_MS);
+}
+
+async function openRailSearch() {
+  clearFlyoutCloseTimer();
+  isFlyoutClosing.value = false;
+  isHovering.value = false;
+  isCollapsed.value = false;
+  await nextTick();
+  railSearchRef.value?.focus();
+}
+
 const goToOverview = () => {
   // Explicit Settings Home navigation — do not re-open the last sub-page.
-  clearPersistedSettingsRoute();
-  activeTab.value = null;
   mobileNavOpen.value = false;
-  router.push('/settings');
+  const onOverview = route.name === 'settings' && !route.query.tab;
+  if (onOverview) {
+    activeTab.value = null;
+    clearPersistedSettingsRoute();
+    return;
+  }
+  router.push('/settings').then((result) => {
+    if (isNavigationFailure(result)) return;
+    clearPersistedSettingsRoute();
+  });
 };
 
 const handleMouseEnter = () => {
@@ -437,7 +489,7 @@ const handleMouseEnter = () => {
   isHovering.value = true;
 };
 const handleMouseLeave = () => {
-  if (!isCollapsed.value) {
+  if (!isCollapsed.value || railSearchEngaged.value) {
     isHovering.value = false;
     return;
   }
@@ -873,36 +925,25 @@ const userMenuItems = computed(() => [
 
 // Handle tab click - special handling for notifications and internal tabs
 function handleTabClick(tab) {
-  if (tab.id === 'notifications') {
-    activeTab.value = 'notifications';
-    // Use query parameters instead of route paths to stay within Settings
-    router.replace({ path: '/settings', query: { ...route.query, tab: 'notifications', notificationPage: 'preferences' } });
-  } else if (tab.id === 'addons') {
-    activeTab.value = 'addons';
-    router.replace({ path: '/settings', query: { tab: 'addons' } });
-  } else if (tab.id === 'catalog') {
-    activeTab.value = 'catalog';
-    router.replace({ path: '/settings', query: { tab: 'catalog' } });
-  } else if (tab.id === 'inventory') {
-    activeTab.value = 'inventory';
-    router.replace({ path: '/settings', query: { tab: 'inventory' } });
-  } else if (tab.id === 'automation') {
-    activeTab.value = 'automation';
-    router.replace({ path: '/settings', query: { tab: 'automation' } });
-  } else if (tab.id === 'performance') {
-    activeTab.value = 'performance';
-    router.replace({ path: '/settings', query: { tab: 'performance' } });
-  } else if (tab.id === 'webforms') {
-    activeTab.value = 'webforms';
-    router.replace({ path: '/settings', query: { tab: 'webforms' } });
-  } else if (tab.path) {
-    // Internal tabs use query parameters to stay within Settings layout
-    activeTab.value = tab.id;
-    router.replace({ path: '/settings', query: { ...route.query, tab: tab.id } });
-  } else {
-    activeTab.value = tab.id;
-  }
   mobileNavOpen.value = false;
+  // Route first. The section component stays mounted until navigation is confirmed,
+  // so the leave guard can still see unsaved changes.
+  if (tab.id === 'notifications') {
+    router.replace({ path: '/settings', query: { ...route.query, tab: 'notifications', notificationPage: 'preferences' } });
+    return;
+  }
+  if (
+    tab.id === 'addons'
+    || tab.id === 'catalog'
+    || tab.id === 'inventory'
+    || tab.id === 'automation'
+    || tab.id === 'performance'
+    || tab.id === 'webforms'
+  ) {
+    router.replace({ path: '/settings', query: { tab: tab.id } });
+    return;
+  }
+  router.replace({ path: '/settings', query: { ...route.query, tab: tab.id } });
 }
 
 const currentTabComponent = computed(() => {
@@ -932,6 +973,7 @@ const currentTabComponent = computed(() => {
 
 // Sync tab with URL (?tab=roles)
 const syncTabFromRoute = () => {
+  if (route.name !== 'settings') return;
   const q = route.query.tab;
   if (typeof q === 'string') {
     const exists = tabs.value.some(t => t.id === q) || internalTabs.value.some(t => t.id === q);
@@ -946,8 +988,20 @@ const syncTabFromRoute = () => {
   } else if (route.path.includes('/notifications') && !route.query.tab) {
     // If directly navigating to a notification route, set tab but don't change path
     activeTab.value = 'notifications';
+  } else {
+    activeTab.value = null;
   }
 };
+
+async function onSettingsTabClose() {
+  return confirmSettingsLeave(route, { anyDirty: true });
+}
+
+function bindSettingsTabCloseGuard() {
+  const tab = findTabByPath(route.fullPath) || findTabByPath('/settings');
+  if (!tab) return;
+  tab.beforeClose = onSettingsTabClose;
+}
 syncTabFromRoute();
 
 watch(() => route.query.tab, () => {
@@ -1078,18 +1132,44 @@ function isSettingsTypingTarget(el) {
 function onSettingsSlashKey(event) {
   if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
   if (isSettingsTypingTarget(event.target)) return;
-  // Overview has its own inline search focus handler.
-  if (!activeTab.value || activeTab.value === 'landing') return;
   event.preventDefault();
+  event.stopImmediatePropagation();
   quickJumpOpen.value = true;
 }
 
+let settingsSlashBound = false;
+
+function bindSettingsSlashKey() {
+  if (settingsSlashBound) return;
+  settingsSlashBound = true;
+  window.addEventListener('keydown', onSettingsSlashKey, true);
+}
+
+function unbindSettingsSlashKey() {
+  if (!settingsSlashBound) return;
+  settingsSlashBound = false;
+  window.removeEventListener('keydown', onSettingsSlashKey, true);
+}
+
 onMounted(() => {
-  window.addEventListener('keydown', onSettingsSlashKey);
+  bindSettingsSlashKey();
+  bindSettingsTabCloseGuard();
+});
+
+onActivated(() => {
+  bindSettingsSlashKey();
+  bindSettingsTabCloseGuard();
+});
+
+onDeactivated(() => {
+  unbindSettingsSlashKey();
+  quickJumpOpen.value = false;
 });
 
 onUnmounted(() => {
-  window.removeEventListener('keydown', onSettingsSlashKey);
+  unbindSettingsSlashKey();
+  const tab = findTabByPath('/settings');
+  if (tab?.beforeClose === onSettingsTabClose) tab.beforeClose = null;
 });
 
 // If available tabs change due to permission changes, keep the closest valid tab

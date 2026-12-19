@@ -1,9 +1,13 @@
+import { importModuleKeyForEntityType } from './importMappingTemplate';
+
 /** Recommended CSV column headers per import entity (API field keys). */
 const RECOMMENDED_HEADERS = {
   Contacts: ['first_name', 'last_name', 'email', 'phone', 'company', 'sales_type', 'source'],
   Deals: ['name', 'amount', 'stage', 'status', 'expected_close_date'],
   Tasks: ['title', 'description', 'status', 'priority', 'due_date'],
   Organizations: ['name', 'industry', 'website', 'phone', 'email'],
+  Cases: ['title', 'description', 'caseType', 'priority', 'status', 'contactId', 'organizationRefId', 'assignedTo'],
+  Items: ['item_name', 'item_type', 'categoryId', 'description', 'unit_of_measure', 'selling_price', 'cost_price', 'tax_type', 'tax_percentage', 'vendor'],
 };
 
 /**
@@ -34,7 +38,7 @@ export function buildImportTemplateCsv(entityType, fields = []) {
  */
 export function downloadImportTemplate(entityType, fields = []) {
   const csv = buildImportTemplateCsv(entityType, fields);
-  const slug = String(entityType || 'import').toLowerCase();
+  const slug = importModuleKeyForEntityType(entityType) || 'import';
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');

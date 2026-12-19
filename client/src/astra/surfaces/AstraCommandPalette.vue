@@ -28,7 +28,7 @@
           <div class="max-h-[50vh] overflow-y-auto px-4 py-3">
             <p v-if="asking" class="text-sm text-gray-500 dark:text-gray-400">{{ t('astra.thinking') }}</p>
 
-            <template v-else-if="answer || proposals.length">
+            <template v-else-if="answer || proposals.length || nextActions.length">
               <p v-if="answer" class="whitespace-pre-wrap text-sm leading-relaxed text-gray-800 dark:text-gray-100">
                 {{ answer }}
               </p>
@@ -76,6 +76,10 @@
 
             <p v-else class="text-sm text-gray-400 dark:text-gray-500">{{ t('astra.commandPaletteHelp') }}</p>
 
+            <div v-if="nextActions.length" class="mt-3">
+              <AstraNextActions :actions="nextActions" @select="onNextAction" />
+            </div>
+
             <p v-if="error" class="mt-2 text-xs text-red-600 dark:text-red-400">{{ error }}</p>
           </div>
 
@@ -104,11 +108,15 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRouter } from 'vue-router';
-import { useAstraAsk, type AstraProposal } from '@/astra/composables/useAstraAsk';
+import { useRoute, useRouter } from 'vue-router';
+import { useAstraAsk, type AstraNextAction, type AstraProposal } from '@/astra/composables/useAstraAsk';
+import AstraNextActions from '@/astra/components/AstraNextActions.vue';
+import { runAstraNextAction } from '@/astra/utils/runAstraNextAction';
 import { isEmailSendProposal, openEmailComposeFromAstra } from '@/astra/utils/openEmailCompose';
+import { resolvePageAiContext } from '@/utils/resolvePageAiContext';
 
 const { t } = useI18n();
+const route = useRoute();
 const router = useRouter();
 const { asking, confirming, error, askSync, confirmProposal } = useAstraAsk('command_palette');
 
@@ -116,12 +124,14 @@ const open = ref(false);
 const draft = ref('');
 const answer = ref('');
 const proposals = ref<AstraProposal[]>([]);
+const nextActions = ref<AstraNextAction[]>([]);
 const inputEl = ref<HTMLInputElement | null>(null);
 
 function reset() {
   draft.value = '';
   answer.value = '';
   proposals.value = [];
+  nextActions.value = [];
   error.value = '';
 }
 
@@ -140,10 +150,28 @@ async function onSubmit() {
   if (!prompt) return;
   answer.value = '';
   proposals.value = [];
-  const result = await askSync(prompt);
+  nextActions.value = [];
+  const ctx = resolvePageAiContext(route);
+  const recordId = ctx?.kind === 'record' ? ctx.recordId : undefined;
+  const result = await askSync(prompt, {
+    moduleKey: ctx?.moduleKey,
+    recordId,
+    recordName: undefined,
+  });
   if (!result) return;
   answer.value = result.answer;
   proposals.value = result.proposals;
+  nextActions.value = result.nextActions || [];
+}
+
+async function onNextAction(action: AstraNextAction) {
+  await runAstraNextAction(action, {
+    router,
+    ask: async (prompt) => {
+      draft.value = prompt;
+      await onSubmit();
+    },
+  });
 }
 
 async function onConfirm(proposal: AstraProposal) {

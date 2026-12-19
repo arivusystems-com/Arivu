@@ -5,7 +5,7 @@
  *
  * Coverage contract:
  * - Record list/search by module (primary title fields + common status filters)
- * - NOT full custom-field NL query (tenant field configs are unbounded)
+ * - Allow-listed custom fields from ModuleDefinition are NL-queryable
  *
  * Apps (seed): sales, audit, helpdesk, marketing, inventory, portal, control_plane
  * + platform core modules shared across apps.
@@ -33,6 +33,7 @@ const MarketingAudienceModel = require('../../../models/MarketingAudience');
 const MarketingSegmentModel = require('../../../models/MarketingSegment');
 const ContentTemplateModel = require('../../../models/ContentTemplate');
 const ContentDocumentModel = require('../../../models/ContentDocument');
+const InventoryLocationModel = require('../../../models/InventoryLocation');
 const { DEAL_STATUS } = require('../../../constants/dealStatus');
 
 const CASE_OPEN = ['New', 'Assigned', 'In Progress', 'On Hold', 'Waiting for Customer'];
@@ -238,8 +239,10 @@ const MODULES = [
     appKey: 'inventory',
     label: 'inventory',
     synonyms: ['inventory', 'stock', 'warehouse', 'warehouses'],
-    support: 'unsupported',
-    titleFields: [],
+    support: 'ready',
+    model: InventoryLocationModel,
+    titleFields: ['name', 'locationCode'],
+    subtitleFields: ['status', 'locationType'],
     routeBase: '/inventory',
   },
   {
@@ -281,9 +284,12 @@ const MODULES = [
     appKey: 'marketing',
     label: 'blog',
     synonyms: ['blog', 'blogs', 'post', 'posts'],
-    support: 'unsupported',
-    titleFields: [],
-    routeBase: null,
+    support: 'ready',
+    model: ContentDocumentModel,
+    titleFields: ['title', 'slug'],
+    subtitleFields: ['status'],
+    routeBase: '/blog',
+    mutability: 'read_only',
   },
   {
     moduleKey: 'audiences',
@@ -402,7 +408,7 @@ function detectModuleKey(lower, entityHint) {
       }
     }
   }
-  return 'deals';
+  return null;
 }
 
 function getModule(moduleKey) {
@@ -523,6 +529,8 @@ function buildModuleFilter(moduleKey, {
     }
   } else if (moduleKey === 'articles') {
     filter.documentType = 'knowledge_article';
+  } else if (moduleKey === 'blog') {
+    filter.contentType = 'blog_post';
   }
 
   if (searchTerm && mod.titleFields?.length) {
@@ -637,6 +645,8 @@ function resolveModel(moduleKey, deps = {}) {
     responses: models.FormResponse,
     imports: models.ImportHistory,
     articles: models.ContentDocument || models.Document,
+    blog: models.ContentDocument || models.Blog,
+    inventory: models.InventoryLocation || models.Inventory,
     invoices: models.Invoice,
     payments: models.Payment,
     refunds: models.Refund,
@@ -664,7 +674,7 @@ function coverageReport() {
     ready: ready.map((m) => m.moduleKey),
     unsupported: unsupported.map((m) => m.moduleKey),
     fieldContract:
-      'Primary title/status fields only — tenant custom fields are not NL-queryable in Astra v2',
+      'Catalog title/status fields plus allow-listed ModuleDefinition custom fields',
   };
 }
 

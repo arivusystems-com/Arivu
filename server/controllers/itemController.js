@@ -2,7 +2,6 @@ const Item = require('../models/Item');
 const ItemVariant = require('../models/ItemVariant');
 const mongoose = require('mongoose');
 const {
-    CATALOG_LIFECYCLE_DEFAULT,
     CATALOG_LIFECYCLE_STATES,
     canTransitionCatalogLifecycle,
     inferLifecycleStateFromLegacyStatus,
@@ -22,11 +21,11 @@ const { listAttributeTemplates } = require('../services/catalogAttributeTemplate
 const { getCategoryById } = require('../services/catalogCategoryService');
 const { applyFlatCompatShimForList, applyFlatCompatShimForDetail } = require('../constants/catalogFieldOwnership');
 const {
-  applyVariantWriteAfterItemSave,
   applyVariantWriteOnItemUpdate,
   setCatalogApiVersionHeader
 } = require('../services/catalogVariantWriteService');
 const { syncDefaultVariantLifecycleFromItem } = require('../services/itemVariantService');
+const { prepareItemCreate, persistNewItem } = require('../services/itemCreationService');
 
 async function enrichItemCatalogPayload(item, userId) {
   if (!item) return null;
@@ -55,42 +54,23 @@ async function enrichItemCatalogPayload(item, userId) {
 // @access  Private
 exports.createItem = async (req, res) => {
     try {
-        const { stripClientSource, assignResolvedSource } = require('../services/sourceResolver');
-        stripClientSource(req.body);
-        const { extractCustomFields, flattenCustomFieldsForResponse } = require('../utils/customFieldsExtractor');
-        const { standardPayload, customFieldsSet } = extractCustomFields(req.body, Item);
-
-        const payload = {
-            ...standardPayload,
+        const prepared = await prepareItemCreate({
             organizationId: req.user.organizationId,
-            createdBy: req.user._id,
-            modifiedBy: req.user._id,
-            assignedTo: standardPayload.assignedTo || req.user._id,
-            ...(Object.keys(customFieldsSet).length > 0 && { customFields: customFieldsSet })
-        };
-        assignResolvedSource(payload, 'ui');
-
-        // Item Code is system-generated via Module Numbering — never accept client value
-        delete payload.item_code;
-        delete payload.item_id;
-
-        // Validate required fields
-        if (!payload.item_name) {
-            return res.status(400).json({
+            userId: req.user._id,
+            input: req.body,
+            source: 'ui',
+        });
+        if (prepared.error) {
+            return res.status(prepared.error.status).json({
                 success: false,
-                message: 'Item name is required'
+                message: prepared.error.message,
+                ...(prepared.error.details && { details: prepared.error.details }),
             });
         }
-        if (!payload.assignedTo) {
-            return res.status(400).json({
-                success: false,
-                message: 'Assigned To is required'
-            });
-        }
+        const { payload, standardPayload } = prepared;
 
         // Unique item via Core Duplicate Engine (default: item_code Exact)
-        const trimmedName = String(payload.item_name).trim();
-        payload.item_name = trimmedName;
+        const trimmedName = payload.item_name;
         try {
             const { evaluateDuplicates } = require('../services/duplicates');
             const dupResult = await evaluateDuplicates({
@@ -130,53 +110,7 @@ exports.createItem = async (req, res) => {
             }
         }
 
-        // Set defaults
-        if (!payload.lifecycle_state) {
-            payload.lifecycle_state = payload.status === 'Inactive'
-                ? inferLifecycleStateFromLegacyStatus('Inactive', null)
-                : CATALOG_LIFECYCLE_DEFAULT;
-        }
-        if (!isCatalogLifecycleState(payload.lifecycle_state)) {
-            return res.status(400).json({
-                success: false,
-                message: `Invalid lifecycle_state. Allowed: ${CATALOG_LIFECYCLE_STATES.join(', ')}`
-            });
-        }
-        payload.status = syncLegacyItemStatusFromLifecycle(payload.lifecycle_state);
-        if (!payload.status) {
-            payload.status = 'Active';
-        }
-        if (!payload.item_type) {
-            payload.item_type = 'Product';
-        }
-
-        const catalogResult = await applyCatalogFieldsToPayload(payload, req.user.organizationId);
-        if (catalogResult.error) {
-            return res.status(catalogResult.error.status).json({
-                success: false,
-                message: catalogResult.error.message,
-                details: catalogResult.error.details
-            });
-        }
-        Object.assign(payload, catalogResult.payload);
-
-        // Re-strip after catalog processing (system-owned fields)
-        delete payload.item_code;
-        delete payload.item_id;
-
-        const newItem = await Item.create(payload);
-        
-        const item = await Item.findById(newItem._id)
-            .populate('vendor', 'name')
-            .populate('assignedTo', 'firstName lastName email')
-            .populate('createdBy', 'firstName lastName email')
-            .populate('modifiedBy', 'firstName lastName email');
-
-        await applyVariantWriteAfterItemSave({
-            item,
-            userId: req.user._id,
-            rawPayload: standardPayload
-        });
+        const newItem = await persistNewItem({ payload, standardPayload, userId: req.user._id });
 
         const refreshed = await Item.findById(newItem._id)
             .populate('vendor', 'name')

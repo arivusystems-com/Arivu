@@ -221,6 +221,9 @@ router.get('/security/activity', controller.getSecurityActivity);
 // Billing / usage (V1 external users — collect only)
 router.get('/billing/external-user-usage', controller.getExternalUserUsage);
 
+// CRM incoming/outgoing webhooks
+router.use('/webhooks', require('./crmWebhookAdminRoutes'));
+
 // Integrations settings endpoints
 router.get('/integrations', controller.getIntegrations);
 router.get('/integrations/:key', controller.getIntegration);

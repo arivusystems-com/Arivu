@@ -164,6 +164,7 @@ app.use('/api/webhooks/arivu', require('./routes/arivuInboundWebhookRoutes'));
 app.use('/api/internal/webhooks/amds', require('./routes/internal/amdsWebhookRoutes'));
 app.use('/api/payment-gateways/webhooks', require('./routes/paymentGatewayWebhookRoutes'));
 app.use('/api/billing/webhooks', require('./routes/commercialBillingWebhookRoutes'));
+app.use('/api/hooks/in', require('./routes/incomingWebhookRoutes'));
 app.use('/api/public/pay', require('./routes/publicPaymentLinkRoutes'));
 
 // Body Parsing
@@ -332,6 +333,7 @@ app.use('/api/astra/studio', astraStudioRoutes);
 app.use('/api/connectors/tally/agent', tallyAgentRoutes);
 app.use('/api/connectors/tally', tallyConnectorRoutes);
 app.use('/api/helpdesk/cases', caseRoutes);
+app.use('/api/helpdesk/csv', require('./routes/helpdeskImportRoutes'));
 app.use('/api/helpdesk/articles', helpdeskArticlesRoutes);
 app.use('/api/marketing/campaigns', marketingCampaignRoutes);
 app.use('/api/marketing/audiences', marketingAudienceRoutes);
@@ -697,6 +699,10 @@ connectMasterWithRetry(masterUri)
     processExecutor.init();
     console.log('✅ Process executor initialized');
 
+    const outgoingWebhookDispatcher = require('./services/outgoingWebhookDispatcher');
+    outgoingWebhookDispatcher.init();
+    console.log('✅ Outgoing webhook dispatcher initialized');
+
     // 3c2. Initialize target contribution engine (domain events → target ledger)
     const targetContributionEngine = require('./services/targets/targetContributionEngine');
     targetContributionEngine.init();
@@ -723,6 +729,8 @@ connectMasterWithRetry(masterUri)
           startMailroomFailureRetryWorker
         } = require('./platform/mailroom/workers/processingFailureRetryWorker');
         startMailroomFailureRetryWorker();
+        const webhookQueueService = require('./services/webhookQueueService');
+        webhookQueueService.startWorker();
         console.log('✅ Email + inbound + import queue consumers running in web process (set ENABLE_BULL_IN_WEB=false if using a dedicated worker)');
       } catch (eqErr) {
         console.warn('⚠️  Email queue worker not started:', eqErr.message);

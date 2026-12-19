@@ -32,8 +32,9 @@
       :class="isOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'"
       :aria-hidden="!isOpen"
       :inert="!isOpen"
+      @transitionend.self="isAnimating = false"
     >
-      <div class="min-h-0 overflow-hidden">
+      <div :class="['min-h-0', isOpen && !isAnimating ? 'overflow-visible' : 'overflow-hidden']">
         <div :class="['pt-3', contentClass]">
           <slot />
         </div>
@@ -69,6 +70,7 @@ const props = defineProps({
 const { t } = useI18n();
 
 const isOpen = ref(props.defaultOpen);
+const isAnimating = ref(false);
 const contentId = `create-drawer-section-${props.storageKey.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
 
 const toggleAriaLabel = computed(() => {
@@ -94,6 +96,7 @@ function saveState() {
 }
 
 function toggle() {
+  isAnimating.value = true;
   isOpen.value = !isOpen.value;
   saveState();
 }

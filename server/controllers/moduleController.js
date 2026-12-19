@@ -246,49 +246,31 @@ function fieldKeyCanonical(k) {
   return String(k || '').toLowerCase().trim().replace(/\s+/g, '').replace(/-/g, '');
 }
 
-/** Dedupe fields by canonical key, preferring programmatic keys (no spaces) */
+/** Dedupe fields by canonical key, preferring programmatic keys and richer tenant picklist options */
 function dedupeFieldsByKey(fields) {
   if (!Array.isArray(fields)) return fields;
+  const optionCount = (field) => (Array.isArray(field?.options) ? field.options.length : 0);
   const byCanonical = new Map();
   for (const f of fields) {
     const k = fieldKeyCanonical(f?.key);
     if (!k) continue;
     const existing = byCanonical.get(k);
-    if (!existing || ((f.key || '').indexOf(' ') === -1 && (existing.key || '').indexOf(' ') !== -1)) {
+    if (!existing) {
+      byCanonical.set(k, f);
+      continue;
+    }
+    const incomingProgrammatic = (f.key || '').indexOf(' ') === -1;
+    const existingProgrammatic = (existing.key || '').indexOf(' ') === -1;
+    if (incomingProgrammatic && !existingProgrammatic) {
+      byCanonical.set(k, f);
+      continue;
+    }
+    if (!incomingProgrammatic && existingProgrammatic) continue;
+    if (optionCount(f) > optionCount(existing)) {
       byCanonical.set(k, f);
     }
   }
   return Array.from(byCanonical.values());
-}
-
-/** Picklists whose option catalog is tenant-managed in ModuleDefinition (not fixed by schema enum). */
-const TENANT_PICKLIST_OPTION_SOURCE_FIELDS = {
-    tasks: new Set(['status', 'priority', 'taskType']),
-    organizations: new Set([
-        'types',
-        'industry',
-        'customerStatus',
-        'customerTier',
-        'partnerStatus',
-        'partnerTier',
-        'partnerType',
-        'vendorStatus',
-        'dealerLevel',
-        // Virtual participation roles — options SoT is organizationParticipationTypes;
-        // Field Config edits must survive merge until enrich overlays the policy.
-        'sales_type',
-        'helpdesk_role',
-        'inventory_role',
-        'marketing_role',
-        'portal_role',
-    ]),
-};
-
-function usesSavedPicklistOptionsAsSourceOfTruth(moduleKey, fieldKey) {
-    const mod = String(moduleKey || '').toLowerCase();
-    const fields = TENANT_PICKLIST_OPTION_SOURCE_FIELDS[mod];
-    if (!fields) return false;
-    return fields.has(String(fieldKey || ''));
 }
 
 function mergeSavedPicklistOptionsWithBase(savedOptions, baseOptions) {
@@ -413,13 +395,13 @@ function validateFieldMutations(oldFields, newFields, user) {
   // Build maps for efficient lookup
   oldFields.forEach(f => {
     if (f && f.key) {
-      oldFieldsMap.set(f.key.toLowerCase(), f);
+      oldFieldsMap.set(fieldKeyCanonical(f.key), f);
     }
   });
 
   newFields.forEach(f => {
     if (f && f.key) {
-      newFieldsMap.set(f.key.toLowerCase(), f);
+      newFieldsMap.set(fieldKeyCanonical(f.key), f);
     }
   });
 
@@ -475,8 +457,8 @@ function validateFieldMutations(oldFields, newFields, user) {
     // Note: This is detected as a delete + add, handled above
     // But we also need to check if the field key itself was modified
         if (
-            String(oldField.key || '').toLowerCase() !==
-            String(newField.key || '').toLowerCase()
+            fieldKeyCanonical(oldField.key) !==
+            fieldKeyCanonical(newField.key)
         ) {
       if (owner === 'platform') {
         violations.push({
@@ -521,13 +503,13 @@ function validateFieldMutations(oldFields, newFields, user) {
  */
 function mergeRemovedPlatformOrAppFieldsAsHidden(oldFields, newFields) {
   if (!Array.isArray(oldFields) || !Array.isArray(newFields)) return newFields;
-  const newKeys = new Set(newFields.filter(f => f && f.key).map(f => f.key.toLowerCase()));
+  const newKeys = new Set(newFields.filter(f => f && f.key).map(f => fieldKeyCanonical(f.key)));
   const merged = [...newFields];
   for (const oldField of oldFields) {
     if (!oldField || !oldField.key) continue;
     const owner = (oldField.owner || 'platform').toLowerCase();
     if (owner !== 'platform' && owner !== 'app') continue;
-    if (newKeys.has(oldField.key.toLowerCase())) continue;
+    if (newKeys.has(fieldKeyCanonical(oldField.key))) continue;
     merged.push({
       ...oldField,
       visibility: { list: false, detail: false }
@@ -864,6 +846,45 @@ function getFieldDataType(key, fieldName, path) {
     };
     if (key === 'purchase_orders' && purchaseOrderFieldMappings[fieldName]) {
         return purchaseOrderFieldMappings[fieldName];
+    }
+
+    const invoiceFieldMappings = {
+        invoiceType: 'Picklist',
+        sourceType: 'Picklist',
+        status: 'Picklist',
+        currency: 'Picklist'
+    };
+    if (key === 'invoices' && invoiceFieldMappings[fieldName]) {
+        return invoiceFieldMappings[fieldName];
+    }
+
+    const salesOrderFieldMappings = {
+        status: 'Picklist',
+        fulfillmentMode: 'Picklist',
+        fulfillmentStatus: 'Picklist',
+        currency: 'Picklist'
+    };
+    if (key === 'sales_orders' && salesOrderFieldMappings[fieldName]) {
+        return salesOrderFieldMappings[fieldName];
+    }
+
+    const paymentFieldMappings = {
+        status: 'Picklist',
+        paymentPurpose: 'Picklist',
+        syncStatus: 'Picklist'
+    };
+    if (key === 'payments' && paymentFieldMappings[fieldName]) {
+        return paymentFieldMappings[fieldName];
+    }
+
+    const documentFieldMappings = {
+        documentType: 'Picklist',
+        status: 'Picklist',
+        externalLinkStatus: 'Picklist',
+        category: 'Picklist'
+    };
+    if (key === 'documents' && documentFieldMappings[fieldName]) {
+        return documentFieldMappings[fieldName];
     }
 
     // Fall back to inference based on schema type
@@ -1501,6 +1522,23 @@ function getBaseFieldsForKey(key) {
                     dataType = 'Picklist';
                 }
                 
+                // Enum-relaxed picklists still need default options in Field Config.
+                if (options.length === 0) {
+                    if (key === 'payments' && name === 'paymentPurpose') {
+                        const { PAYMENT_PURPOSES } = require('../constants/paymentLifecycle');
+                        options = [...PAYMENT_PURPOSES];
+                    } else if (key === 'payments' && name === 'status') {
+                        const { PAYMENT_STATUSES } = require('../constants/paymentLifecycle');
+                        options = [...PAYMENT_STATUSES];
+                    } else if (key === 'invoices' && name === 'invoiceType') {
+                        const { INVOICE_TYPES } = require('../constants/invoiceLifecycle');
+                        options = [...INVOICE_TYPES];
+                    } else if (key === 'documents' && name === 'documentType') {
+                        const { DOCUMENT_TYPES } = require('../models/Document');
+                        options = [...DOCUMENT_TYPES];
+                    }
+                }
+
                 // Tasks status/priority/taskType: provide default options when schema has no enum (allows custom values)
                 if (key === 'tasks' && (name === 'status' || name === 'priority' || name === 'taskType') && options.length === 0) {
                     if (name === 'status') {
@@ -3343,6 +3381,7 @@ exports.listModules = async (req, res) => {
             : { $ne: 'groups' };
         const customQueryOr = [
             { organizationId: req.user.organizationId, key: orgKeyFilter },
+            { organizationId: req.user.organizationId, moduleKey: orgKeyFilter },
         ];
         if (platformKeysForQuery.length > 0) {
             customQueryOr.push({
@@ -3420,7 +3459,8 @@ exports.listModules = async (req, res) => {
         };
         const orgQuickCreateRawKeys = [
             'people', 'tasks', 'organizations', 'events', 'items', 'deals', 'quotes', 'sales_orders',
-            'invoices', 'payments', 'documents', 'cases', 'forms'
+            'invoices', 'payments', 'documents', 'cases', 'forms',
+            'inventory', ...INVENTORY_WORKBENCH_KEYS
         ];
         const orgKeysToOverlay = orgQuickCreateRawKeys.filter((k) => !requestedKeys || requestedKeys.has(k));
         if (orgKeysToOverlay.length > 0) {
@@ -3541,6 +3581,13 @@ exports.listModules = async (req, res) => {
         };
         const choosePreferredOrgOverride = (current, incoming, moduleKey) => {
             if (!current) return incoming;
+            // Tenant Field Config is source of truth. Platform catalogs can be larger
+            // after retired fields are stripped from the tenant override.
+            const currentIsTenant = Boolean(current.organizationId);
+            const incomingIsTenant = Boolean(incoming.organizationId);
+            if (incomingIsTenant !== currentIsTenant) {
+                return incomingIsTenant ? incoming : current;
+            }
             const currentHasKey = hasCanonicalOrgKey(current, moduleKey);
             const incomingHasKey = hasCanonicalOrgKey(incoming, moduleKey);
             if (incomingHasKey !== currentHasKey) {
@@ -3645,12 +3692,9 @@ exports.listModules = async (req, res) => {
                         if (!f || !f.key) return f;
                         return { ...f, key: normalizeEventFieldKey(f.key) };
                     });
-                    saved = dedupeFieldsByKey(saved);
                 }
-                // Dedupe Tasks fields (e.g. deletedBy can appear twice if Trash fields were added multiple times)
-                if (sys.key === 'tasks') {
-                    saved = dedupeFieldsByKey(saved);
-                }
+                // Collapse kebab/camel/label variants so tenant picklist edits are not overwritten by a sibling key.
+                saved = dedupeFieldsByKey(saved);
                 saved.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
                 const seen = new Set(saved.map(f => f.key));
 
@@ -3680,22 +3724,30 @@ exports.listModules = async (req, res) => {
                     }
                     
                     if (baseField) {
-                        // Normalize field key to match base field key (camelCase)
-                        if (savedField.key.toLowerCase() === baseField.key.toLowerCase() && savedField.key !== baseField.key) {
+                        // Normalize field key to match base field key (camelCase / kebab variants)
+                        if (fieldKeyCanonical(savedField.key) === fieldKeyCanonical(baseField.key) && savedField.key !== baseField.key) {
                             savedField.key = baseField.key;
                         }
                         
                         // Update dataType from base (schema is source of truth for system modules)
-                        savedField.dataType = baseField.dataType;
-                        // Update options if base has them (for picklists), but preserve saved option metadata
-                        // such as color/label/enabled when values still exist in base schema options.
-                        // For tenant-managed picklists (tasks status/priority, organizations catalog fields),
-                        // saved options are source of truth so org-configured values persist.
+                        // Keep tenant Picklist / Multi-Picklist / Radio when schema inference fell back to Text
+                        // after enum relaxation, so Field Config option editors stay available after reload.
+                        const savedDataType = savedField.dataType
+                            || (savedField.type === 'select' ? 'Picklist' : savedField.type)
+                            || '';
+                        const picklistDataTypes = new Set(['Picklist', 'Multi-Picklist', 'Radio Button']);
+                        if (picklistDataTypes.has(savedDataType) && !picklistDataTypes.has(baseField.dataType)) {
+                            savedField.dataType = savedDataType;
+                        } else {
+                            savedField.dataType = baseField.dataType;
+                        }
+                        // Picklist / Multi-Picklist / Radio: tenant-saved options are source of truth
+                        // so Field Config additions, removals, and reorders persist after reload.
+                        // Base schema options are defaults only when the tenant has not configured any.
                         if (baseField.options && baseField.options.length > 0) {
                             const savedOptions = Array.isArray(savedField.options) ? savedField.options : [];
-                            const useSavedOptionsSource = usesSavedPicklistOptionsAsSourceOfTruth(sys.key, savedField.key);
 
-                            if (useSavedOptionsSource && savedOptions.length > 0) {
+                            if (savedOptions.length > 0) {
                                 savedField.options = mergeSavedPicklistOptionsWithBase(savedOptions, baseField.options);
                             } else {
                                 const baseOptionValues = baseField.options
@@ -3806,9 +3858,19 @@ exports.listModules = async (req, res) => {
                         if (baseField.placeholder && !savedField.placeholder) {
                             savedField.placeholder = baseField.placeholder;
                         }
-                        // Always use base lookupSettings if available (base is source of truth for system modules)
+                        // Preserve tenant lookupSettings from Field Config; fall back to base when none configured.
                         if (baseField.lookupSettings) {
-                            savedField.lookupSettings = baseField.lookupSettings;
+                            const savedLookup = savedField.lookupSettings;
+                            const hasSavedLookup =
+                                savedLookup &&
+                                typeof savedLookup === 'object' &&
+                                (
+                                    String(savedLookup.targetModule || '').trim() ||
+                                    String(savedLookup.displayField || '').trim()
+                                );
+                            if (!hasSavedLookup) {
+                                savedField.lookupSettings = baseField.lookupSettings;
+                            }
                         }
                         // Always use base dependencies if available (base is source of truth for system modules)
                         if (baseField.dependencies && Array.isArray(baseField.dependencies) && baseField.dependencies.length > 0) {
@@ -4735,10 +4797,35 @@ exports.listModules = async (req, res) => {
                 if (sys.key === 'cases') {
                     finalFields = enrichCasesModuleFields(finalFields);
                 }
+                const tenantPicklistOptionsByKey = new Map();
+                const tenantLookupSettingsByKey = new Map();
+                if (Array.isArray(finalFields)) {
+                    for (const field of finalFields) {
+                        const optionKey = fieldKeyCanonical(field?.key);
+                        if (!optionKey) continue;
+                        if (Array.isArray(field.options) && field.options.length > 0) {
+                            const previousOptions = tenantPicklistOptionsByKey.get(optionKey);
+                            if (!previousOptions || field.options.length >= previousOptions.length) {
+                                tenantPicklistOptionsByKey.set(optionKey, field.options);
+                            }
+                        }
+                        const savedLookup = field?.lookupSettings;
+                        if (
+                            savedLookup &&
+                            typeof savedLookup === 'object' &&
+                            (
+                                String(savedLookup.targetModule || '').trim() ||
+                                String(savedLookup.displayField || '').trim()
+                            )
+                        ) {
+                            tenantLookupSettingsByKey.set(optionKey, savedLookup);
+                        }
+                    }
+                }
                 if (sys.key === 'purchase_orders' && Array.isArray(finalFields)) {
                     const { PO_STATUS_LABELS } = require('../constants/procurementLifecycle');
                     finalFields = finalFields.map((field) => {
-                        const key = String(field?.key || '').toLowerCase();
+                        const key = fieldKeyCanonical(field?.key);
                         if (key === 'currency' && field.dataType !== 'Picklist') {
                             return { ...field, dataType: 'Picklist' };
                         }
@@ -4786,7 +4873,7 @@ exports.listModules = async (req, res) => {
                     } = require('../constants/procurementLifecycle');
                     const { PR_RETURN_TYPES } = require('../models/PurchaseReturn');
                     finalFields = finalFields.map((field) => {
-                        const key = String(field?.key || '').toLowerCase();
+                        const key = fieldKeyCanonical(field?.key);
                         if (key === 'currency' && field.dataType !== 'Picklist') {
                             return { ...field, dataType: 'Picklist' };
                         }
@@ -4833,7 +4920,7 @@ exports.listModules = async (req, res) => {
                     } = require('../constants/deliveryReturnLifecycle');
                     const { DR_RETURN_TYPES } = require('../models/DeliveryReturn');
                     finalFields = finalFields.map((field) => {
-                        const key = String(field?.key || '').toLowerCase();
+                        const key = fieldKeyCanonical(field?.key);
                         if (key === 'currency' && field.dataType !== 'Picklist') {
                             return { ...field, dataType: 'Picklist' };
                         }
@@ -4962,7 +5049,7 @@ exports.listModules = async (req, res) => {
                 }
                 if (sys.key === 'sales_returns' && Array.isArray(finalFields)) {
                     finalFields = finalFields.map((field) => {
-                        const key = String(field?.key || '').toLowerCase();
+                        const key = fieldKeyCanonical(field?.key);
                         if (key === 'status') {
                             const opts = [
                                 { value: 'draft', label: 'Draft' },
@@ -5050,7 +5137,7 @@ exports.listModules = async (req, res) => {
                         DN_INVENTORY_POST_STATUSES
                     } = require('../constants/deliveryNoteLifecycle');
                     finalFields = finalFields.map((field) => {
-                        const key = String(field?.key || '').toLowerCase();
+                        const key = fieldKeyCanonical(field?.key);
                         if (key === 'currency' && field.dataType !== 'Picklist') {
                             return { ...field, dataType: 'Picklist' };
                         }
@@ -5169,7 +5256,7 @@ exports.listModules = async (req, res) => {
                 if (sys.key === 'receipt_notes' && Array.isArray(finalFields)) {
                     const { RN_STATUSES } = require('../constants/procurementLifecycle');
                     finalFields = finalFields.map((field) => {
-                        const key = String(field?.key || '').toLowerCase();
+                        const key = fieldKeyCanonical(field?.key);
                         if (key === 'status') {
                             const opts = Object.values(RN_STATUSES).map((value) => ({
                                 value,
@@ -5203,7 +5290,7 @@ exports.listModules = async (req, res) => {
                         INVENTORY_LOCATION_STATUSES
                     } = require('../constants/inventoryLifecycle');
                     finalFields = finalFields.map((field) => {
-                        const key = String(field?.key || '').toLowerCase();
+                        const key = fieldKeyCanonical(field?.key);
                         if (key === 'locationtype') {
                             const opts = INVENTORY_LOCATION_TYPES.map((value) => ({
                                 value,
@@ -5238,7 +5325,7 @@ exports.listModules = async (req, res) => {
                         INVENTORY_ADJUSTMENT_STATUSES
                     } = require('../constants/inventoryLifecycle');
                     finalFields = finalFields.map((field) => {
-                        const key = String(field?.key || '').toLowerCase();
+                        const key = fieldKeyCanonical(field?.key);
                         if (key === 'reasoncode') {
                             const opts = INVENTORY_ADJUSTMENT_REASONS.map((value) => ({
                                 value,
@@ -5280,7 +5367,7 @@ exports.listModules = async (req, res) => {
                 if (sys.key === 'stock_transfers' && Array.isArray(finalFields)) {
                     const { INVENTORY_TRANSFER_STATUSES } = require('../constants/inventoryLifecycle');
                     finalFields = finalFields.map((field) => {
-                        const key = String(field?.key || '').toLowerCase();
+                        const key = fieldKeyCanonical(field?.key);
                         if (key === 'status') {
                             const opts = INVENTORY_TRANSFER_STATUSES.map((value) => ({
                                 value,
@@ -5332,6 +5419,20 @@ exports.listModules = async (req, res) => {
                         }
                         finalFields = Array.isArray(recovered) ? recovered : [];
                     }
+                }
+                if ((tenantPicklistOptionsByKey.size > 0 || tenantLookupSettingsByKey.size > 0) && Array.isArray(finalFields)) {
+                    finalFields = finalFields.map((field) => {
+                        const fieldKey = fieldKeyCanonical(field?.key);
+                        const next = { ...field };
+                        // Lifecycle status options stay overlay/source-of-truth.
+                        if (fieldKey !== 'status') {
+                            const savedOptions = tenantPicklistOptionsByKey.get(fieldKey);
+                            if (savedOptions) next.options = savedOptions;
+                        }
+                        const savedLookup = tenantLookupSettingsByKey.get(fieldKey);
+                        if (savedLookup) next.lookupSettings = savedLookup;
+                        return next;
+                    });
                 }
                 finalFields = applyOwnerFieldRequiredToModuleFields(finalFields, sys.key);
                 let resolvedRelationships = shouldUseOverrideRelationships(override, sys)
@@ -5508,7 +5609,7 @@ exports.listModules = async (req, res) => {
                 if (sys.key === 'purchase_orders' && Array.isArray(fieldsToPush)) {
                     const { PO_STATUS_LABELS } = require('../constants/procurementLifecycle');
                     fieldsToPush = fieldsToPush.map((field) => {
-                        const key = String(field?.key || '').toLowerCase();
+                        const key = fieldKeyCanonical(field?.key);
                         if (key === 'currency' && field.dataType !== 'Picklist') {
                             return { ...field, dataType: 'Picklist' };
                         }
@@ -5554,7 +5655,7 @@ exports.listModules = async (req, res) => {
                     const { PR_STATUS_LABELS } = require('../constants/procurementLifecycle');
                     const { PR_RETURN_TYPES } = require('../models/PurchaseReturn');
                     fieldsToPush = fieldsToPush.map((field) => {
-                        const key = String(field?.key || '').toLowerCase();
+                        const key = fieldKeyCanonical(field?.key);
                         if (key === 'currency' && field.dataType !== 'Picklist') {
                             return { ...field, dataType: 'Picklist' };
                         }
@@ -5601,7 +5702,7 @@ exports.listModules = async (req, res) => {
                     } = require('../constants/deliveryReturnLifecycle');
                     const { DR_RETURN_TYPES } = require('../models/DeliveryReturn');
                     fieldsToPush = fieldsToPush.map((field) => {
-                        const key = String(field?.key || '').toLowerCase();
+                        const key = fieldKeyCanonical(field?.key);
                         if (key === 'currency' && field.dataType !== 'Picklist') {
                             return { ...field, dataType: 'Picklist' };
                         }
@@ -5730,7 +5831,7 @@ exports.listModules = async (req, res) => {
                 }
                 if (sys.key === 'sales_returns' && Array.isArray(fieldsToPush)) {
                     fieldsToPush = fieldsToPush.map((field) => {
-                        const key = String(field?.key || '').toLowerCase();
+                        const key = fieldKeyCanonical(field?.key);
                         if (key === 'status') {
                             const opts = [
                                 { value: 'draft', label: 'Draft' },
@@ -5818,7 +5919,7 @@ exports.listModules = async (req, res) => {
                         DN_INVENTORY_POST_STATUSES
                     } = require('../constants/deliveryNoteLifecycle');
                     fieldsToPush = fieldsToPush.map((field) => {
-                        const key = String(field?.key || '').toLowerCase();
+                        const key = fieldKeyCanonical(field?.key);
                         if (key === 'currency' && field.dataType !== 'Picklist') {
                             return { ...field, dataType: 'Picklist' };
                         }
@@ -5937,7 +6038,7 @@ exports.listModules = async (req, res) => {
                 if (sys.key === 'receipt_notes' && Array.isArray(fieldsToPush)) {
                     const { RN_STATUSES } = require('../constants/procurementLifecycle');
                     fieldsToPush = fieldsToPush.map((field) => {
-                        const key = String(field?.key || '').toLowerCase();
+                        const key = fieldKeyCanonical(field?.key);
                         if (key === 'status') {
                             const opts = Object.values(RN_STATUSES).map((value) => ({
                                 value,
@@ -5971,7 +6072,7 @@ exports.listModules = async (req, res) => {
                         INVENTORY_LOCATION_STATUSES
                     } = require('../constants/inventoryLifecycle');
                     fieldsToPush = fieldsToPush.map((field) => {
-                        const key = String(field?.key || '').toLowerCase();
+                        const key = fieldKeyCanonical(field?.key);
                         if (key === 'locationtype') {
                             const opts = INVENTORY_LOCATION_TYPES.map((value) => ({
                                 value,
@@ -6006,7 +6107,7 @@ exports.listModules = async (req, res) => {
                         INVENTORY_ADJUSTMENT_STATUSES
                     } = require('../constants/inventoryLifecycle');
                     fieldsToPush = fieldsToPush.map((field) => {
-                        const key = String(field?.key || '').toLowerCase();
+                        const key = fieldKeyCanonical(field?.key);
                         if (key === 'reasoncode') {
                             const opts = INVENTORY_ADJUSTMENT_REASONS.map((value) => ({
                                 value,
@@ -6048,7 +6149,7 @@ exports.listModules = async (req, res) => {
                 if (sys.key === 'stock_transfers' && Array.isArray(fieldsToPush)) {
                     const { INVENTORY_TRANSFER_STATUSES } = require('../constants/inventoryLifecycle');
                     fieldsToPush = fieldsToPush.map((field) => {
-                        const key = String(field?.key || '').toLowerCase();
+                        const key = fieldKeyCanonical(field?.key);
                         if (key === 'status') {
                             const opts = INVENTORY_TRANSFER_STATUSES.map((value) => ({
                                 value,
@@ -6393,6 +6494,7 @@ exports.updateModule = async (req, res) => {
             if (mod.key === 'events') {
                 sanitizedFields = sanitizedFields.map(normalizeEventFieldConfig);
             }
+            sanitizedFields = dedupeFieldsByKey(sanitizedFields);
             // Tasks: expose only single "relatedTo" field; strip relatedToType/relatedToId from persisted config
             if (mod.key === 'tasks') sanitizedFields = normalizeTasksModuleFields(sanitizedFields);
             const { applyFieldLayoutOnSave, validateFieldLayoutPayload } = require('../utils/fieldLayout');
@@ -6808,7 +6910,8 @@ exports.updateSystemModule = async (req, res) => {
         };
         const systemKeys = new Set([
             'people', 'organizations', 'deals', 'cases', 'tasks', 'events', 'forms', 'items', 'quotes', 'sales_orders', 'invoices', 'payments', 'documents',
-            'imports', 'reports'
+            'imports', 'reports',
+            'inventory', ...INVENTORY_WORKBENCH_KEYS
         ]);
         if (!systemKeys.has(keyLower)) return res.status(400).json({ success: false, message: 'Invalid system module key' });
         const { attachSettingsAuditDiff, buildModuleSettingsAuditPair, cloneForAudit } = require('../utils/settingsAuditSnapshot');
@@ -6880,8 +6983,8 @@ exports.updateSystemModule = async (req, res) => {
             if (keyLower === 'events') {
                 fieldsOut = fieldsOut.map(normalizeEventFieldConfig);
             }
+            fieldsOut = dedupeFieldsByKey(fieldsOut);
             if (keyLower === 'tasks') {
-                fieldsOut = dedupeFieldsByKey(fieldsOut);
                 fieldsOut = normalizeTasksModuleFields(fieldsOut);
             }
             if (keyLower === 'people') {
@@ -7558,7 +7661,8 @@ exports.addModuleFieldPicklistOption = async (req, res) => {
 
         const systemKeys = new Set([
             'people', 'organizations', 'deals', 'cases', 'tasks', 'events', 'forms', 'items', 'quotes', 'sales_orders', 'invoices', 'payments', 'documents',
-            'imports', 'reports'
+            'imports', 'reports',
+            'inventory', ...INVENTORY_WORKBENCH_KEYS
         ]);
         if (!systemKeys.has(keyLower)) {
             return res.status(400).json({ success: false, message: 'Invalid system module key' });

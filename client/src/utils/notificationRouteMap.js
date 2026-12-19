@@ -57,6 +57,10 @@ const NOTIFICATION_ROUTE_MAP = {
       name: 'item-detail',
       params: { id: entityId }
     }),
+    USER: () => ({
+      name: 'settings',
+      query: { tab: 'users-access' }
+    }),
   },
 
   AUDIT: {
@@ -121,6 +125,7 @@ const NOTIFICATION_ROUTE_MAP = {
  *
  * @param {string} appKey - 'SALES' | 'AUDIT' | 'PORTAL' | shell lens id
  * @param {Object} entity - { type: string, id: string }
+ * @param {string} [eventType]
  * @returns {Object|null} Route definition or null if no route available
  */
 function resolveRouteAppKey(appKey) {
@@ -130,7 +135,29 @@ function resolveRouteAppKey(appKey) {
   return key;
 }
 
-export function getNotificationRoute(appKey, entity) {
+const ONBOARDING_USER_EVENT_TYPES = new Set([
+  'ONBOARDING_INVITE_ACCEPTED',
+  'ONBOARDING_MEMBER_READY',
+  'ONBOARDING_INVITE_STALLED',
+]);
+
+function usersAccessRoute() {
+  return {
+    name: 'settings',
+    query: { tab: 'users-access' }
+  };
+}
+
+export function isOnboardingUserNotification(eventType) {
+  return ONBOARDING_USER_EVENT_TYPES.has(String(eventType || '').toUpperCase());
+}
+
+export function getNotificationRoute(appKey, entity, eventType) {
+  // Existing invite notifications were stored without entity; still open Users & access.
+  if (isOnboardingUserNotification(eventType)) {
+    return usersAccessRoute();
+  }
+
   if (!entity || !entity.type || !entity.id) {
     return null;
   }
@@ -213,6 +240,7 @@ export function getSupportedEntityTypes(appKey) {
 export default {
   getNotificationRoute,
   validateRoute,
-  getSupportedEntityTypes
+  getSupportedEntityTypes,
+  isOnboardingUserNotification
 };
 

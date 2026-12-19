@@ -60,13 +60,34 @@ router.post(
   controller.ask,
 );
 router.post(
+  '/feedback',
+  aiLimiter,
+  requireAstraV2Access('use'),
+  requireAiSuiteEntitlement(),
+  controller.submitFeedback,
+);
+router.post(
   '/actions/confirm',
   aiLimiter,
   requireAstraV2Access('use'),
   requireAiSuiteEntitlement(),
   controller.confirmAction,
 );
+router.post(
+  '/actions/dismiss',
+  aiLimiter,
+  requireAstraV2Access('use'),
+  requireAiSuiteEntitlement(),
+  controller.dismissAction,
+);
 router.get(
+  '/ask/stream',
+  aiLimiter,
+  requireAstraV2Access('use'),
+  requireAiSuiteEntitlement(),
+  controller.askStream,
+);
+router.post(
   '/ask/stream',
   aiLimiter,
   requireAstraV2Access('use'),

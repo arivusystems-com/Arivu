@@ -18,7 +18,7 @@
           <input
             ref="inputRef"
             v-model="query"
-            type="search"
+            type="text"
             class="h-12 w-full bg-transparent text-sm text-neutral-900 outline-none placeholder:text-neutral-400 dark:text-neutral-100"
             :placeholder="t('settings.searchPlaceholder')"
             autocomplete="off"
@@ -27,6 +27,15 @@
             @keydown.enter.prevent="selectActive"
             @keydown.esc.prevent="close"
           />
+          <button
+            v-if="query"
+            type="button"
+            class="shrink-0 rounded p-1 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200"
+            :aria-label="t('settings.searchClear')"
+            @click="clearQuery"
+          >
+            <XMarkIcon class="h-4 w-4" aria-hidden="true" />
+          </button>
           <kbd class="hidden shrink-0 rounded border border-neutral-200 px-1.5 py-0.5 text-[0.65rem] text-neutral-500 sm:inline dark:border-neutral-600">esc</kbd>
         </div>
 
@@ -48,7 +57,6 @@
             <div class="text-sm font-medium text-neutral-900 dark:text-neutral-100">
               <span v-if="hit.parentLabel" class="text-neutral-500 dark:text-neutral-400">{{ hit.parentLabel }} · </span>{{ hit.label }}
             </div>
-            <div class="mt-0.5 line-clamp-1 text-xs text-neutral-500 dark:text-neutral-400">{{ hit.description }}</div>
           </li>
         </ul>
         <div v-else class="px-3 py-8 text-center text-sm text-neutral-500 dark:text-neutral-400">
@@ -63,6 +71,7 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
+import { XMarkIcon } from '@heroicons/vue/24/outline';
 import { useRecentSettingsTabs } from '@/composables/useRecentSettingsTabs';
 import {
   getAccessibleSettingsCatalog,
@@ -111,6 +120,12 @@ watch(hits, () => {
 
 function close(): void {
   emit('close');
+}
+
+function clearQuery(): void {
+  query.value = '';
+  activeIndex.value = 0;
+  inputRef.value?.focus();
 }
 
 function move(delta: number): void {

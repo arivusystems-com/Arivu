@@ -448,11 +448,15 @@ async function nextBestActions(
   if (organizationId && mk && rid) {
     try {
       const { buildSituationContext } = require('../context/situationContext');
+      const { listOrgMemory } = require('../memory/orgMemoryService');
+      const playbooks = await listOrgMemory({ organizationId, scope: 'playbook' }).catch(() => []);
       const situation = await buildSituationContext({
         organizationId,
         moduleKey: mk,
         recordId: rid,
         name: recordName || '',
+        userId,
+        playbooks,
         deps,
       });
       if (situation?.ok) {

@@ -92,7 +92,15 @@ async function runAgentToolLoop({
     tried.add(toolName);
     const input = { query };
     if (toolName.startsWith('module.')) {
-      input.moduleKey = moduleKeyFromQuery(query) || 'deals';
+      const moduleKey = moduleKeyFromQuery(query)
+        || String(ctx.focus?.moduleKey || ctx.focus?.kind || '').trim().toLowerCase()
+        || null;
+      if (!moduleKey) {
+        toolResult = { ok: false, guidance: 'Name the module to search. I will not assume deals.', hits: [] };
+        steps.push({ toolName, observe: { ok: false, note: toolResult.guidance } });
+        break;
+      }
+      input.moduleKey = moduleKey;
     }
     if (toolName === 'knowledge.search') {
       input.audience = 'internal';

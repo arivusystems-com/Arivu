@@ -154,7 +154,12 @@
 
     <div v-if="selectedIntegration" class="space-y-5">
       <!-- Non-email integrations -->
-      <div v-if="selectedIntegration.key !== 'email-provider' && activeDetailTab === 'general'" class="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
+      <CrmWebhooksPanel
+        v-if="selectedIntegration.key === 'webhooks'"
+        :tab="activeDetailTab"
+      />
+
+      <div v-else-if="selectedIntegration.key !== 'email-provider' && activeDetailTab === 'general'" class="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
         <details v-if="selectedIntegration.dataSharedSummary" class="group">
           <summary class="cursor-pointer text-sm font-medium text-gray-900 dark:text-white">
             {{ t('settings.integrationsDataSharedTitle') }}
@@ -1198,6 +1203,7 @@ import SettingsScrollPanel from '@/components/settings/SettingsScrollPanel.vue';
 import SettingsSaveBar from '@/components/settings/SettingsSaveBar.vue';
 import EmailPolicyCreditsPanel from '@/components/settings/EmailPolicyCreditsPanel.vue';
 import PersonalSmtpSendersCard from '@/components/settings/PersonalSmtpSendersCard.vue';
+import CrmWebhooksPanel from '@/components/settings/CrmWebhooksPanel.vue';
 import { computed, ref, onBeforeUnmount, watch, nextTick, h } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
@@ -1438,6 +1444,13 @@ const detailTabs = computed(() => {
   if (integration.key === 'email-provider') {
     return EMAIL_DETAIL_TABS;
   }
+  if (integration.key === 'webhooks') {
+    return [
+      { id: 'incoming', labelKey: 'settings.webhooksTabIncoming' },
+      { id: 'outgoing', labelKey: 'settings.webhooksTabOutgoing' },
+      { id: 'deliveries', labelKey: 'settings.webhooksTabDeliveries' }
+    ];
+  }
   return [{ id: 'general', labelKey: 'settings.integrationsTabGeneral' }];
 });
 
@@ -1456,7 +1469,7 @@ const displayEmailDomainVerification = computed(() => {
 watch(
   () => selectedIntegration.value?.key,
   (key) => {
-    activeDetailTab.value = key === 'email-provider' ? 'setup' : 'general';
+    activeDetailTab.value = key === 'email-provider' ? 'setup' : key === 'webhooks' ? 'incoming' : 'general';
   },
 );
 

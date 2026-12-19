@@ -1,5 +1,5 @@
 import { ref, computed, watch, getCurrentInstance, nextTick, h } from 'vue';
-import { useRouter, useRoute } from 'vue-router';
+import { isNavigationFailure, NavigationFailureType, useRouter, useRoute } from 'vue-router';
 import appRouter from '@/router';
 import { 
   HomeIcon,
@@ -177,6 +177,24 @@ const TABS_SCHEMA_VERSION = 3;
 // Flag to track programmatic navigation (to avoid circular loops)
 let isProgrammaticNavigation = false;
 let lastProgrammaticPath = null;
+
+function navigationWasBlocked(result) {
+  return isNavigationFailure(result, NavigationFailureType.aborted);
+}
+
+function restoreTabFocusIfBlocked(result, previousTabId, removeTabId) {
+  if (!navigationWasBlocked(result)) return false;
+  if (removeTabId) {
+    const idx = tabs.value.findIndex((tab) => tab.id === removeTabId);
+    if (idx !== -1) tabs.value.splice(idx, 1);
+  }
+  if (previousTabId && tabs.value.some((tab) => tab.id === previousTabId)) {
+    activeTabId.value = previousTabId;
+  }
+  isProgrammaticNavigation = false;
+  lastProgrammaticPath = null;
+  return true;
+}
 // Flag to track browser navigation (popstate) to prevent route watcher from interfering
 let isBrowserNavigation = false;
 // Flag to prevent concurrent calls to createDefaultTab
@@ -1372,7 +1390,7 @@ export function useTabs() {
       }
       // Use push to create history entries so browser back/forward works correctly
       // Each tab navigation creates a history entry, allowing browser back to navigate between tabs
-      return currentRouter.push(path).catch((err) => {
+      return currentRouter.push(path).then((result) => result).catch((err) => {
         // Ignore duplicate navigation errors (same route)
         if (err.name !== 'NavigationDuplicated') {
           console.log('⚠️ Navigation error (ignored):', err.message);
@@ -2733,12 +2751,14 @@ export function useTabs() {
       
       // If not background mode, focus the tab
       if (!isBackground) {
+        const previousTabId = activeTabId.value;
         activeTabId.value = existingTab.id;
         // Mark as programmatic navigation to prevent route watcher from syncing
         isProgrammaticNavigation = true;
         lastProgrammaticPath = path;
         // Always navigate to ensure the route is loaded
-        navigateToPath(path).then(() => {
+        navigateToPath(path).then((result) => {
+          if (restoreTabFocusIfBlocked(result, previousTabId)) return;
           setTimeout(() => {
             isProgrammaticNavigation = false;
             lastProgrammaticPath = null;
@@ -2797,13 +2817,15 @@ export function useTabs() {
     
     // Only switch to tab and navigate if NOT background mode
     if (!isBackground) {
+      const previousTabId = activeTabId.value;
       activeTabId.value = newTab.id;
       // Mark as programmatic navigation BEFORE navigating to prevent route watcher from syncing
       isProgrammaticNavigation = true;
       lastProgrammaticPath = path;
       
       // Always navigate to show the new tab content
-      navigateToPath(path).then(() => {
+      navigateToPath(path).then((result) => {
+        if (restoreTabFocusIfBlocked(result, previousTabId, newTab.id)) return;
         setTimeout(() => {
           isProgrammaticNavigation = false;
           lastProgrammaticPath = null;
@@ -2995,10 +3017,12 @@ export function useTabs() {
       lastProgrammaticPath = targetPath; // Track this path
       
       // Update active tab ID
+      const previousTabId = activeTabId.value;
       activeTabId.value = tabId;
       
       // Always navigate to ensure the route is loaded
-      navigateToPath(targetPath).then(() => {
+      navigateToPath(targetPath).then((result) => {
+        if (restoreTabFocusIfBlocked(result, previousTabId)) return;
         console.log('✅ Navigation complete to:', targetPath);
         // Reset flag after navigation completes
         setTimeout(() => {

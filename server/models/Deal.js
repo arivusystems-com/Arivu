@@ -204,7 +204,7 @@ const DealSchema = new Schema({
     }],
     type: {
         type: String,
-        enum: ['New Business', 'Existing Customer', 'Existing Business', 'Upsell', 'Renewal', 'Cross-Sell', null],
+        trim: true,
         default: null
     },
     source: {
@@ -257,7 +257,7 @@ const DealSchema = new Schema({
     tags: [{ type: String, trim: true }],
     priority: {
         type: String,
-        enum: ['Low', 'Medium', 'High', 'Urgent'],
+        trim: true,
         default: 'Medium'
     },
     

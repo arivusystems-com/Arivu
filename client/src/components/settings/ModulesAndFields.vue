@@ -4096,7 +4096,7 @@ import { confirmAction } from '@/composables/useConfirmAction';
 
 import { ref, onMounted, onUnmounted, computed, watch, reactive, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRoute, useRouter } from 'vue-router';
+import { isNavigationFailure, NavigationFailureType, useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/authRegistry';
 import { Switch, Dialog, DialogPanel, DialogTitle, TransitionChild, TransitionRoot } from '@headlessui/vue';
 import apiClient from '@/utils/apiClient';
@@ -4438,6 +4438,25 @@ const showManageSections = ref(false);
  * - For modules with metadata: merges metadata + backend, filters by isVisibleInConfig
  * - For Forms/other: filters using fallback metadata for known infrastructure keys
  */
+function ensureFieldVisibilityDefaults(fields) {
+  if (!Array.isArray(fields)) return fields;
+  return fields.map((field) => {
+    if (!field || typeof field !== 'object') return field;
+    const visibility = field.visibility && typeof field.visibility === 'object' ? field.visibility : null;
+    if (visibility && typeof visibility.list !== 'undefined' && typeof visibility.detail !== 'undefined') {
+      return field;
+    }
+    return {
+      ...field,
+      visibility: {
+        ...(visibility || {}),
+        list: visibility && typeof visibility.list !== 'undefined' ? visibility.list : true,
+        detail: visibility && typeof visibility.detail !== 'undefined' ? visibility.detail : true
+      }
+    };
+  });
+}
+
 function normalizeFieldsForConfig(moduleKey, fields) {
   if (!Array.isArray(fields)) return fields;
   const backendFields = fields.filter((f) => f?.key).map(stripLegacyDefaultPhoneValidations);
@@ -4452,13 +4471,13 @@ function normalizeFieldsForConfig(moduleKey, fields) {
         getMetadata
       });
       const hydrated = mk === 'items' ? hydrateItemsPicklistDefaults(merged) : merged;
-      return filterModuleFieldsForInventory(mk, hydrated, authStore.inventoryEnabled);
+      return ensureFieldVisibilityDefaults(filterModuleFieldsForInventory(mk, hydrated, authStore.inventoryEnabled));
     }
   }
 
   // Forms and modules without metadata: filter by fallback
   const filtered = filterToVisibleInConfig(backendFields, (key) => getFallbackMetadataForVisibleInConfig(key));
-  return mk === 'items' ? hydrateItemsPicklistDefaults(filtered) : filtered;
+  return ensureFieldVisibilityDefaults(mk === 'items' ? hydrateItemsPicklistDefaults(filtered) : filtered);
 }
 
 function hydrateItemsPicklistDefaults(fields) {
@@ -4889,20 +4908,21 @@ const getInitialTab = () => {
 };
 const activeTopTab = ref(getInitialTab());
 
-function setActiveTopTab(id) {
+async function setActiveTopTab(id) {
   const mod = selectedModule.value;
   if (!mod) return;
   const allowed = getAllowedTopTabs(mod.key);
   if (!allowed.includes(id)) return;
   const prev = activeTopTab.value;
   if (prev === id) return;
+  // Route before switching: the settings leave guard reads the current tab's dirty state
+  // and may cancel the switch.
+  const result = await router.replace({ query: { ...route.query, module: mod.key, field: editFields.value[selectedFieldIdx.value]?.key || '', mode: id, subtab: activeSubTab.value } });
+  if (isNavigationFailure(result, NavigationFailureType.aborted)) return;
   if (id === 'relationships') {
     ensureDefaultRelationshipsInState(mod);
   }
   activeTopTab.value = id;
-  // Update URL and localStorage immediately from click handler so the watcher doesn't trigger
-  // a route change (which can cause re-renders and the "two clicks / random tab" bug)
-  router.replace({ query: { ...route.query, module: mod.key, field: editFields.value[selectedFieldIdx.value]?.key || '', mode: id, subtab: activeSubTab.value } });
   try {
     localStorage.setItem(`arivu-modfields-tab-${mod.key}`, id);
   } catch (e) {}
@@ -9138,25 +9158,26 @@ const saveModule = async () => {
     // omission of protected platform fields from triggering mutation violations.
     if (mod.type === 'system') {
       const existingFields = Array.isArray(mod.fields) ? mod.fields : [];
-      const existingByLowerKey = new Map();
+      const canonicalFieldKey = (key) => String(key || '').toLowerCase().trim().replace(/\s+/g, '').replace(/-/g, '');
+      const existingByCanonicalKey = new Map();
       existingFields.forEach((field) => {
         const key = String(field?.key || '').trim();
         if (!key) return;
-        existingByLowerKey.set(key.toLowerCase(), field);
+        existingByCanonicalKey.set(canonicalFieldKey(key), field);
       });
 
       deduplicatedFields = deduplicatedFields.map((field) => {
         const fieldKey = String(field?.key || '').trim();
         if (!fieldKey) return field;
-        const existing = existingByLowerKey.get(fieldKey.toLowerCase());
+        const existing = existingByCanonicalKey.get(canonicalFieldKey(fieldKey));
         if (!existing?.key) return field;
         if (existing.key === fieldKey) return field;
         return { ...field, key: existing.key };
       });
 
-      const payloadLowerKeys = new Set(
+      const payloadCanonicalKeys = new Set(
         deduplicatedFields
-          .map((field) => String(field?.key || '').trim().toLowerCase())
+          .map((field) => canonicalFieldKey(field?.key))
           .filter(Boolean)
       );
 
@@ -9164,11 +9185,11 @@ const saveModule = async () => {
       for (const existing of existingFields) {
         const existingKey = String(existing?.key || '').trim();
         if (!existingKey) continue;
-        const lower = existingKey.toLowerCase();
+        const canonical = canonicalFieldKey(existingKey);
         const owner = existing?.owner || 'platform';
-        if (owner === 'platform' && !payloadLowerKeys.has(lower)) {
+        if (owner === 'platform' && !payloadCanonicalKeys.has(canonical)) {
           deduplicatedFields.push({ ...existing });
-          payloadLowerKeys.add(lower);
+          payloadCanonicalKeys.add(canonical);
         }
       }
     }
@@ -11024,13 +11045,16 @@ function uniqueFieldsByKey(arr) {
     const k = canonical(f.key);
     if (!k) continue; // Skip fields without keys
     const existing = map.get(k);
+    const optionCount = (field) => (Array.isArray(field?.options) ? field.options.length : 0);
     // Prefer programmatic key (no spaces) over label-style key ("Deleted By")
-    if (existing && !(f.key || '').includes(' ') && (existing.key || '').includes(' ')) {
+    if (!existing) {
       map.set(k, f);
-    } else if (!existing) {
+    } else if (!(f.key || '').includes(' ') && (existing.key || '').includes(' ')) {
       map.set(k, f);
-    } else {
-      map.set(k, f); // Keep last by default
+    } else if ((f.key || '').includes(' ') && !(existing.key || '').includes(' ')) {
+      // keep existing programmatic key
+    } else if (optionCount(f) > optionCount(existing)) {
+      map.set(k, f);
     }
   }
   // Return deduplicated array, preserving relative order

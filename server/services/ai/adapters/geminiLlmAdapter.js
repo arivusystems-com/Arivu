@@ -2,7 +2,7 @@ const { AiProviderError } = require('../errors');
 
 const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
 
-function toGeminiPayload(messages, temperature, maxTokens) {
+function toGeminiPayload(messages, temperature, maxTokens, tools) {
   const systemText = (messages || [])
     .filter((message) => message.role === 'system')
     .map((message) => String(message.content || ''))
@@ -22,6 +22,15 @@ function toGeminiPayload(messages, temperature, maxTokens) {
       temperature,
       maxOutputTokens: maxTokens,
     },
+    tools: Array.isArray(tools) && tools.length
+      ? [{
+        functionDeclarations: tools.map((tool) => ({
+          name: tool.name,
+          description: tool.description || '',
+          parameters: tool.parameters || { type: 'object', properties: {} },
+        })),
+      }]
+      : undefined,
   };
 }
 
@@ -29,7 +38,7 @@ function createGeminiLlmAdapter() {
   return {
     provider: 'gemini',
 
-    async complete({ apiKey, model, messages, temperature = 0.2, maxTokens = 800 }) {
+    async complete({ apiKey, model, messages, temperature = 0.2, maxTokens = 800, tools }) {
       if (!apiKey) {
         throw new AiProviderError('Gemini API key is not configured', 'GEMINI_KEY_MISSING', 400);
       }
@@ -41,7 +50,7 @@ function createGeminiLlmAdapter() {
           'x-goog-api-key': apiKey,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(toGeminiPayload(messages, temperature, maxTokens)),
+        body: JSON.stringify(toGeminiPayload(messages, temperature, maxTokens, tools)),
       });
 
       const payload = await response.json().catch(() => ({}));
@@ -50,9 +59,14 @@ function createGeminiLlmAdapter() {
         throw new AiProviderError(message, payload?.error?.status || 'GEMINI_REQUEST_FAILED', response.status);
       }
 
-      const text = (payload?.candidates?.[0]?.content?.parts || [])
-        .map((part) => part.text || '')
-        .join('');
+      const parts = payload?.candidates?.[0]?.content?.parts || [];
+      const text = parts.map((part) => part.text || '').join('');
+      const toolCalls = parts
+        .filter((part) => part.functionCall?.name)
+        .map((part) => ({
+          name: part.functionCall.name,
+          arguments: part.functionCall.args || {},
+        }));
 
       return {
         text,
@@ -61,6 +75,7 @@ function createGeminiLlmAdapter() {
           completionTokens: payload?.usageMetadata?.candidatesTokenCount || 0,
           totalTokens: payload?.usageMetadata?.totalTokenCount || 0,
         },
+        toolCalls,
         raw: payload,
       };
     },

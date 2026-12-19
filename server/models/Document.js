@@ -54,7 +54,7 @@ const DocumentSchema = new Schema(
     },
     documentType: {
       type: String,
-      enum: DOCUMENT_TYPES,
+      trim: true,
       default: 'file',
       index: true
     },

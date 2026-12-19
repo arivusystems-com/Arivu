@@ -25,7 +25,6 @@ const {
   PEOPLE_SALES_CONTACT_STATUS_PATH,
 } = require('../utils/peopleFieldRegistry');
 const { RECORD_SOURCE_VALUES, DEFAULT_RECORD_SOURCE } = require('../constants/recordSource');
-const { PEOPLE_SALUTATION_VALUES } = require('../constants/peopleSalutation');
 const { wrapTenantModel } = require('../utils/tenantModelProxy');
 
 const PeopleSchema = new Schema({
@@ -46,7 +45,6 @@ const PeopleSchema = new Schema({
 
   salutation: {
     type: String,
-    enum: PEOPLE_SALUTATION_VALUES,
     trim: true,
   },
   first_name: { type: String, trim: true, required: true }, // Default: required (can be configured by admin)
@@ -95,12 +93,12 @@ const PeopleSchema = new Schema({
   // Contact-specific (contact_status lives in participations.SALES only)
   role: {
     type: String,
-    enum: ['Decision Maker', 'Influencer', 'Support', 'Other']
+    trim: true
   },
   birthday: { type: Date },
   preferred_contact_method: {
     type: String,
-    enum: ['Email', 'Phone', 'WhatsApp', 'SMS', 'None']
+    trim: true
   },
   
   // Derived Status (computed from Configuration Registry)

@@ -15,7 +15,15 @@ import { applyTrialSnapshotToOrganization } from '@/utils/trialStatus';
 const PROFILE_REFRESHED_AT_KEY = 'arivu:user-profile-refreshed-at';
 const PROFILE_REFRESH_FRESH_MS = 5 * 60 * 1000;
 const TRIAL_SYNC_FRESH_MS = 30 * 1000;
-const PROD_LOGOUT_REDIRECT_ORIGIN = (import.meta.env.VITE_MAIN_APP_ORIGIN || 'https://app.arivusystems.com').replace(/\/$/, '');
+const PRODUCTION_APP_HOSTNAME = 'app.arivusystems.com';
+const PROD_LOGOUT_REDIRECT_ORIGIN = (import.meta.env.VITE_MAIN_APP_ORIGIN || `https://${PRODUCTION_APP_HOSTNAME}`).replace(/\/$/, '');
+
+// Preview builds (including staging) also set import.meta.env.PROD. Only the production host
+// should leave the current origin for the canonical app login.
+function isProductionAppHostname(hostname) {
+    const host = String(hostname || '').toLowerCase();
+    return host === PRODUCTION_APP_HOSTNAME || host.endsWith(`.${PRODUCTION_APP_HOSTNAME}`);
+}
 
 function isPrivilegedAuthUser(user) {
     if (!user) return false;
@@ -1000,7 +1008,7 @@ export const useAuthStore = defineStore('auth', {
             this.clearUser();
             if (typeof window !== 'undefined') {
                 try {
-                    if (import.meta.env.PROD && PROD_LOGOUT_REDIRECT_ORIGIN) {
+                    if (isProductionAppHostname(window.location.hostname) && PROD_LOGOUT_REDIRECT_ORIGIN) {
                         window.location.replace(`${PROD_LOGOUT_REDIRECT_ORIGIN}/login?logout=1`);
                         return;
                     }

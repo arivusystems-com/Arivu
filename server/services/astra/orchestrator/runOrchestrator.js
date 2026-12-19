@@ -22,6 +22,7 @@ function ensureBootstrapped() {
 const sessionMemory = require('../memory/sessionMemory');
 const { buildUiBlocks, wantsChartAsk } = require('../experience/buildUiBlocks');
 const { applyAskFidelity } = require('../experience/answerFidelity');
+const { buildNextActions } = require('../experience/buildNextActions');
 const { wantsRecordBrief, buildRecordStatusBrief } = require('../experience/buildRecordStatusBrief');
 const { synthesizePipelineNarrative } = require('../experience/coworkerSynthesis');
 const {
@@ -54,13 +55,32 @@ const {
 
 const { buildEmailDraftTurn } = require('../experience/buildEmailDraftTurn');
 const { buildSituationContext } = require('../context/situationContext');
+const { assembleContext } = require('../context/contextEngine');
 const { runThinPlaybook } = require('./runThinPlaybook');
 const { extractSearchTerm } = require('../tools/families');
 const { buildProposalDetails } = require('../utils/findModuleCreateIssues');
+const { runHybridToolLoop } = require('./toolLoop');
+const { applyGroundingGate } = require('../experience/groundingGate');
+const { applyProposalPolicy, stripForbiddenDiscount } = require('../governance/proposalPolicy');
 
 const FOCUS_BRIEF_ENTITIES = Object.freeze([
-  'organizations', 'deals', 'people', 'cases', 'quotes', 'tasks',
+  'organizations', 'deals', 'people', 'cases', 'quotes', 'tasks', 'events',
 ]);
+
+/** Page/session focus with a real record id — never treat pending name stubs as loaded records. */
+function hasResolvedFocusRecord(focus) {
+  const entity = String(focus?.moduleKey || focus?.kind || '').trim().toLowerCase();
+  const id = String(focus?.id || focus?.recordId || '').trim();
+  if (!entity || !id) return false;
+  if (/^pending:/i.test(id)) return false;
+  return true;
+}
+
+function isFocusBriefEntity(focus) {
+  if (!hasResolvedFocusRecord(focus)) return false;
+  const entity = String(focus?.moduleKey || focus?.kind || '').trim().toLowerCase();
+  return FOCUS_BRIEF_ENTITIES.includes(entity);
+}
 
 /**
  * When the user names a quote number (QT-0003) but the client omitted focus,
@@ -611,6 +631,8 @@ function resolveLlm(deps) {
       temperature: Number.isFinite(request.temperature) ? request.temperature : 0.45,
       maxTokens: request.maxTokens || 1800,
       modelOverride: request.modelOverride,
+      tools: request.tools,
+      toolChoice: request.toolChoice,
       // One rolled-up audit row is written in finish() via createMeteredLlm.
       skipAudit: true,
     },
@@ -697,6 +719,26 @@ function updateFocusFromToolResult(memory, organizationId, conversationId, toolR
  * @param {Object} [deps]
  */
 async function runOrchestrator(request = {}, deps = {}) {
+  try {
+    return await runOrchestratorTurn(request, deps);
+  } catch (error) {
+    return {
+      intent: 'clarify',
+      agentKey: 'mission-control',
+      grounded: true,
+      polishedUsed: false,
+      answer: 'I could not complete that turn. Ask again, or open the record and retry.',
+      claims: [],
+      blocks: [],
+      suggestions: [],
+      proposals: [],
+      fallback: true,
+      error: error?.message || 'turn_failed',
+    };
+  }
+}
+
+async function runOrchestratorTurn(request = {}, deps = {}) {
   ensureBootstrapped();
   const registry = deps.toolRegistry || toolRegistry;
   const agents = deps.agentRegistry || agentRegistry;
@@ -704,6 +746,19 @@ async function runOrchestrator(request = {}, deps = {}) {
   const started = Number.isFinite(deps.now) ? deps.now : Date.now();
 
   const query = String(request.query || '').trim();
+  let packet = null;
+  try {
+    packet = await assembleContext({
+      ...request,
+      query,
+      now: Number.isFinite(deps.now) ? deps.now : Date.now(),
+    }, { skipMemory: deps.skipMemory === true || deps.audit === false });
+  } catch {
+    packet = null;
+  }
+  const playbooks = Array.isArray(deps.playbooks)
+    ? deps.playbooks
+    : (packet?.memory?.org || []).filter((row) => String(row.scope || '') === 'playbook' || /discount|playbook|policy/i.test(`${row.key || ''} ${row.value || ''}`));
   const { llm, meter: llmMeter } = createMeteredLlm(resolveLlm(deps));
   const conversationId = resolveConversationId(request);
   const priorHistory = Array.isArray(request.history) && request.history.length
@@ -792,6 +847,8 @@ async function runOrchestrator(request = {}, deps = {}) {
         moduleKey: situationModule,
         recordId: situationId,
         name: focus?.name || '',
+        userId: request.userId || null,
+        playbooks,
         deps: { models: deps.models || {} },
       });
       if (situation?.ok && situation.focus?.title && focus && !focus.name) {
@@ -817,12 +874,9 @@ async function runOrchestrator(request = {}, deps = {}) {
 
   // Never "clarify" away from a focused CRM record — that invents "I don't have details".
   let intent = classification.intent;
-  const focusEntityEarly = String(focus?.moduleKey || focus?.kind || '').trim().toLowerCase();
-  const focusIdEarly = String(focus?.id || focus?.recordId || '').trim();
   if (
     (intent === 'clarify' || intent === 'chitchat')
-    && focusIdEarly
-    && FOCUS_BRIEF_ENTITIES.includes(focusEntityEarly)
+    && isFocusBriefEntity(focus)
   ) {
     intent = 'crm_search';
   }
@@ -886,6 +940,28 @@ async function runOrchestrator(request = {}, deps = {}) {
     }
   }
 
+  // Write intents must execute on a seat that owns the write tool.
+  // A deal/case page must not leave create/update on a read-only specialist.
+  const WRITE_SEAT = {
+    task_create: 'task-activity',
+    calendar_create: 'task-activity',
+    activity_log: 'task-activity',
+    case_create: 'record-creation',
+    deal_update: 'record-update',
+    record_update: 'record-update',
+    quote_draft: 'record-creation',
+  };
+  const writeSeatKey = WRITE_SEAT[intent];
+  const writeTool = INTENT_TOOL_ROUTE[intent] || null;
+  if (writeSeatKey && writeTool && !agentAllowsTool(agent, writeTool)) {
+    const writeAgent = agents.getAgent?.(writeSeatKey);
+    if (writeAgent && agentAllowsTool(writeAgent, writeTool)) {
+      executionAgentKey = writeAgent.name;
+      agent = writeAgent;
+      agentPick = { ...agentPick, reason: 'write_tool_guard', specialists: [writeSeatKey] };
+    }
+  }
+
   const forcePolish = Boolean(request.flags?.studioFill || request.flags?.forcePolish);
   const polishWithAgent = (opts) => polishCoworkerAnswer({
     ...opts,
@@ -897,6 +973,7 @@ async function runOrchestrator(request = {}, deps = {}) {
   const ctx = {
     organizationId: request.organizationId,
     userId: request.userId || null,
+    user: request.user || deps.user || null,
     surface: request.surface || 'chat',
     agentKey,
     executionAgentKey,
@@ -925,7 +1002,49 @@ async function runOrchestrator(request = {}, deps = {}) {
   };
 
   async function finish(partial) {
-    const answer = partial.answer || '';
+    const gated = applyGroundingGate({
+      answer: partial.answer || '',
+      draft: partial.draft || partial.answer || '',
+      situation,
+      toolResult: partial.toolResult,
+      claims: partial.claims,
+      query,
+    });
+    const policy = applyProposalPolicy(partial.proposals || partial.actions || [], { playbooks });
+    let answer = stripForbiddenDiscount(gated.answer || partial.answer || '', playbooks);
+    if ((policy.proposals || []).length) {
+      const draft = String(partial.draft || '').trim();
+      const claimedDone = /\b(done|saved|created|updated|marked|sent|applied)\b/i.test(answer);
+      if (claimedDone || !/\bconfirm\b/i.test(answer)) {
+        answer = draft && /\bconfirm\b/i.test(draft)
+          ? draft
+          : `${answer}\nConfirm to apply.`.trim();
+      }
+    }
+    partial = {
+      ...partial,
+      answer,
+      citations: gated.citations,
+      grounded: gated.grounded,
+      proposals: policy.proposals,
+      actions: policy.proposals,
+      nextActions: Array.isArray(partial.nextActions) && partial.nextActions.length
+        ? partial.nextActions
+        : buildNextActions({
+          situation,
+          answer,
+          query,
+          intent,
+          focus,
+        }),
+      trace: {
+        tools: partial.trace?.tools || (partial.tool ? [partial.tool] : []),
+        recordIds: partial.trace?.recordIds || [],
+        readAt: situation?.readAt || packet?.readAt || new Date().toISOString(),
+        grounding: gated.grounded,
+        latencyMs: Date.now() - started,
+      },
+    };
     if (request.organizationId && query && !partial.skipMemory) {
       memory.append(request.organizationId, conversationId, { role: 'user', content: query });
       memory.append(request.organizationId, conversationId, { role: 'assistant', content: answer });
@@ -1036,6 +1155,155 @@ async function runOrchestrator(request = {}, deps = {}) {
         : 'crm_search';
   }
 
+  if (/\b(create|add|new)\b[\s\S]{0,40}\b(deal|person|contact|organization|account|company)\b/i.test(query)
+    && !/\b(task|event|meeting|case|ticket|quote)\b/i.test(query)) {
+    const moduleKey = /\bdeal\b/i.test(query) ? 'deals'
+      : /\b(person|contact)\b/i.test(query) ? 'people'
+        : 'organizations';
+    const named = query.match(/\bnamed\s+["']?([^"']+?)["']?(?:\s+for\s+|\s*$)/i);
+    const title = (named && named[1] ? named[1] : classification.llmTitle || '').trim();
+    if (!title) {
+      return finish({
+        answer: `What should I name the new ${moduleKey.replace(/s$/, '')}?`,
+        claims: [],
+        proposals: [],
+        tool: 'module.create',
+      });
+    }
+    const createTool = registry.getTool('module.create');
+    const fields = moduleKey === 'people'
+      ? { first_name: title.split(/\s+/)[0], last_name: title.split(/\s+/).slice(1).join(' ') || title }
+      : { name: title };
+    const toolResult = createTool
+      ? await createTool.run({ moduleKey, fields }, ctx)
+      : { ok: false, guidance: 'Create is not available.' };
+    const proposal = toolResult?.type === 'confirm_action' || toolResult?.needsConfirmation
+      ? {
+        id: `p-${Date.now()}`,
+        kind: 'module.create',
+        label: toolResult.summary || `Create ${moduleKey}: ${title}`,
+        payload: toolResult.payload,
+        fields: toolResult.payload,
+      }
+      : null;
+    return finish({
+      answer: proposal ? `I can create ${title}. Confirm to save it.` : (toolResult.guidance || 'Could not prepare that create.'),
+      proposals: proposal ? [proposal] : [],
+      claims: [{ type: 'record', id: 'draft', title }],
+      tool: 'module.create',
+      toolResult,
+    });
+  }
+
+  if (/\bsend\b[\s\S]{0,20}\bquote\b/i.test(query) && (focus?.moduleKey === 'quotes' || focus?.kind === 'quotes')) {
+    const send = registry.getTool('quotes.send');
+    const toolResult = send
+      ? await send.run({ quoteId: focus.recordId || focus.id }, ctx)
+      : { ok: false, guidance: 'Quote send is not available.' };
+    const proposal = toolResult?.type === 'confirm_action' || toolResult?.needsConfirmation
+      ? {
+        id: `p-${Date.now()}`,
+        kind: 'quotes.send',
+        label: toolResult.summary || 'Send quote',
+        payload: toolResult.payload,
+        fields: toolResult.payload,
+      }
+      : null;
+    return finish({
+      answer: proposal ? 'I can send this quote. Confirm to send it.' : (toolResult.guidance || 'Could not prepare quote send.'),
+      proposals: proposal ? [proposal] : [],
+      claims: focus?.name ? [{ type: 'record', id: focus.recordId || focus.id, title: focus.name }] : [],
+      tool: 'quotes.send',
+      toolResult,
+    });
+  }
+
+  const WRITE_FAST = new Set([
+    'email_draft', 'task_create', 'calendar_create', 'case_create', 'deal_update',
+    'record_update', 'quote_draft', 'activity_log', 'workflow', 'playbook', 'chitchat',
+  ]);
+  if ((deps.useToolLoop === true || deps.llmIntent !== false) && !WRITE_FAST.has(intent)) {
+    const loop = await runHybridToolLoop({
+      llm, registry, ctx, query, focus, situation, intent, classification, history: priorHistory, request,
+    });
+    if (loop.proposal) {
+      return finish({
+        answer: loop.proposal.summary || 'Confirm this action.',
+        proposals: [{
+          id: `p-${Date.now()}`,
+          kind: loop.proposal.toolName,
+          label: loop.proposal.summary || 'Confirm',
+          payload: loop.proposal.payload,
+          fields: loop.proposal.payload,
+        }],
+        claims: [],
+        tool: loop.toolName,
+        toolResult: loop.toolResult,
+        trace: { tools: loop.steps.map((s) => s.toolName), recordIds: loop.steps.map((s) => s.recordId).filter(Boolean) },
+      });
+    }
+    if (loop.used) {
+      const record = loop.results.find((r) => r?.record)?.record;
+      const hits = loop.results.flatMap((r) => r?.hits || []);
+      const title = record?.title || focus?.name || hits[0]?.title;
+      const hint = String(loop.answerHint || '').trim();
+      const hintIsToolJson = /^\s*\{[\s\S]*"toolCalls"/.test(hint);
+      let draft = '';
+      if (hint && !hintIsToolJson) {
+        draft = hint;
+      } else if (record?.title) {
+        const past = record.startDateTime && new Date(record.startDateTime).getTime() < Date.now();
+        const bits = [
+          record.title,
+          record.status || null,
+          record.stage || null,
+          record.amount != null ? String(record.amount) : null,
+          past ? 'past' : null,
+        ].filter(Boolean);
+        draft = `${bits.join(' · ')}.`;
+        const related = loop.results.flatMap((row) => row?.related || []);
+        const relatedTitles = related
+          .slice(0, 6)
+          .map((row) => row.title || row.name)
+          .filter((title) => title && !/^[a-f0-9]{24}$/i.test(String(title)));
+        if (relatedTitles.length) {
+          draft = `${draft} Related: ${relatedTitles.join(', ')}.`;
+        }
+      } else if (hits.length) {
+        draft = hits.slice(0, 8).map((h) => h.title).filter(Boolean).join(', ');
+        draft = draft ? `I found ${hits.length}: ${draft}.` : (loop.answerHint || 'No matching records.');
+      } else if (situation?.conversationUnavailable && /\b(call|transcript|what did .+ say)\b/i.test(query)) {
+        draft = 'Conversation evidence is unavailable for this record.';
+      } else {
+        draft = loop.answerHint || situation?.llmText || 'I could not find grounded data for that question.';
+      }
+      const polish = await polishWithAgent({
+        llm, request, query, draft, lead: draft,
+        toolResults: JSON.stringify(loop.results).slice(0, 4000),
+        history: priorHistory,
+        claims: title ? [{ type: 'record', id: record?.id || focus?.recordId || 'focus', title }] : [],
+        situationText: situation?.llmText || '',
+        forcePolish: true,
+      });
+      return finish({
+        answer: polish.answer,
+        draft,
+        claims: title ? [{ type: 'record', id: record?.id || focus?.id || 'focus', title }] : [],
+        blocks: [],
+        tool: loop.toolName,
+        toolResult: {
+          ...(loop.toolResult || {}),
+          brief: Boolean(record),
+          entity: record ? (focus?.moduleKey || focus?.kind) : loop.toolResult?.moduleKey,
+          hits: hits.length ? hits : (record ? [{ id: record.id, title: record.title }] : []),
+        },
+        polishedUsed: polish.polishedUsed,
+        usage: polish.usage,
+        trace: { tools: loop.steps.map((s) => s.toolName), recordIds: loop.steps.map((s) => s.recordId).filter(Boolean) },
+      });
+    }
+  }
+
   if (intent === 'clarify') {
     const turn = buildClarifyTurn(query);
     const polish = await polishWithAgent({
@@ -1095,6 +1363,17 @@ async function runOrchestrator(request = {}, deps = {}) {
     const toolResult = tool
       ? await tool.run({ title, relatedTo, override: wantsOverride }, ctx)
       : null;
+    if (toolResult?.denied) {
+      return finish({
+        answer: toolResult.guidance || 'You do not have permission to create cases.',
+        blocks: [],
+        proposals: [],
+        suggestions: [],
+        claims: [],
+        tool: toolName,
+        toolResult,
+      });
+    }
     const { proposal, warning, conflictHits } = proposalsFromCreateToolResult(toolResult, toolName, title);
     const lead = warning && toolResult?.guidance
       ? toolResult.guidance
@@ -1151,6 +1430,17 @@ async function runOrchestrator(request = {}, deps = {}) {
       stage: query.match(/\bstage\s+(?:to\s+)?([A-Za-z0-9 _-]{2,40})/i)?.[1]?.trim() || undefined,
     };
     const toolResult = tool ? await tool.run(patch, ctx) : null;
+    if (toolResult?.denied) {
+      return finish({
+        answer: toolResult.guidance || 'You do not have permission to edit deals.',
+        blocks: [],
+        proposals: [],
+        suggestions: [],
+        claims: [],
+        tool: toolName,
+        toolResult,
+      });
+    }
     const proposal = confirmationToProposal(toolResult, 'crm.deals.update');
     const lead = dealId
       ? `I can update deal "${focus.name || dealId}". Confirm to apply the change.`
@@ -1247,7 +1537,27 @@ async function runOrchestrator(request = {}, deps = {}) {
       });
     }
 
-    if (!Object.keys(fields).length) {
+    if (!Object.keys(fields).length && (deps.llmIntent !== false || deps.useToolLoop === true)) {
+      const loop = await runHybridToolLoop({
+        llm, registry, ctx, query, focus, situation, intent, classification, history: priorHistory, request,
+      });
+      if (loop.proposal) {
+        return finish({
+          answer: loop.proposal.summary || loop.proposal.guidance || 'Confirm this update.',
+          proposals: [{
+            id: `p-${Date.now()}`,
+            kind: loop.proposal.toolName || 'module.update',
+            label: loop.proposal.summary || 'Confirm update',
+            payload: loop.proposal.payload,
+            fields: loop.proposal.payload,
+          }],
+          claims: [],
+          tool: loop.toolName,
+          toolResult: loop.toolResult,
+          trace: { tools: loop.steps.map((s) => s.toolName) },
+        });
+      }
+    } else if (!Object.keys(fields).length) {
       const lead = `What should I change on this ${moduleKey.slice(0, -1) || 'record'}? Say the field and new value (e.g. status to Completed).`;
       return finish({
         answer: lead,
@@ -1344,6 +1654,7 @@ async function runOrchestrator(request = {}, deps = {}) {
     });
     return finish({
       answer: polish.answer,
+      draft: lead,
       blocks: [],
       proposals: proposal ? [proposal] : [],
       actions: proposal ? [proposal] : [],
@@ -1399,7 +1710,7 @@ async function runOrchestrator(request = {}, deps = {}) {
     const focusEntity = String(focus?.moduleKey || focus?.kind || '').trim().toLowerCase();
     const focusId = String(focus?.id || focus?.recordId || '').trim();
 
-    if (focusId && FOCUS_BRIEF_ENTITIES.includes(focusEntity)) {
+    if (isFocusBriefEntity(focus)) {
       const getTool = registry.getTool('crm.record.get');
       let subjectHit = {
         id: focusId,
@@ -1714,6 +2025,17 @@ async function runOrchestrator(request = {}, deps = {}) {
     const toolResult = tool
       ? await tool.run({ title, relatedTo, override: wantsOverride }, ctx)
       : null;
+    if (toolResult?.denied) {
+      return finish({
+        answer: toolResult.guidance || 'You do not have permission to create tasks.',
+        blocks: [],
+        proposals: [],
+        suggestions: [],
+        claims: [],
+        tool: toolName,
+        toolResult,
+      });
+    }
     const { proposal, warning, conflictHits } = proposalsFromCreateToolResult(toolResult, toolName, title);
     const lead = warning && toolResult?.guidance
       ? toolResult.guidance
@@ -1782,7 +2104,7 @@ async function runOrchestrator(request = {}, deps = {}) {
       durationMinutes: slots.durationMinutes,
     }) || extractEventSchedule(query);
 
-    let relatedTo = focus?.id && focus?.kind === 'organizations'
+    let relatedTo = focus?.id
       ? { moduleKey: focus.moduleKey || focus.kind, id: focus.id, name: focus.name }
       : null;
     let relatedContact = null;
@@ -1892,6 +2214,17 @@ async function runOrchestrator(request = {}, deps = {}) {
         override: wantsOverride,
       }, ctx)
       : null;
+    if (toolResult?.denied) {
+      return finish({
+        answer: toolResult.guidance || 'You do not have permission to create events.',
+        blocks: [],
+        proposals: [],
+        suggestions: [],
+        claims: [],
+        tool: 'calendar.createEvent',
+        toolResult,
+      });
+    }
 
     const { proposal, warning: scheduleWarning, conflictHits } = proposalsFromCreateToolResult(
       toolResult,
@@ -1918,9 +2251,14 @@ async function runOrchestrator(request = {}, deps = {}) {
         minute: '2-digit',
       })
       : 'the requested time';
-    const relatedBit = relatedTo?.name ? ` with ${relatedTo.name}` : (slots.relatedName ? ` with ${slots.relatedName}` : '');
-    const contactBit = relatedContact?.name
-      ? ` Contact: ${relatedContact.name}.`
+    const filledPayload = toolResult?.payload || {};
+    const relatedBit = filledPayload.relatedDeal?.name
+      ? ` with ${filledPayload.relatedDeal.name}`
+      : (filledPayload.relatedTo?.name || relatedTo?.name)
+        ? ` with ${filledPayload.relatedTo?.name || relatedTo.name}`
+        : (slots.relatedName ? ` with ${slots.relatedName}` : '');
+    const contactBit = filledPayload.relatedContact?.name || relatedContact?.name
+      ? ` Contact: ${filledPayload.relatedContact?.name || relatedContact.name}.`
       : (slots.contactName ? ` Contact: ${slots.contactName}.` : '');
     const descBit = description ? ` Notes: ${description.split('\n')[0]}` : '';
 
@@ -2004,6 +2342,17 @@ async function runOrchestrator(request = {}, deps = {}) {
     const toolResult = tool
       ? await tool.run({ summary, relatedTo, type: /\bcall\b/i.test(query) ? 'call' : 'note' }, ctx)
       : null;
+    if (toolResult?.denied) {
+      return finish({
+        answer: toolResult.guidance || 'You do not have permission to log activity.',
+        blocks: [],
+        proposals: [],
+        suggestions: [],
+        claims: [],
+        tool: toolName,
+        toolResult,
+      });
+    }
     const proposal = confirmationToProposal(toolResult, 'crm.activity.log');
     return finish({
       answer: `Ready to log: "${summary}". Confirm to save the activity.`,
@@ -2078,11 +2427,9 @@ async function runOrchestrator(request = {}, deps = {}) {
   // Page / side-panel focus wins for summarize/status asks — never fan out to pipeline lists.
   const focusEntity = String(focus?.moduleKey || focus?.kind || '').trim().toLowerCase();
   const focusId = String(focus?.id || focus?.recordId || '').trim();
-  const focusBriefEntities = FOCUS_BRIEF_ENTITIES;
   if (
     intent === 'crm_search'
-    && focusId
-    && focusBriefEntities.includes(focusEntity)
+    && isFocusBriefEntity(focus)
     && (wantsRecordBrief(query) || situation?.ok)
   ) {
     const getTool = registry.getTool('crm.record.get');
@@ -2509,6 +2856,7 @@ async function runOrchestrator(request = {}, deps = {}) {
 
 module.exports = {
   runOrchestrator,
+  runOrchestratorTurn,
   classifyIntent,
   classifyIntentDetailed,
   classifyIntentPrecise,

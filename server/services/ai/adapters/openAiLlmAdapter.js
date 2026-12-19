@@ -25,7 +25,7 @@ function createOpenAiLlmAdapter(options = {}) {
   return {
     provider,
 
-    async complete({ apiKey, model, messages, temperature = 0.2, maxTokens = 800 }) {
+    async complete({ apiKey, model, messages, temperature = 0.2, maxTokens = 800, tools, toolChoice }) {
       if (!apiKey) {
         throw new AiProviderError(`${label} API key is not configured`, `${provider.toUpperCase()}_KEY_MISSING`, 400);
       }
@@ -42,6 +42,19 @@ function createOpenAiLlmAdapter(options = {}) {
           messages: toOpenAiMessages(messages),
           temperature,
           max_tokens: maxTokens,
+          ...(Array.isArray(tools) && tools.length
+            ? {
+              tools: tools.map((tool) => ({
+                type: 'function',
+                function: {
+                  name: tool.name,
+                  description: tool.description || '',
+                  parameters: tool.parameters || { type: 'object', properties: {} },
+                },
+              })),
+              tool_choice: toolChoice || 'auto',
+            }
+            : {}),
         }),
       });
 
@@ -53,6 +66,16 @@ function createOpenAiLlmAdapter(options = {}) {
         throw new AiProviderError(message, payload?.error?.code || `${provider.toUpperCase()}_REQUEST_FAILED`, response.status);
       }
 
+      const toolCalls = (payload?.choices?.[0]?.message?.tool_calls || []).map((call) => {
+        let args = {};
+        try {
+          args = call?.function?.arguments ? JSON.parse(call.function.arguments) : {};
+        } catch {
+          args = {};
+        }
+        return { id: call.id, name: call?.function?.name, arguments: args };
+      }).filter((call) => call.name);
+
       return {
         text: payload?.choices?.[0]?.message?.content || '',
         usage: {
@@ -60,6 +83,7 @@ function createOpenAiLlmAdapter(options = {}) {
           completionTokens: payload?.usage?.completion_tokens || 0,
           totalTokens: payload?.usage?.total_tokens || 0,
         },
+        toolCalls,
         raw: payload,
       };
     },

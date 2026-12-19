@@ -21,7 +21,7 @@
     </div>
 
     <!-- Access Denied Banner -->
-    <div v-else-if="accessDenied" class="max-w-7xl mx-auto p-3 sm:p-4 lg:p-6">
+    <div v-else-if="accessDenied" class="w-full max-w-7xl mx-auto p-3 sm:p-4 lg:p-6">
       <div class="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-xl p-6">
         <div class="flex items-start gap-3">
           <svg class="w-6 h-6 text-yellow-600 dark:text-yellow-400 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -38,7 +38,7 @@
     </div>
 
     <!-- Response Detail Content -->
-    <div v-else-if="responseDetail" class="max-w-7xl mx-auto p-3 sm:p-4 lg:p-6">
+    <div v-else-if="responseDetail" class="w-full max-w-7xl mx-auto p-3 sm:p-4 lg:p-6">
       <!-- Header Actions -->
       <div class="flex items-center justify-between mb-4">
         <button @click="$router.push('/forms')" class="inline-flex items-center gap-2 px-3 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors">

@@ -193,7 +193,8 @@ Arivu/
 | `/api/platform`, `/api/onboarding`, `/api/platform/inbound-parser`, `/api/platform/amds`, `/api/platform/release-notes`, `/api/release-notes` | Platform home, onboarding, parser, AMDS, release notes |
 | `/api/instances`, `/api/demo`, `/api/metrics` | Control plane / provisioning |
 | `/api/trash`, `/api/upload`, `/api/uploads` | Trash + uploads |
-| `/api/webhooks/*`, `/api/hooks/process`, `/api/internal/webhooks/amds` | Inbound webhooks |
+| `/api/webhooks/*`, `/api/hooks/process`, `/api/hooks/in`, `/api/internal/webhooks/amds` | Inbound webhooks |
+| `/api/settings/webhooks` | Incoming/outgoing CRM webhook admin |
 | `/health`, `/internal/notifications` | Health |
 
 ### Types & Shared Contracts
@@ -568,6 +569,7 @@ Used by `ModuleRecordPage` for registry modules.
 | `importQueueService` | CSV imports |
 | `analyticsQueueService` / `analyticsScheduleQueueService` | Analytics compute + schedules |
 | `campaignSendQueueService` | Marketing sends |
+| `webhookQueueService` | Outgoing CRM webhook delivery |
 | (+ live chat queue helpers) | Live chat routing |
 
 Schedulers (cron): document OCR/semantic, expiry, SLA monitors, onboarding nudges, business-hours KPIs, etc.
@@ -707,7 +709,8 @@ Emit via `server/constants/domainEvents.js` / `domainEventHelpers`; `notificatio
 
 **Astra v2 is the active AI platform.** Source of truth: `docs/ASTRA_V2_ARCHITECTURE.md`
 (Context → Orchestrator → Agents → Tools → Models, with cross-cutting Governance
-+ Memory). Product = **Arivu**, Platform = **Astra**. Mounted at `/api/ai/v2`
++ Memory). Full product and runtime explanation: `docs/ASTRA_AI.md`.
+Product = **Arivu**, Platform = **Astra**. Mounted at `/api/ai/v2`
 (`server/services/astra/`, `astraV2Routes`), flags `ASTRA_V2` (default on) /
 `ASTRA_V2_SHADOW`.
 
@@ -720,7 +723,7 @@ Emit via `server/constants/domainEvents.js` / `domainEventHelpers`; `notificatio
 
 | Capability | Status |
 |------------|--------|
-| Astra v2 platform | **Active** — `docs/ASTRA_V2_ARCHITECTURE.md`, `/api/ai/v2` |
+| Astra v2 platform | **Active** — `docs/ASTRA_V2_ARCHITECTURE.md`, `docs/ASTRA_AI.md`, `/api/ai/v2` |
 | Astra Studio / Living Canvas | **Active** — `docs/ASTRA_STUDIO_ARCHITECTURE.md`, `/api/astra/studio`, WS `/api/astra/studio/ws`, flag `ASTRA_STUDIO` |
 | Legacy AI spine (`server/services/ai/`) | **Deprecated — cutover in progress**, still at `/api/ai` |
 | Document OCR index | Shipped (`documentOcrIndexService`) |

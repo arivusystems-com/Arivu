@@ -83,6 +83,58 @@
     "message": "Try asking",
     "description": "Heading above Astra suggestion chips"
   },
+  "nextActionsHeading": {
+    "message": "操作",
+    "description": "Heading above Astra actionable next-step buttons"
+  },
+  "actionCall": {
+    "message": "致电 {name}",
+    "description": "Button to call a related contact from an Astra answer"
+  },
+  "actionEmail": {
+    "message": "给 {name} 发邮件",
+    "description": "Button to email a related contact from an Astra answer"
+  },
+  "actionCreateTask": {
+    "message": "创建跟进任务",
+    "description": "Button to create a follow-up task from an Astra answer"
+  },
+  "actionScheduleMeeting": {
+    "message": "安排会议",
+    "description": "Button to schedule a meeting from an Astra answer"
+  },
+  "actionOpenRecord": {
+    "message": "打开 {name}",
+    "description": "Button to open a related record from an Astra answer"
+  },
+  "actionMarkComplete": {
+    "message": "标记完成",
+    "description": "Button to mark a task or event complete from an Astra answer"
+  },
+  "actionAddNote": {
+    "message": "添加备注",
+    "description": "Button to add a note from an Astra answer"
+  },
+  "actionDraftReply": {
+    "message": "起草回复",
+    "description": "Button to draft a reply from an Astra answer"
+  },
+  "actionReschedule": {
+    "message": "重新安排",
+    "description": "Button to reschedule a task or event from an Astra answer"
+  },
+  "actionLogActivity": {
+    "message": "记录活动",
+    "description": "Button to log a call or activity from an Astra answer"
+  },
+  "actionSend": {
+    "message": "发送",
+    "description": "Button to send a quote or invoice reminder from an Astra answer"
+  },
+  "actionUpdateRecord": {
+    "message": "更新记录",
+    "description": "Button to update the focused record from an Astra answer"
+  },
   "startersHeading": {
     "message": "Try one of these",
     "description": "Heading above Astra conversation starter chips"
@@ -530,5 +582,29 @@
   "heroLearningSubtitle": {
     "message": "Continue courses and find what to take next",
     "description": "Astra hero card: learning subtitle"
+  },
+  "sourcesLabel": {
+    "message": "Sources",
+    "description": "Label before Astra answer citations"
+  },
+  "correctAnswer": {
+    "message": "Correct this answer",
+    "description": "Button to submit a correction for an Astra answer"
+  },
+  "correctAnswerPrompt": {
+    "message": "What should Astra remember instead?",
+    "description": "Prompt asking the user for a corrected fact"
+  },
+  "correctionSaved": {
+    "message": "Correction saved.",
+    "description": "Confirmation after an Astra answer correction is stored"
+  },
+  "toolsLabel": {
+    "message": "工具",
+    "description": "Astra 工具步骤前的标签"
+  },
+  "confirmPromoteCorrection": {
+    "message": "将此更正保存到组织记忆中？",
+    "description": "确认将 Astra 回答更正写入组织记忆"
   }
 }

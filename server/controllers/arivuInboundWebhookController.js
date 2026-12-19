@@ -6,7 +6,7 @@ const { getEffectiveInboundParserConfig } = require('../services/inboundParserCo
 const { processParserInboundEvent } = require('../services/inboundParserMessageService');
 
 function verifyArivuSignature(rawBody, secret, header) {
-  if (!secret) return true;
+  if (!secret) return false;
   if (!header || !String(header).startsWith('sha256=')) return false;
   const expected = crypto.createHmac('sha256', secret).update(rawBody, 'utf8').digest('hex');
   const received = String(header).slice('sha256='.length);

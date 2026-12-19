@@ -223,6 +223,10 @@
     "message": "Name",
     "description": "Duplicate check preset label"
   },
+  "importDupPresetItemName": {
+    "message": "Item name",
+    "description": "Duplicate check preset label for Items imports"
+  },
   "importDupDescRecommended": {
     "message": "Recommended",
     "description": "Duplicate preset description"
@@ -383,9 +387,21 @@
     "message": "Fields: Name, Email, Phone, Company, etc.",
     "description": "Auto-migrated from universalImportModal"
   },
-  "universalImportModalImportCustomerContactsLeadsAndProspects": {
-    "message": "Import customer contacts, leads, and prospects",
-    "description": "Auto-migrated from universalImportModal"
+  "universalImportModalImportPeopleDescription": {
+    "message": "Import people, contacts, and prospects",
+    "description": "Import wizard module picker: People module description"
+  },
+  "universalImportModalImportCasesDescription": {
+    "message": "Import support cases",
+    "description": "Import wizard module picker: Cases module description"
+  },
+  "universalImportModalImportItemsDescription": {
+    "message": "Import products and services into your catalog",
+    "description": "Import wizard module picker: Items module description"
+  },
+  "universalImportModalNoModulesAvailable": {
+    "message": "You don't have permission to import into any module. Ask an admin to grant access.",
+    "description": "Import wizard module picker: empty state when the user can't import into any module"
   },
   "universalImportModalChooseWhichModuleYouWantTo": {
     "message": "Choose which module you want to import data into",
@@ -730,6 +746,9 @@
   },
   "importBackgroundHint": {
     "message": "This import continues in the background. You can navigate away safely."
+  },
+  "importCloseRunsInBackground": {
+    "message": "You can close this window. The import continues in the background."
   },
   "importBackgroundConfirmTitle": {
     "message": "Continue import in background?"

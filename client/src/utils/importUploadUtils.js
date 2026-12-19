@@ -30,7 +30,11 @@ export function shouldStageCsvUpload(fileSizeBytes, rowCount = null) {
   return false;
 }
 
-export async function stageCsvForImport(file) {
+/**
+ * @param {File} file
+ * @param {string} [apiBase] CSV route namespace for the target module (e.g. '/csv', '/helpdesk/csv')
+ */
+export async function stageCsvForImport(file, apiBase = '/csv') {
   const authStore = useAuthStore();
   const token = authStore.user?.token;
   const formData = new FormData();
@@ -39,7 +43,7 @@ export async function stageCsvForImport(file) {
   const headers = {};
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const response = await fetch(getApiUrlForFetch('/csv/staging'), {
+  const response = await fetch(getApiUrlForFetch(`${apiBase}/staging`), {
     method: 'POST',
     headers,
     body: formData,

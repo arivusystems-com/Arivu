@@ -152,6 +152,12 @@ const checkTaskDuplicates = (req, res) => runDuplicateCheck(req, res, 'tasks');
 // @access  Private
 const checkOrganizationDuplicates = (req, res) => runDuplicateCheck(req, res, 'organizations');
 
+// @desc    Check for duplicate cases before import
+// @route   POST /api/helpdesk/csv/check-duplicates/cases
+// @access  Private
+const checkCaseDuplicates = (req, res) => runDuplicateCheck(req, res, 'cases');
+const checkItemDuplicates = (req, res) => runDuplicateCheck(req, res, 'items');
+
 // @desc    Stage CSV for large imports (single upload, reused by import job)
 // @route   POST /api/csv/staging
 // @access  Private
@@ -176,6 +182,12 @@ const importOrganizations = createImportHandler('organizations');
 // @route   POST /api/csv/import/tasks
 // @access  Private
 const importTasks = createImportHandler('tasks');
+
+// @desc    Import cases from CSV (queued job)
+// @route   POST /api/helpdesk/csv/import/cases
+// @access  Private
+const importCases = createImportHandler('cases');
+const importItems = createImportHandler('items');
 
 // @desc    Export people to CSV
 // @route   GET /api/csv/export/contacts
@@ -384,10 +396,14 @@ module.exports = {
   checkDealDuplicates,
   checkTaskDuplicates,
   checkOrganizationDuplicates,
+  checkCaseDuplicates,
+  checkItemDuplicates,
   importContacts,
   importDeals,
   importTasks,
   importOrganizations,
+  importCases,
+  importItems,
   exportContacts,
   exportDeals,
   exportTasks,

@@ -6,8 +6,9 @@ const {
   getRowProcessor,
   buildCrmOrganizationQuery,
   buildOrganizationImportContext,
-  buildAssigneeLookup,
+  buildCaseImportContext,
 } = require('./importRowProcessors');
+const { buildImportLookupContext } = require('./importLookupResolver');
 const {
   finalizeImportHistory,
   markImportHistoryFailed,
@@ -34,6 +35,7 @@ async function buildProcessorContext(importRecord) {
     items: 'items',
     deals: 'deals',
     tasks: 'tasks',
+    cases: 'cases',
   };
   const dupModule = masterModules[importRecord.module];
   if (dupModule && duplicateAction === 'import-all') {
@@ -69,9 +71,17 @@ async function buildProcessorContext(importRecord) {
     base.orgContext = orgContext;
   }
 
-  if (importRecord.module === 'tasks' || importRecord.module === 'deals') {
-    base.assigneeLookup = await buildAssigneeLookup(organizationId);
+  if (importRecord.module === 'cases') {
+    const caseImportContext = await buildCaseImportContext(userId, organizationId);
+    base.caseActor = caseImportContext.actor;
+    base.caseOrganization = caseImportContext.organization;
   }
+
+  base.lookupContext = await buildImportLookupContext({
+    module: importRecord.module,
+    organizationId,
+    fieldMapping,
+  });
 
   return base;
 }
