@@ -22,6 +22,7 @@ const {
   getCaseAnalyticsOwners,
   getCaseAnalyticsDistribution,
   getCaseAuditExport,
+  exportCases,
   ingestCaseChannelInteraction,
   getCaseLiveChatSession,
 } = require('../controllers/caseController');
@@ -45,6 +46,7 @@ router.route('/')
 
 router.post('/ingest/channel', checkPermission('cases', 'create'), ingestCaseChannelInteraction);
 router.patch('/bulk/update', checkPermission('cases', 'edit'), bulkUpdateCases);
+router.post('/export', applySharingFilter('cases'), checkPermission('cases', 'export'), exportCases);
 router.get('/analytics/summary', applySharingFilter('cases'), checkPermission('cases', 'view'), getCaseAnalyticsSummary);
 router.get('/analytics/trends', applySharingFilter('cases'), checkPermission('cases', 'view'), getCaseAnalyticsTrends);
 router.get('/analytics/owners', applySharingFilter('cases'), checkPermission('cases', 'view'), getCaseAnalyticsOwners);

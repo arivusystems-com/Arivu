@@ -1621,6 +1621,138 @@ exports.getCasesListMeta = async (req, res) => {
   }
 };
 
+const CASE_EXPORT_MAX_ROWS = 10000;
+
+function stringifyCasesCsv(data, headers) {
+  const escapeValue = (value) => {
+    if (value === null || value === undefined) return '';
+    const str = String(value);
+    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+
+  const headerRow = headers.map(escapeValue).join(',');
+  const dataRows = data.map((row) => headers.map((header) => escapeValue(row[header])).join(','));
+  return [headerRow, ...dataRows].join('\n');
+}
+
+function formatExportPersonName(person) {
+  if (!person || typeof person !== 'object') return '';
+  const first = person.first_name || person.firstName || '';
+  const last = person.last_name || person.lastName || '';
+  return `${first} ${last}`.trim() || person.name || person.email || '';
+}
+
+function normalizeExportIds(values) {
+  if (!Array.isArray(values)) return [];
+  const ids = [];
+  const seen = new Set();
+  for (const raw of values) {
+    const id = raw && typeof raw === 'object' ? raw._id || raw.id : raw;
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) continue;
+    const key = String(id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    ids.push(key);
+  }
+  return ids;
+}
+
+function andCasesQuery(query, clause) {
+  if (!query || Object.keys(query).length === 0) return clause;
+  return { $and: [query, clause] };
+}
+
+// @desc    Export cases to CSV
+// @route   POST /api/helpdesk/cases/export
+// @access  Private
+exports.exportCases = async (req, res) => {
+  try {
+    let query;
+    try {
+      query = buildCasesListQuery(req);
+    } catch (error) {
+      const statusCode = error.statusCode || 500;
+      return res.status(statusCode).json({
+        success: false,
+        message: error.message || 'Failed to export cases'
+      });
+    }
+
+    const mode = req.body?.mode === 'all' ? 'all' : 'page';
+    const ids = normalizeExportIds(req.body?.ids);
+    const excludedIds = normalizeExportIds(req.body?.excludedIds);
+
+    if (mode !== 'all') {
+      if (ids.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'No cases selected for export'
+        });
+      }
+      query = andCasesQuery(query, { _id: { $in: ids } });
+    } else if (excludedIds.length > 0) {
+      query = andCasesQuery(query, { _id: { $nin: excludedIds } });
+    }
+
+    const rows = await Case.find(query)
+      .sort({ createdAt: -1 })
+      .limit(CASE_EXPORT_MAX_ROWS)
+      .lean();
+
+    await Case.populate(rows, [
+      { path: 'assignedTo', select: 'firstName lastName email username' },
+      { path: 'contactId', select: 'first_name last_name name email' },
+      { path: 'organizationRefId', select: 'name' }
+    ]);
+
+    const headers = [
+      'case_id',
+      'title',
+      'status',
+      'priority',
+      'case_type',
+      'channel',
+      'contact_name',
+      'contact_email',
+      'requester_email',
+      'organization',
+      'assigned_to',
+      'created_at',
+      'updated_at'
+    ];
+
+    const data = rows.map((row) => ({
+      case_id: row.caseId || '',
+      title: row.title || '',
+      status: row.status || '',
+      priority: row.priority || '',
+      case_type: row.caseType || '',
+      channel: row.channel || '',
+      contact_name: formatExportPersonName(row.contactId),
+      contact_email: row.contactId?.email || '',
+      requester_email: row.requesterEmail || '',
+      organization: row.organizationRefId?.name || '',
+      assigned_to: formatExportPersonName(row.assignedTo),
+      created_at: row.createdAt ? new Date(row.createdAt).toISOString() : '',
+      updated_at: row.updatedAt ? new Date(row.updatedAt).toISOString() : ''
+    }));
+
+    const csv = stringifyCasesCsv(data, headers);
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename="cases_${Date.now()}.csv"`);
+    return res.status(200).send(csv);
+  } catch (error) {
+    console.error('[caseController] exportCases error', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to export cases'
+    });
+  }
+};
+
 exports.getCaseRecordMeta = async (req, res) => {
   try {
     const caseIdValidation = validateCaseRecordId(req.params.id);

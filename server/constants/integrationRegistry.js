@@ -39,13 +39,13 @@ module.exports = [
   },
   {
     key: 'webhooks',
-    name: 'Outgoing Webhooks',
-    description: 'Send event notifications to your own systems or middleware.',
+    name: 'Webhooks',
+    description: 'Receive data from other apps and send record events to your own systems.',
     scope: 'platform',
     apps: ['SALES', 'HELPDESK', 'PROJECTS', 'AUDIT', 'PORTAL'],
     category: 'Automation',
-    dataSharedSummary: 'Configured event payloads containing record data.',
-    dataSharedDetails: 'When enabled, the platform sends configured event payloads to your endpoints. Payloads may include record IDs, basic field values, and timestamps. Disabling webhooks stops new calls but does not delete any existing data in your systems.',
+    dataSharedSummary: 'Incoming posts can create or update records. Outgoing events send mapped record fields.',
+    dataSharedDetails: 'Incoming webhooks accept authenticated posts that create, update, upsert, or delete records. Outgoing webhooks send signed JSON when subscribed record events occur. Disabling a webhook stops new traffic; existing records stay in place.',
     recommended: false
   },
   {

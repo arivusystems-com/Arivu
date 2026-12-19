@@ -6,10 +6,11 @@ import { getNotificationRoute, validateRoute } from '@/utils/notificationRouteMa
  *
  * @param {string} appKey
  * @param {{ type?: string, id?: string, title?: string, name?: string, caseId?: string }} entity
+ * @param {string} [eventType]
  * @returns {string|null}
  */
-export function getNotificationPath(appKey, entity) {
-  const route = getNotificationRoute(appKey, entity);
+export function getNotificationPath(appKey, entity, eventType) {
+  const route = getNotificationRoute(appKey, entity, eventType);
   if (!route || !validateRoute(appRouter, route)) {
     return null;
   }
@@ -35,8 +36,9 @@ export function buildNotificationOpenTabOptions(entity) {
 /**
  * @param {string} appKey
  * @param {{ type?: string, id?: string, title?: string, name?: string, caseId?: string }} entity
+ * @param {string} [eventType]
  * @returns {boolean}
  */
-export function canNavigateFromNotification(appKey, entity) {
-  return !!getNotificationPath(appKey, entity);
+export function canNavigateFromNotification(appKey, entity, eventType) {
+  return !!getNotificationPath(appKey, entity, eventType);
 }

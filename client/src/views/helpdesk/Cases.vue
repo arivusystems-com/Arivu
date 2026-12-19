@@ -247,6 +247,8 @@ import { ref, watch, onMounted, onActivated, nextTick, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import apiClient from '@/utils/apiClient';
+import { getApiUrlForFetch } from '@/config/apiBase';
+import { useAuthStore } from '@/stores/authRegistry';
 import ModuleList from '@/components/module-list/ModuleList.vue';
 import ModuleActions from '@/components/common/ModuleActions.vue';
 import KanbanBoard from '@/components/common/KanbanBoard.vue';
@@ -265,6 +267,7 @@ const notifications = useNotifications();
 const router = useRouter();
 const route = useRoute();
 const { openTab } = useTabs();
+const authStore = useAuthStore();
 
 const moduleListRef = ref(null);
 
@@ -586,7 +589,86 @@ const fetchKanbanCases = async () => {
 const bulkStatusOptions = ['New', 'Assigned', 'In Progress', 'On Hold', 'Waiting for Customer', 'Resolved', 'Closed'];
 const bulkPriorityOptions = ['Low', 'Medium', 'High', 'Critical'];
 
+function getBulkSelection(rows) {
+  if (Array.isArray(rows)) {
+    return {
+      mode: 'page',
+      ids: rows.map((row) => row?._id || row).filter(Boolean),
+      excludedIds: [],
+    };
+  }
+  if (rows && typeof rows === 'object') {
+    return {
+      mode: rows.mode === 'all' ? 'all' : 'page',
+      ids: Array.isArray(rows.selectedIds) ? rows.selectedIds.filter(Boolean) : [],
+      excludedIds: Array.isArray(rows.excludedIds) ? rows.excludedIds.filter(Boolean) : [],
+    };
+  }
+  return { mode: 'page', ids: [], excludedIds: [] };
+}
+
+function buildCasesExportParams() {
+  const params = {};
+  const moduleListFilters = moduleListRef.value?.getFilters?.() || {};
+  Object.keys(moduleListFilters).forEach((key) => {
+    const value = moduleListFilters[key];
+    if (value !== undefined && value !== '') params[key] = value;
+    else if (value === null) params[key] = null;
+  });
+  const search = currentSearchQuery.value || moduleListRef.value?.getSearchQuery?.() || '';
+  if (search.trim()) params.search = search.trim();
+  return params;
+}
+
+async function exportSelectedCases(rows) {
+  const selection = getBulkSelection(rows);
+  if (selection.mode !== 'all' && selection.ids.length === 0) return;
+
+  try {
+    const query = new URLSearchParams();
+    Object.entries(buildCasesExportParams()).forEach(([key, value]) => {
+      if (value !== undefined && value !== null) query.set(key, String(value));
+    });
+    const queryString = query.toString();
+    const url = `${getApiUrlForFetch('/helpdesk/cases/export')}${queryString ? `?${queryString}` : ''}`;
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${authStore.user?.token || ''}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(selection),
+    });
+    if (!response.ok) {
+      let message = t('cases.casesToastFailedToExportCases');
+      try {
+        const data = await response.json();
+        if (data?.message) message = data.message;
+      } catch {
+        // CSV error bodies are not always JSON
+      }
+      throw new Error(message);
+    }
+    const blob = await response.blob();
+    const objectUrl = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = `cases_${new Date().toISOString().split('T')[0]}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.URL.revokeObjectURL(objectUrl);
+  } catch (err) {
+    notifications.error(err?.message || t('cases.casesToastFailedToExportCases'));
+  }
+}
+
 async function handleBulkAction(action, rows) {
+  if (action === 'export') {
+    await exportSelectedCases(rows);
+    return;
+  }
+
   const ids = Array.isArray(rows)
     ? rows.map((row) => row?._id).filter(Boolean)
     : [];

@@ -23681,5 +23681,205 @@
   "searchClear": {
     "message": "Clear search",
     "description": "Clears the settings quick-jump search field"
+  },
+  "webhooksTabIncoming": {
+    "message": "Incoming",
+    "description": "Webhook settings tab for inbound endpoints"
+  },
+  "webhooksTabOutgoing": {
+    "message": "Outgoing",
+    "description": "Webhook settings tab for outbound endpoints"
+  },
+  "webhooksTabDeliveries": {
+    "message": "Deliveries",
+    "description": "Webhook settings tab for delivery logs"
+  },
+  "webhooksIncomingHint": {
+    "message": "Create a unique URL that other apps can POST to when they need to write records in Arivu.",
+    "description": "Incoming webhooks helper text"
+  },
+  "webhooksOutgoingHint": {
+    "message": "Send signed record events to an external URL when records are created or updated.",
+    "description": "Outgoing webhooks helper text"
+  },
+  "webhooksCreateIncoming": {
+    "message": "New incoming webhook",
+    "description": "Create incoming webhook button"
+  },
+  "webhooksCreateOutgoing": {
+    "message": "New outgoing webhook",
+    "description": "Create outgoing webhook button"
+  },
+  "webhooksEmptyIncoming": {
+    "message": "No incoming webhooks yet. Create one to get a unique URL and secret.",
+    "description": "Incoming webhooks empty state"
+  },
+  "webhooksEmptyOutgoing": {
+    "message": "No outgoing webhooks yet. Create one to notify another system.",
+    "description": "Outgoing webhooks empty state"
+  },
+  "webhooksNoDeliveries": {
+    "message": "No deliveries yet.",
+    "description": "Webhook deliveries empty state"
+  },
+  "webhooksColWhen": {
+    "message": "When",
+    "description": "Deliveries table column"
+  },
+  "webhooksColDirection": {
+    "message": "Direction",
+    "description": "Deliveries table column"
+  },
+  "webhooksColName": {
+    "message": "Webhook",
+    "description": "Deliveries table column"
+  },
+  "webhooksColEvent": {
+    "message": "Event",
+    "description": "Deliveries table column"
+  },
+  "webhooksColStatus": {
+    "message": "Status",
+    "description": "Deliveries table column"
+  },
+  "webhooksReplay": {
+    "message": "Replay",
+    "description": "Replay a failed outgoing delivery"
+  },
+  "webhooksRotateSecret": {
+    "message": "Rotate secret",
+    "description": "Rotate webhook secret"
+  },
+  "webhooksSendTest": {
+    "message": "Send test",
+    "description": "Send a test outgoing webhook"
+  },
+  "webhooksSecretOnce": {
+    "message": "Copy this secret now. It will not be shown again.",
+    "description": "One-time webhook secret notice"
+  },
+  "webhooksEditTitle": {
+    "message": "Edit webhook",
+    "description": "Webhook editor title"
+  },
+  "webhooksFieldName": {
+    "message": "Name",
+    "description": "Webhook name field"
+  },
+  "webhooksFieldModule": {
+    "message": "Module",
+    "description": "Webhook module field"
+  },
+  "webhooksFieldAction": {
+    "message": "Action",
+    "description": "Incoming webhook action field"
+  },
+  "webhooksFieldMatch": {
+    "message": "Match field",
+    "description": "Incoming webhook match field"
+  },
+  "webhooksFieldUrl": {
+    "message": "URL",
+    "description": "Outgoing webhook URL field"
+  },
+  "webhooksFieldEvents": {
+    "message": "Events",
+    "description": "Outgoing webhook events field"
+  },
+  "webhooksFieldEnabled": {
+    "message": "Enabled",
+    "description": "Webhook enabled checkbox"
+  },
+  "webhooksFieldMappings": {
+    "message": "Field mapping",
+    "description": "Webhook field mapping heading"
+  },
+  "webhooksAddMapping": {
+    "message": "Add mapping",
+    "description": "Add webhook field mapping row"
+  },
+  "webhooksMapSource": {
+    "message": "Source",
+    "description": "Webhook mapping source placeholder"
+  },
+  "webhooksMapTarget": {
+    "message": "Target",
+    "description": "Webhook mapping target placeholder"
+  },
+  "webhooksActionCreate": {
+    "message": "Create",
+    "description": "Incoming webhook create action"
+  },
+  "webhooksActionUpdate": {
+    "message": "Update",
+    "description": "Incoming webhook update action"
+  },
+  "webhooksActionUpsert": {
+    "message": "Upsert",
+    "description": "Incoming webhook upsert action"
+  },
+  "webhooksActionDelete": {
+    "message": "Delete",
+    "description": "Incoming webhook delete action"
+  },
+  "webhooksEventCreated": {
+    "message": "Created",
+    "description": "Outgoing webhook created event"
+  },
+  "webhooksEventUpdated": {
+    "message": "Updated",
+    "description": "Outgoing webhook updated event"
+  },
+  "webhooksLoadFailed": {
+    "message": "Could not load webhooks.",
+    "description": "Webhook load error"
+  },
+  "webhooksSaveFailed": {
+    "message": "Could not save webhook.",
+    "description": "Webhook save error"
+  },
+  "webhooksSaved": {
+    "message": "Webhook saved.",
+    "description": "Webhook save success"
+  },
+  "webhooksDeleted": {
+    "message": "Webhook deleted.",
+    "description": "Webhook delete success"
+  },
+  "webhooksDeleteTitle": {
+    "message": "Delete webhook",
+    "description": "Webhook delete confirm title"
+  },
+  "webhooksDeleteMessage": {
+    "message": "Delete this webhook? Existing records stay in place.",
+    "description": "Webhook delete confirm message"
+  },
+  "webhooksSecretRotated": {
+    "message": "Secret rotated.",
+    "description": "Webhook secret rotate success"
+  },
+  "webhooksTestSent": {
+    "message": "Test delivery sent.",
+    "description": "Outgoing webhook test success"
+  },
+  "webhooksTestFailed": {
+    "message": "Test delivery failed.",
+    "description": "Outgoing webhook test error"
+  },
+  "webhooksReplayQueued": {
+    "message": "Delivery queued for replay.",
+    "description": "Webhook replay success"
+  },
+  "webhooksCopyFailed": {
+    "message": "Could not copy.",
+    "description": "Webhook copy error"
+  },
+  "webhooksFieldAllowedIps": {
+    "message": "Allowed IPs",
+    "description": "Incoming webhook IP allowlist field"
+  },
+  "webhooksAllowedIpsPlaceholder": {
+    "message": "Optional, comma-separated",
+    "description": "Incoming webhook IP allowlist placeholder"
   }
 }

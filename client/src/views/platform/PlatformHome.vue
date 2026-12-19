@@ -226,7 +226,7 @@ const handleMailSelect = (item) => {
 const handleNotificationSelect = async (item) => {
   if (!item?.id) return;
   capturePlatformHomeInboxClick('notification', item.id, { app_key: item.appKey });
-  const path = getNotificationPath(item.appKey, item.entity);
+  const path = getNotificationPath(item.appKey, item.entity, item.eventType);
   if (path) {
     await notificationStore.markRead(item.id);
     openTab(path, buildNotificationOpenTabOptions(item.entity));

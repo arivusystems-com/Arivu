@@ -749,11 +749,12 @@ function onSelectSnooze(opt, closePopover) {
 async function handleClick() {
   await store.markRead(props.item.id);
 
-  const path = getNotificationPath(props.appKey, props.item.entity);
+  const path = getNotificationPath(props.appKey, props.item.entity, props.item.eventType);
   if (!path) {
     console.warn('[NotificationItem] No route available for:', {
       appKey: props.appKey,
-      entity: props.item.entity
+      entity: props.item.entity,
+      eventType: props.item.eventType
     });
     unavailable.value = true;
     return;

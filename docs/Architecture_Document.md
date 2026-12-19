@@ -193,7 +193,8 @@ Arivu/
 | `/api/platform`, `/api/onboarding`, `/api/platform/inbound-parser`, `/api/platform/amds`, `/api/platform/release-notes`, `/api/release-notes` | Platform home, onboarding, parser, AMDS, release notes |
 | `/api/instances`, `/api/demo`, `/api/metrics` | Control plane / provisioning |
 | `/api/trash`, `/api/upload`, `/api/uploads` | Trash + uploads |
-| `/api/webhooks/*`, `/api/hooks/process`, `/api/internal/webhooks/amds` | Inbound webhooks |
+| `/api/webhooks/*`, `/api/hooks/process`, `/api/hooks/in`, `/api/internal/webhooks/amds` | Inbound webhooks |
+| `/api/settings/webhooks` | Incoming/outgoing CRM webhook admin |
 | `/health`, `/internal/notifications` | Health |
 
 ### Types & Shared Contracts
@@ -568,6 +569,7 @@ Used by `ModuleRecordPage` for registry modules.
 | `importQueueService` | CSV imports |
 | `analyticsQueueService` / `analyticsScheduleQueueService` | Analytics compute + schedules |
 | `campaignSendQueueService` | Marketing sends |
+| `webhookQueueService` | Outgoing CRM webhook delivery |
 | (+ live chat queue helpers) | Live chat routing |
 
 Schedulers (cron): document OCR/semantic, expiry, SLA monitors, onboarding nudges, business-hours KPIs, etc.

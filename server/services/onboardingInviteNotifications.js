@@ -2,14 +2,32 @@
 
 const Notification = require('../models/Notification');
 const { deliverNotificationSSE } = require('./notificationSSEDeliver');
+const { serializeEntityForClient } = require('../utils/notificationEntityDisplay');
 
 function displayName(user) {
   const name = [user?.firstName, user?.lastName].filter(Boolean).join(' ').trim();
   return name || user?.email || 'A teammate';
 }
 
-async function createInAppNotification({ userId, organizationId, eventType, title, body, appKey = 'SALES' }) {
+function inviteeEntity(invitee) {
+  if (!invitee?._id) return undefined;
+  return {
+    type: 'USER',
+    id: invitee._id,
+    title: displayName(invitee)
+  };
+}
+
+async function createInAppNotification({ userId, organizationId, eventType, title, body, appKey = 'SALES', entity }) {
   if (!userId || !organizationId) return null;
+
+  const storedEntity = entity?.type && entity?.id
+    ? {
+        type: String(entity.type),
+        id: entity.id,
+        ...(entity.title ? { title: String(entity.title) } : {})
+      }
+    : undefined;
 
   const doc = await Notification.create({
     userId,
@@ -21,7 +39,8 @@ async function createInAppNotification({ userId, organizationId, eventType, titl
     body,
     channel: 'IN_APP',
     priority: 'NORMAL',
-    source: 'SYSTEM'
+    source: 'SYSTEM',
+    ...(storedEntity ? { entity: storedEntity } : {})
   });
 
   try {
@@ -36,6 +55,7 @@ async function createInAppNotification({ userId, organizationId, eventType, titl
         title,
         body,
         priority: 'NORMAL',
+        entity: serializeEntityForClient(doc.entity),
         createdAt: doc.createdAt
       }
     });
@@ -55,7 +75,8 @@ async function notifyInviterInviteAccepted({ inviterId, invitee, organizationId 
     organizationId,
     eventType: 'ONBOARDING_INVITE_ACCEPTED',
     title: 'Invitation accepted',
-    body: `${name} accepted your invitation and joined the workspace.`
+    body: `${name} accepted your invitation and joined the workspace.`,
+    entity: inviteeEntity(invitee)
   });
 }
 
@@ -68,7 +89,8 @@ async function notifyInviterMemberReady({ inviterId, invitee, organizationId }) 
     organizationId,
     eventType: 'ONBOARDING_MEMBER_READY',
     title: 'Teammate is ready',
-    body: `${name} completed getting started.`
+    body: `${name} completed getting started.`,
+    entity: inviteeEntity(invitee)
   });
 }
 
@@ -81,7 +103,8 @@ async function notifyInviterStalledInvite({ inviterId, invitee, organizationId }
     organizationId,
     eventType: 'ONBOARDING_INVITE_STALLED',
     title: 'Invitation pending',
-    body: `${name} has not accepted your invitation yet. Consider sending a reminder.`
+    body: `${name} has not accepted your invitation yet. Consider sending a reminder.`,
+    entity: inviteeEntity(invitee)
   });
 }
 
