@@ -4,7 +4,6 @@ const {
   INVOICE_STATUSES,
   INVOICE_STATUS_DEFAULT,
   INVOICE_SOURCE_TYPES,
-  INVOICE_TYPES,
   INVOICE_TYPE_DEFAULT
 } = require('../constants/invoiceLifecycle');
 const { IRN_STATUS_VALUES } = require('../constants/indiaGstConstants');
@@ -38,7 +37,7 @@ const InvoiceSchema = new Schema(
     invoiceTitle: { type: String, trim: true, default: null },
     invoiceType: {
       type: String,
-      enum: INVOICE_TYPES,
+      trim: true,
       default: INVOICE_TYPE_DEFAULT,
       index: true
     },

@@ -21,7 +21,7 @@ function createAnthropicLlmAdapter() {
   return {
     provider: 'anthropic',
 
-    async complete({ apiKey, model, messages, temperature = 0.2, maxTokens = 800 }) {
+    async complete({ apiKey, model, messages, temperature = 0.2, maxTokens = 800, tools }) {
       if (!apiKey) {
         throw new AiProviderError('Anthropic API key is not configured', 'ANTHROPIC_KEY_MISSING', 400);
       }
@@ -40,6 +40,15 @@ function createAnthropicLlmAdapter() {
           messages: conversation,
           temperature,
           max_tokens: maxTokens,
+          ...(Array.isArray(tools) && tools.length
+            ? {
+              tools: tools.map((tool) => ({
+                name: tool.name,
+                description: tool.description || '',
+                input_schema: tool.parameters || { type: 'object', properties: {} },
+              })),
+            }
+            : {}),
         }),
       });
 
@@ -53,6 +62,9 @@ function createAnthropicLlmAdapter() {
         .filter((block) => block.type === 'text')
         .map((block) => block.text || '')
         .join('');
+      const toolCalls = (payload?.content || [])
+        .filter((block) => block.type === 'tool_use')
+        .map((block) => ({ id: block.id, name: block.name, arguments: block.input || {} }));
 
       const promptTokens = payload?.usage?.input_tokens || 0;
       const completionTokens = payload?.usage?.output_tokens || 0;
@@ -64,6 +76,7 @@ function createAnthropicLlmAdapter() {
           completionTokens,
           totalTokens: promptTokens + completionTokens,
         },
+        toolCalls,
         raw: payload,
       };
     },

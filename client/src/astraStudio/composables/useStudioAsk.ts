@@ -62,6 +62,7 @@ export function useStudioAsk(canvasId: Ref<string | undefined>) {
           : [],
         proposals: [],
         suggestions: [],
+        nextActions: [],
         conversationId: toStringSafe(data?.conversationId) || extra.conversationId,
         conversationTitle: toStringSafe(data?.conversationTitle) || undefined,
         agentKey: toStringSafe(data?.agentKey) || undefined,

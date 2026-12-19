@@ -707,7 +707,8 @@ Emit via `server/constants/domainEvents.js` / `domainEventHelpers`; `notificatio
 
 **Astra v2 is the active AI platform.** Source of truth: `docs/ASTRA_V2_ARCHITECTURE.md`
 (Context → Orchestrator → Agents → Tools → Models, with cross-cutting Governance
-+ Memory). Product = **Arivu**, Platform = **Astra**. Mounted at `/api/ai/v2`
++ Memory). Full product and runtime explanation: `docs/ASTRA_AI.md`.
+Product = **Arivu**, Platform = **Astra**. Mounted at `/api/ai/v2`
 (`server/services/astra/`, `astraV2Routes`), flags `ASTRA_V2` (default on) /
 `ASTRA_V2_SHADOW`.
 
@@ -720,7 +721,7 @@ Emit via `server/constants/domainEvents.js` / `domainEventHelpers`; `notificatio
 
 | Capability | Status |
 |------------|--------|
-| Astra v2 platform | **Active** — `docs/ASTRA_V2_ARCHITECTURE.md`, `/api/ai/v2` |
+| Astra v2 platform | **Active** — `docs/ASTRA_V2_ARCHITECTURE.md`, `docs/ASTRA_AI.md`, `/api/ai/v2` |
 | Astra Studio / Living Canvas | **Active** — `docs/ASTRA_STUDIO_ARCHITECTURE.md`, `/api/astra/studio`, WS `/api/astra/studio/ws`, flag `ASTRA_STUDIO` |
 | Legacy AI spine (`server/services/ai/`) | **Deprecated — cutover in progress**, still at `/api/ai` |
 | Document OCR index | Shipped (`documentOcrIndexService`) |

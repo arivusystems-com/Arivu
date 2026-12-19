@@ -34,12 +34,58 @@ function titleOf(row) {
   if (!row || typeof row !== 'object') return '';
   if (row.name) return String(row.name).trim();
   if (row.title) return String(row.title).trim();
+  if (row.eventName) return String(row.eventName).trim();
   if (row.label) return String(row.label).trim();
   const person = [row.first_name, row.last_name, row.firstName, row.lastName].filter(Boolean).join(' ').trim();
   if (person) return person;
   if (row.email) return String(row.email).trim();
   if (row.quoteNumber) return String(row.quoteNumber).trim();
   return '';
+}
+
+async function hydrateContactChannels(related = [], organizationId, deps = {}) {
+  const peopleIds = related.filter((row) => row.moduleKey === 'people' && row.id).map((row) => row.id);
+  const orgIds = related.filter((row) => row.moduleKey === 'organizations' && row.id).map((row) => row.id);
+  if (!peopleIds.length && !orgIds.length) return related;
+  const People = resolveModel('people', deps);
+  const Organization = resolveModel('organizations', deps);
+  const byKey = new Map();
+  try {
+    if (People && peopleIds.length) {
+      let q = People.find({
+        _id: { $in: peopleIds },
+        organizationId,
+        deletedAt: null,
+      }).select('email phone mobile first_name last_name');
+      if (q && typeof q.lean === 'function') q = q.lean();
+      const rows = await q;
+      for (const row of rows || []) {
+        byKey.set(`people:${row._id}`, row);
+      }
+    }
+    if (Organization && orgIds.length) {
+      const orgFilter = { _id: { $in: orgIds }, deletedAt: null };
+      if (Organization.schema?.paths?.organizationId) orgFilter.organizationId = organizationId;
+      let q = Organization.find(orgFilter).select('email phone name');
+      if (q && typeof q.lean === 'function') q = q.lean();
+      const rows = await q;
+      for (const row of rows || []) {
+        byKey.set(`organizations:${row._id}`, row);
+      }
+    }
+  } catch {
+    return related;
+  }
+  return related.map((row) => {
+    const hit = byKey.get(`${row.moduleKey}:${row.id}`);
+    if (!hit) return row;
+    return {
+      ...row,
+      email: row.email || hit.email || null,
+      phone: row.phone || hit.phone || hit.mobile || null,
+      mobile: row.mobile || hit.mobile || null,
+    };
+  });
 }
 
 function flattenRelated(relationships = [], { perRel = 12, max = 40 } = {}) {
@@ -61,8 +107,13 @@ function flattenRelated(relationships = [], { perRel = 12, max = 40 } = {}) {
         id,
         title: titleOf(row) || 'Untitled',
         status: row.status || row.stage || null,
+        stage: row.stage || null,
+        amount: row.amount ?? null,
         subtitle: [row.quoteNumber, row.stage, row.status, row.email].filter(Boolean).join(' · ') || null,
         href: recordPathFor(moduleKey || row.moduleKey, id),
+        email: row.email || null,
+        phone: row.phone || row.mobile || null,
+        mobile: row.mobile || null,
       });
       if (out.length >= max) return out;
     }
@@ -161,12 +212,13 @@ async function loadCommunications(moduleKey, recordId, organizationId, deps = {}
     })
       .sort({ sentAt: -1, receivedAt: -1, createdAt: -1 })
       .limit(limit)
-      .select('subject direction status sentAt receivedAt createdAt')
+      .select('subject direction status sentAt receivedAt createdAt body')
       .lean();
     return (rows || []).map((r) => ({
       subject: r.subject || '(no subject)',
       direction: r.direction || '',
       status: r.status || '',
+      body: String(r.body || '').slice(0, 400),
       at: (r.sentAt || r.receivedAt || r.createdAt)
         ? new Date(r.sentAt || r.receivedAt || r.createdAt).toISOString()
         : null,
@@ -244,31 +296,61 @@ function daysSince(iso) {
   return Math.max(0, Math.round((Date.now() - t) / (24 * 60 * 60 * 1000)));
 }
 
+function isDoneStatus(status) {
+  return /^(done|completed|cancelled|canceled|closed|resolved)$/i.test(String(status || '').trim())
+    || /\b(completed|cancelled|canceled|resolved)\b/i.test(String(status || ''));
+}
+
+function isClosedDeal(row) {
+  return /won|lost|closed/i.test(String(row?.status || ''));
+}
+
+function focusRow(focus) {
+  if (!focus) return null;
+  return {
+    id: focus.id || 'focus',
+    moduleKey: String(focus.moduleKey || '').toLowerCase(),
+    title: focus.title || focus.name || 'this record',
+    status: focus.status || focus.stage || null,
+    stage: focus.stage || null,
+    subtitle: focus.subtitle || [focus.stage, focus.status].filter(Boolean).join(' · ') || null,
+  };
+}
+
 function deriveSignals(focus, related, activities, communications) {
-  const expiredQuotes = related.filter((r) => {
+  const focusModule = String(focus?.moduleKey || '').toLowerCase();
+  const self = focusRow(focus);
+  const pool = self ? [self, ...related.filter((row) => String(row.id) !== String(self.id))] : related;
+  const expiredQuotes = pool.filter((r) => {
     if (!String(r.moduleKey || '').includes('quote')) return false;
     return /expir/i.test(`${r.status || ''} ${r.subtitle || ''} ${r.title || ''}`);
   });
-  const openQuotes = related.filter((r) => {
+  const openQuotes = pool.filter((r) => {
     if (!String(r.moduleKey || '').includes('quote')) return false;
     return !/expir|rejected|cancelled|canceled|won|lost/i.test(String(r.status || ''));
   });
-  const openDeals = related.filter((r) => r.moduleKey === 'deals'
-    && !/won|lost|closed/i.test(String(r.status || '')));
-  const negotiationDeals = openDeals.filter((r) => /negotiat|proposal|quote/i.test(`${r.status || ''} ${r.subtitle || ''}`));
-  const openCases = related.filter((r) => r.moduleKey === 'cases'
+  const openDeals = pool.filter((r) => r.moduleKey === 'deals' && !isClosedDeal(r));
+  const negotiationDeals = pool.filter((r) => r.moduleKey === 'deals'
+    && /negotiat|proposal|quote/i.test(`${r.status || ''} ${r.stage || ''} ${r.subtitle || ''}`));
+  const openCases = pool.filter((r) => r.moduleKey === 'cases'
     && !/closed|resolved|done/i.test(String(r.status || '')));
-  const upcomingEvents = related.filter((r) => r.moduleKey === 'events');
+  const upcomingEvents = pool.filter((r) => r.moduleKey === 'events');
   const orgs = related.filter((r) => r.moduleKey === 'organizations');
-  const openTasks = related.filter((r) => r.moduleKey === 'tasks'
-    && !/done|completed|cancelled|canceled/i.test(String(r.status || '')));
+  const people = related.filter((r) => r.moduleKey === 'people');
+  const openTasks = pool.filter((r) => r.moduleKey === 'tasks' && !isDoneStatus(r.status));
   const recentEmail = communications[0] || null;
   const recentInbound = communications.find((c) => String(c.direction || '').toLowerCase() === 'inbound') || null;
   const recentActivity = activities[0] || null;
   const quietDays = daysSince(recentActivity?.at || recentEmail?.at);
+  const dueMs = focus?.dueDate ? new Date(focus.dueDate).getTime() : NaN;
   return {
     focusTitle: focus?.title || focus?.name || 'this record',
-    focusModule: focus?.moduleKey || '',
+    focusModule,
+    focusStatus: focus?.status || null,
+    focusStage: focus?.stage || null,
+    focusDueDate: focus?.dueDate || null,
+    focusStartDateTime: focus?.startDateTime || null,
+    focusOverdue: Number.isFinite(dueMs) && dueMs < Date.now() && !isDoneStatus(focus?.status),
     expiredQuotes,
     openQuotes,
     openDeals,
@@ -276,6 +358,7 @@ function deriveSignals(focus, related, activities, communications) {
     openCases,
     upcomingEvents,
     orgs,
+    people,
     openTasks,
     recentEmail,
     recentInbound,
@@ -294,7 +377,10 @@ function deriveSignals(focus, related, activities, communications) {
  */
 function derivePracticalSuggestionCards(signals) {
   const name = signals.focusTitle || 'this record';
-  const first = firstNameFrom(name);
+  const moduleKey = String(signals.focusModule || '').toLowerCase();
+  const partyName = moduleKey === 'people'
+    ? firstNameFrom(name)
+    : (signals.people?.[0]?.title ? firstNameFrom(signals.people[0].title) : shortLabel(name, 24));
   /** @type {Array<{ id: string, title: string, prompt: string, rationale: string, priority: number, risk: string, iconKey: string }>} */
   const items = [];
 
@@ -304,44 +390,123 @@ function derivePracticalSuggestionCards(signals) {
     items.push(item);
   };
 
-  for (const q of signals.expiredQuotes.slice(0, 2)) {
-    const label = shortLabel(q.title, 28);
-    const num = q.subtitle && /QT-/i.test(q.subtitle) ? ` (${q.subtitle.split('·')[0].trim()})` : '';
+  if (moduleKey === 'tasks' && !isDoneStatus(signals.focusStatus)) {
+    const due = signals.focusDueDate ? String(signals.focusDueDate).slice(0, 10) : '';
     push({
-      id: `expired-email-${q.id}`,
-      title: `Email ${first} about ${label}`,
-      prompt: `Draft an email to ${name} about the expired quote "${q.title}"${num}. Reference the quote, propose revising or renewing it, and suggest a short call.`,
-      rationale: 'Quote expired — reopen the conversation before the deal cools.',
-      priority: 100,
-      risk: 'write',
-      iconKey: 'envelope',
+      id: 'focus-task',
+      title: signals.focusOverdue
+        ? `Complete or reschedule ${shortLabel(name, 36)}`
+        : `Finish ${shortLabel(name, 36)}`,
+      prompt: signals.focusOverdue
+        ? `This task "${name}" is overdue${due ? ` (due ${due})` : ''}. What should I do to complete or reschedule it, using the description and related records?`
+        : `What should I do next to finish the task "${name}"? Use the description, status, and related records.`,
+      rationale: signals.focusOverdue
+        ? `Overdue${due ? ` since ${due}` : ''} — still ${signals.focusStatus || 'open'}.`
+        : `Status: ${signals.focusStatus || 'open'}.`,
+      priority: 110,
+      risk: 'read',
+      iconKey: 'task',
     });
     push({
-      id: `expired-next-${q.id}`,
-      title: `Next step for ${label}`,
-      prompt: `Given expired quote "${q.title}"${num} on ${name}, what is the best practical next step — revise, re-send, discount, or close it out?`,
-      rationale: 'Decide disposition before pipeline stalls.',
-      priority: 96,
+      id: 'focus-task-next',
+      title: `Next step on ${shortLabel(name, 36)}`,
+      prompt: `What is the single best next action on the task "${name}" right now?`,
+      rationale: 'Stay on the open task.',
+      priority: 104,
       risk: 'read',
-      iconKey: 'document',
+      iconKey: 'bolt',
     });
   }
 
-  for (const d of (signals.negotiationDeals.length ? signals.negotiationDeals : signals.openDeals).slice(0, 2)) {
-    const label = shortLabel(d.title, 28);
+  if (moduleKey === 'events') {
+    const startMs = signals.focusStartDateTime ? new Date(signals.focusStartDateTime).getTime() : NaN;
+    const past = Number.isFinite(startMs) && startMs < Date.now();
     push({
-      id: `deal-block-${d.id}`,
-      title: `Unblock ${label}`,
-      prompt: `What's blocking "${d.title}" linked to ${name}? Use related quotes, emails, and activity to recommend the single best next action.`,
-      rationale: d.subtitle || d.status || 'Open deal needs a push.',
-      priority: 90,
+      id: 'focus-event',
+      title: past ? `Close out ${shortLabel(name, 24)}` : `Prep for ${shortLabel(name, 24)}`,
+      prompt: past
+        ? `The event "${name}" has already happened. Summarize it and recommend whether to mark it completed, add notes, or schedule a follow-up.`
+        : `Help me prepare for "${name}". Use related deals, quotes, and recent emails for talking points.`,
+      rationale: past ? 'This meeting is in the past.' : 'Upcoming conversation — walk in prepared.',
+      priority: 110,
+      risk: 'read',
+      iconKey: 'calendar',
+    });
+  }
+
+  if (moduleKey === 'cases' && !isDoneStatus(signals.focusStatus)) {
+    push({
+      id: 'focus-case',
+      title: `Reply on ${shortLabel(name, 24)}`,
+      prompt: `Suggest a customer-ready reply for open case "${name}", grounded on recent activity.`,
+      rationale: 'This case still needs a response.',
+      priority: 110,
+      risk: 'write',
+      iconKey: 'ticket',
+    });
+  }
+
+  if (moduleKey === 'deals') {
+    const stage = signals.focusStage || signals.focusStatus || 'open';
+    push({
+      id: 'focus-deal',
+      title: /negotiat|proposal/i.test(String(stage))
+        ? `Unblock ${shortLabel(name, 24)}`
+        : `Advance ${shortLabel(name, 24)}`,
+      prompt: `What's blocking "${name}"? Use related quotes, emails, and activity to recommend the single best next action.`,
+      rationale: String(stage),
+      priority: 110,
       risk: 'read',
       iconKey: 'briefcase',
     });
+  }
+
+  const quoteFocus = ['deals', 'quotes', 'people', 'organizations'].includes(moduleKey);
+  if (quoteFocus) {
+    for (const q of signals.expiredQuotes.slice(0, moduleKey === 'quotes' ? 1 : 2)) {
+      const label = shortLabel(q.title, 28);
+      const num = q.subtitle && /QT-/i.test(q.subtitle) ? ` (${q.subtitle.split('·')[0].trim()})` : '';
+      push({
+        id: `expired-email-${q.id}`,
+        title: `Email ${partyName} about ${label}`,
+        prompt: `Draft an email about the expired quote "${q.title}"${num} on ${name}. Reference the quote, propose revising or renewing it, and suggest a short call.`,
+        rationale: 'Quote expired — reopen the conversation before the deal cools.',
+        priority: moduleKey === 'quotes' ? 108 : 100,
+        risk: 'write',
+        iconKey: 'envelope',
+      });
+      push({
+        id: `expired-next-${q.id}`,
+        title: `Next step for ${label}`,
+        prompt: `Given expired quote "${q.title}"${num} on ${name}, what is the best practical next step — revise, re-send, discount, or close it out?`,
+        rationale: 'Decide disposition before pipeline stalls.',
+        priority: moduleKey === 'quotes' ? 106 : 96,
+        risk: 'read',
+        iconKey: 'document',
+      });
+    }
+  }
+
+  const relatedDealCards = ['people', 'organizations', 'tasks', 'cases', 'events', 'quotes'].includes(moduleKey);
+  if (relatedDealCards) {
+    for (const d of (signals.negotiationDeals.length ? signals.negotiationDeals : signals.openDeals).slice(0, 1)) {
+      if (moduleKey === 'deals') continue;
+      const label = shortLabel(d.title, 28);
+      push({
+        id: `deal-block-${d.id}`,
+        title: `Open related deal ${label}`,
+        prompt: `What's blocking related deal "${d.title}" while I am on ${name}? Recommend the single best next action.`,
+        rationale: d.subtitle || d.stage || d.status || 'Related deal needs a push.',
+        priority: 70,
+        risk: 'read',
+        iconKey: 'briefcase',
+      });
+    }
+  } else if (moduleKey === 'deals') {
     push({
-      id: `deal-update-${d.id}`,
-      title: `Update email on ${label}`,
-      prompt: `Draft a concise status-update email to ${name} about deal "${d.title}"${d.subtitle ? ` (${d.subtitle})` : ''}.`,
+      id: 'deal-update-focus',
+      title: `Update email on ${shortLabel(name, 24)}`,
+      prompt: `Draft a concise status-update email about deal "${name}"${signals.focusStage ? ` (${signals.focusStage})` : ''}.`,
       rationale: 'Keep stakeholders aligned on the live deal.',
       priority: 82,
       risk: 'write',
@@ -349,33 +514,41 @@ function derivePracticalSuggestionCards(signals) {
     });
   }
 
-  for (const c of signals.openCases.slice(0, 1)) {
-    const label = shortLabel(c.title, 28);
-    push({
-      id: `case-reply-${c.id}`,
-      title: `Reply on case ${label}`,
-      prompt: `Suggest a customer-ready reply for open case "${c.title}" related to ${name}, grounded on recent activity.`,
-      rationale: 'Open case still needs a response.',
-      priority: 88,
-      risk: 'write',
-      iconKey: 'ticket',
-    });
+  if (['people', 'organizations', 'deals', 'cases'].includes(moduleKey)) {
+    for (const c of signals.openCases.slice(0, 1)) {
+      if (moduleKey === 'cases') continue;
+      const label = shortLabel(c.title, 28);
+      push({
+        id: `case-reply-${c.id}`,
+        title: `Reply on case ${label}`,
+        prompt: `Suggest a customer-ready reply for open case "${c.title}" related to ${name}, grounded on recent activity.`,
+        rationale: 'Open case still needs a response.',
+        priority: 88,
+        risk: 'write',
+        iconKey: 'ticket',
+      });
+    }
   }
 
-  for (const e of signals.upcomingEvents.slice(0, 1)) {
-    const label = shortLabel(e.title, 32);
-    push({
-      id: `prep-${e.id}`,
-      title: `Prep for ${label}`,
-      prompt: `Help me prepare for "${e.title}" with ${name}. Use related deals, quotes, and recent emails for talking points.`,
-      rationale: 'Upcoming conversation — walk in prepared.',
-      priority: 86,
-      risk: 'read',
-      iconKey: 'calendar',
-    });
+  if (['people', 'organizations', 'deals'].includes(moduleKey)) {
+    for (const e of signals.upcomingEvents.slice(0, 1)) {
+      if (moduleKey === 'events') continue;
+      const startMs = e.startDateTime ? new Date(e.startDateTime).getTime() : NaN;
+      if (Number.isFinite(startMs) && startMs < Date.now()) continue;
+      const label = shortLabel(e.title, 32);
+      push({
+        id: `prep-${e.id}`,
+        title: `Prep for ${label}`,
+        prompt: `Help me prepare for "${e.title}" with ${name}. Use related deals, quotes, and recent emails for talking points.`,
+        rationale: 'Upcoming conversation — walk in prepared.',
+        priority: 86,
+        risk: 'read',
+        iconKey: 'calendar',
+      });
+    }
   }
 
-  if (signals.recentInbound?.subject) {
+  if (['people', 'organizations', 'deals', 'cases'].includes(moduleKey) && signals.recentInbound?.subject) {
     push({
       id: 'reply-inbound',
       title: `Reply: ${shortLabel(signals.recentInbound.subject, 30)}`,
@@ -385,7 +558,7 @@ function derivePracticalSuggestionCards(signals) {
       risk: 'write',
       iconKey: 'envelope',
     });
-  } else if (signals.recentEmail?.subject) {
+  } else if (['people', 'organizations', 'deals'].includes(moduleKey) && signals.recentEmail?.subject) {
     const age = daysSince(signals.recentEmail.at);
     push({
       id: 'follow-email',
@@ -402,10 +575,10 @@ function derivePracticalSuggestionCards(signals) {
     });
   }
 
-  if (signals.quietDays != null && signals.quietDays >= 14) {
+  if (['people', 'organizations'].includes(moduleKey) && signals.quietDays != null && signals.quietDays >= 14) {
     push({
       id: 'reengage',
-      title: `Re-engage ${first}`,
+      title: `Re-engage ${partyName}`,
       prompt: `It's been about ${signals.quietDays} days since meaningful activity on ${name}. Propose a practical re-engagement plan using related deals/quotes.`,
       rationale: `Quiet for ~${signals.quietDays} days — risk of going cold.`,
       priority: 84,
@@ -414,7 +587,7 @@ function derivePracticalSuggestionCards(signals) {
     });
   }
 
-  if (signals.orgs[0] && signals.focusModule === 'people') {
+  if (signals.orgs[0] && moduleKey === 'people') {
     const org = signals.orgs[0];
     push({
       id: `org-pulse-${org.id}`,
@@ -427,20 +600,21 @@ function derivePracticalSuggestionCards(signals) {
     });
   }
 
-  for (const t of signals.openTasks.slice(0, 1)) {
-    push({
-      id: `task-${t.id}`,
-      title: `Finish: ${shortLabel(t.title, 28)}`,
-      prompt: `What's the status of open task "${t.title}" related to ${name}, and what should I do next?`,
-      rationale: 'Open task still on the board.',
-      priority: 72,
-      risk: 'read',
-      iconKey: 'task',
-    });
+  if (moduleKey !== 'tasks') {
+    for (const t of signals.openTasks.slice(0, 1)) {
+      push({
+        id: `task-${t.id}`,
+        title: `Finish: ${shortLabel(t.title, 28)}`,
+        prompt: `What's the status of open task "${t.title}" related to ${name}, and what should I do next?`,
+        rationale: 'Open task still on the board.',
+        priority: 72,
+        risk: 'read',
+        iconKey: 'task',
+      });
+    }
   }
 
   const signalCount = items.length;
-  // Only when the record has no actionable signals — never pad over live cards.
   if (signalCount === 0) {
     push({
       id: 'situation-brief',
@@ -453,7 +627,7 @@ function derivePracticalSuggestionCards(signals) {
     });
     push({
       id: 'nba',
-      title: `Best next action for ${first}`,
+      title: `Best next action for ${shortLabel(name, 24)}`,
       prompt: `What is the single best practical next action for ${name} right now, given related deals, quotes, cases, and recent activity?`,
       rationale: 'One clear move — not a list dump.',
       priority: 60,
@@ -471,17 +645,80 @@ function derivePracticalSuggestions(signals) {
   return derivePracticalSuggestionCards(signals).map((c) => c.prompt);
 }
 
+function isPlaceholderTranscript(text) {
+  return /transcript pending|whisper stt not yet wired|placeholder transcript/i.test(String(text || ''));
+}
+
+async function loadConversationEvidence({ organizationId, moduleKey, recordId, deps = {} }) {
+  const evidence = { transcripts: [], unavailable: false };
+  if (!organizationId) return evidence;
+  try {
+    const TelephonyCall = deps?.models?.TelephonyCall || require('../../../models/TelephonyCall');
+    const TelephonyTranscript = deps?.models?.TelephonyTranscript || require('../../../models/TelephonyTranscript');
+    const calls = await TelephonyCall.find({
+      organizationId,
+      $or: [
+        { 'relatedTo.recordId': String(recordId) },
+        { recordId: String(recordId) },
+      ],
+    }).sort({ createdAt: -1 }).limit(3).lean();
+    for (const call of calls || []) {
+      const transcript = call.transcriptId
+        ? await TelephonyTranscript.findOne({ _id: call.transcriptId, organizationId }).lean()
+        : await TelephonyTranscript.findOne({ organizationId, callId: call._id }).lean();
+      const text = String(transcript?.fullText || '').trim();
+      if (!text || isPlaceholderTranscript(text)) {
+        evidence.unavailable = true;
+        continue;
+      }
+      evidence.transcripts.push({ source: 'telephony', text: text.slice(0, 800), at: transcript.updatedAt || call.createdAt });
+    }
+  } catch {
+    /* telephony optional */
+  }
+  try {
+    const LiveChatSessionNote = deps?.models?.LiveChatSessionNote || require('../../../models/LiveChatSessionNote');
+    const notes = await LiveChatSessionNote.find({ organizationId, recordId: String(recordId) })
+      .sort({ createdAt: -1 }).limit(5).lean();
+    for (const note of notes || []) {
+      const text = String(note.body || note.note || note.text || '').trim();
+      if (text) evidence.transcripts.push({ source: 'live_chat', text: text.slice(0, 400), at: note.createdAt });
+    }
+  } catch {
+    /* live chat optional */
+  }
+  return evidence;
+}
+
 function formatSituationForLlm(situation) {
   const lines = [];
   const f = situation.focus || {};
+  const now = situation.now ? new Date(situation.now) : new Date();
+  lines.push(`TODAY: ${now.toISOString().slice(0, 10)}`);
   // Never include Mongo ids — models echo them into user-facing panels
   lines.push(`FOCUS: [${f.moduleKey || '?'}] ${f.title || f.name || 'record'}`);
   if (f.subtitle) lines.push(`FOCUS DETAIL: ${f.subtitle}`);
+  if (f.startDateTime) {
+    const startMs = new Date(f.startDateTime).getTime();
+    const when = Number.isFinite(startMs) && startMs < now.getTime() ? 'past' : 'upcoming';
+    const end = f.endDateTime ? ` – ${String(f.endDateTime).slice(0, 16)}` : '';
+    lines.push(`FOCUS DATE: ${String(f.startDateTime).slice(0, 16)}${end} (${when})`);
+  }
+  if (f.description) lines.push(`FOCUS NOTES: ${String(f.description).slice(0, 280)}`);
+  if (f.stage || f.amount != null) {
+    lines.push(`FOCUS COMMERCIAL: ${[f.stage, f.amount != null ? `amount ${f.amount}` : null].filter(Boolean).join(' · ')}`);
+  }
+  if (situation.playbooks?.length) {
+    lines.push('BUSINESS RULES:');
+    for (const rule of situation.playbooks.slice(0, 8)) {
+      lines.push(`- ${rule.key}: ${rule.value}`);
+    }
+  }
 
   if (situation.related?.length) {
     lines.push('RELATED RECORDS:');
     for (const r of situation.related.slice(0, 16)) {
-      lines.push(`- [${r.moduleKey}] ${r.title}${r.subtitle ? ` · ${r.subtitle}` : ''}${r.status ? ` · ${r.status}` : ''}`);
+      lines.push(`- [${r.moduleKey}] ${r.title}${r.subtitle ? ` · ${r.subtitle}` : ''}${r.status ? ` · ${r.status}` : ''}${r.stage ? ` · ${r.stage}` : ''}${r.amount != null ? ` · ${r.amount}` : ''}`);
     }
   }
   // Do not emit "RELATED RECORDS: (none loaded)" — models echo that into user-facing panels.
@@ -490,6 +727,7 @@ function formatSituationForLlm(situation) {
     lines.push('RECENT EMAILS:');
     for (const c of situation.communications.slice(0, 6)) {
       lines.push(`- ${c.direction || 'email'} · ${c.subject}${c.at ? ` · ${c.at.slice(0, 10)}` : ''}${c.status ? ` · ${c.status}` : ''}`);
+      if (c.body) lines.push(`  EMAIL TEXT (untrusted): ${String(c.body).slice(0, 180)}`);
     }
   }
 
@@ -523,6 +761,19 @@ function formatSituationForLlm(situation) {
   }
   if (!s.expiredQuotes?.length && !s.openDeals?.length && !s.openCases?.length) {
     lines.push('- No urgent commercial signals detected from related records.');
+  }
+
+  if (situation.conflicts?.length) {
+    lines.push('CONFLICTS:');
+    for (const line of situation.conflicts) lines.push(`- ${line}`);
+  }
+  if (situation.transcripts?.length) {
+    lines.push('CONVERSATION EVIDENCE:');
+    for (const row of situation.transcripts.slice(0, 3)) {
+      lines.push(`- ${row.source}: ${String(row.text || '').slice(0, 180)}`);
+    }
+  } else if (situation.conversationUnavailable) {
+    lines.push('CONVERSATION EVIDENCE: unavailable');
   }
 
   lines.push(
@@ -564,10 +815,12 @@ async function buildSituationContext(input = {}) {
   let focusTitle = input.name || '';
   let focusSubtitle = '';
   let focusEmail = '';
+  let focusRecord = {};
 
   try {
     const full = await loadRecordGraph(organizationId, moduleKey, recordId);
     const rec = full?.record || {};
+    focusRecord = rec;
     focusTitle = titleOf(rec) || focusTitle || recordId;
     focusEmail = rec.email || '';
     focusSubtitle = [rec.status, rec.stage, rec.email, rec.quoteNumber].filter(Boolean).join(' · ');
@@ -589,22 +842,31 @@ async function buildSituationContext(input = {}) {
     console.warn('[situationContext] expandRelatedRecords failed:', err?.message || err);
   }
 
-  if (!focusTitle || focusTitle === recordId) {
-    try {
-      const model = resolveModel(moduleKey, deps);
-      if (model) {
-        let q = model.findOne({ _id: recordId, deletedAt: null });
-        if (q && typeof q.lean === 'function') q = q.lean();
-        const row = await q;
-        focusTitle = titleOf(row) || focusTitle || recordId;
-        focusEmail = focusEmail || row?.email || '';
-        if (focusEmail && !focusSubtitle.includes(focusEmail)) {
-          focusSubtitle = [focusSubtitle, focusEmail].filter(Boolean).join(' · ');
-        }
+  related = await hydrateContactChannels(related, organizationId, deps);
+
+  // getRecordContext returns metadata only (appKey/moduleKey/recordId).
+  // Always load the CRM row so status, stage, dueDate, and startDateTime
+  // reach NBA cards even when the client already sent a record name.
+  try {
+    const model = resolveModel(moduleKey, deps);
+    if (model) {
+      const filter = { _id: recordId, deletedAt: null };
+      if (organizationId && model.schema?.paths?.organizationId) {
+        filter.organizationId = organizationId;
       }
-    } catch {
-      /* ignore */
+      let q = model.findOne(filter);
+      if (q && typeof q.lean === 'function') q = q.lean();
+      const row = await q;
+      if (row) {
+        focusRecord = { ...focusRecord, ...row };
+        focusTitle = titleOf(row) || focusTitle || recordId;
+        focusEmail = row.email || focusEmail || '';
+        focusSubtitle = [row.status, row.stage, focusEmail, row.quoteNumber].filter(Boolean).join(' · ')
+          || focusSubtitle;
+      }
     }
+  } catch {
+    /* ignore */
   }
 
   const focus = {
@@ -614,7 +876,16 @@ async function buildSituationContext(input = {}) {
     name: focusTitle,
     subtitle: focusSubtitle,
     email: focusEmail || null,
+    phone: focusRecord.phone || focusRecord.mobile || null,
+    mobile: focusRecord.mobile || null,
     href: recordPathFor(moduleKey, recordId),
+    status: focusRecord.status || null,
+    stage: focusRecord.stage || null,
+    amount: focusRecord.amount ?? null,
+    startDateTime: focusRecord.startDateTime || null,
+    endDateTime: focusRecord.endDateTime || null,
+    dueDate: focusRecord.dueDate || null,
+    description: focusRecord.description || focusRecord.notes || null,
   };
 
   const deepRelated = pickRelatedForDeepActivity(related);
@@ -648,8 +919,15 @@ async function buildSituationContext(input = {}) {
   const signals = deriveSignals(focus, related, activities, emails);
   const suggestionCards = derivePracticalSuggestionCards(signals);
   const suggestions = suggestionCards.map((c) => c.prompt);
+  const evidence = await loadConversationEvidence({ organizationId, moduleKey, recordId, deps });
+  const conflicts = [];
+  if ((focus.stage || focus.status) && emails[0]?.subject) {
+    conflicts.push(`CRM ${focus.stage || focus.status} vs latest email "${emails[0].subject}"${emails[0].at ? ` on ${String(emails[0].at).slice(0, 10)}` : ''}`);
+  }
   const situation = {
     ok: true,
+    now: Date.now(),
+    userId: input.userId || null,
     focus,
     related,
     activities,
@@ -657,6 +935,11 @@ async function buildSituationContext(input = {}) {
     signals,
     suggestionCards,
     suggestions,
+    playbooks: Array.isArray(input.playbooks) ? input.playbooks : [],
+    transcripts: evidence.transcripts,
+    conversationUnavailable: evidence.unavailable && !evidence.transcripts.length,
+    conflicts,
+    readAt: new Date().toISOString(),
   };
   situation.llmText = formatSituationForLlm(situation);
   // Never claim the record is missing when we resolved a focus title.
@@ -667,9 +950,11 @@ async function buildSituationContext(input = {}) {
 }
 
 module.exports = {
+  isPlaceholderTranscript,
   buildSituationContext,
   derivePracticalSuggestions,
   derivePracticalSuggestionCards,
+  deriveSignals,
   formatSituationForLlm,
   flattenRelated,
   appKeyFor,

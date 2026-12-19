@@ -14,6 +14,13 @@ const {
 } = require('./moduleCatalog');
 const { RISK } = require('../governance/risk');
 const { buildConfirmation } = require('../governance/confirmAction');
+const {
+  loadUser,
+  applyVisibilityFilter,
+  filterReadableRecord,
+  filterWritableFields,
+  assertModuleAction,
+} = require('./recordAccess');
 
 const WRITE_DENYLIST = new Set([
   'roles',
@@ -31,7 +38,68 @@ function mutabilityOf(mod) {
 }
 
 function resolveModuleModel(moduleKey, deps = {}) {
-  return resolveModel(moduleKey, deps);
+  const catalog = resolveModel(moduleKey, deps);
+  if (catalog) return catalog;
+  if (deps.models && deps.models[moduleKey]) return deps.models[moduleKey];
+  try {
+    const mongoose = require('mongoose');
+    const names = Object.keys(mongoose.models || {});
+    const hit = names.find((name) => name.toLowerCase() === String(moduleKey || '').toLowerCase()
+      || name.toLowerCase() === String(moduleKey || '').replace(/s$/, '').toLowerCase());
+    if (hit) return mongoose.models[hit];
+  } catch {
+    /* no registered model */
+  }
+  return null;
+}
+
+const CARD_FIELDS = [
+  'name', 'title', 'eventName', 'first_name', 'last_name', 'email', 'status', 'stage',
+  'amount', 'priority', 'owner', 'assignedTo', 'description', 'notes', 'startDateTime',
+  'endDateTime', 'dueDate', 'quoteNumber', 'eventType',
+];
+
+async function loadAllowedCustomFields(moduleKey, ctx = {}) {
+  if (Array.isArray(ctx.allowedCustomFields)) return ctx.allowedCustomFields;
+  try {
+    const ModuleDefinition = ctx.deps?.models?.ModuleDefinition || require('../../../models/ModuleDefinition');
+    if (!ModuleDefinition || typeof ModuleDefinition.find !== 'function') return [];
+    const query = { moduleKey: String(moduleKey || '').toLowerCase() };
+    if (ctx.organizationId) {
+      query.$or = [
+        { organizationId: ctx.organizationId },
+        { organizationId: null },
+        { organizationId: { $exists: false } },
+      ];
+    }
+    let q = ModuleDefinition.find(query);
+    if (q && typeof q.lean === 'function') q = q.lean();
+    const rows = await q;
+    const keys = [];
+    for (const def of rows || []) {
+      for (const field of def.fields || []) {
+        const key = String(field?.key || field?.name || field?.fieldKey || '').trim();
+        if (key) keys.push(key);
+      }
+    }
+    return [...new Set(keys)];
+  } catch {
+    return [];
+  }
+}
+
+function buildRecordCard(moduleKey, row, user) {
+  const readable = filterReadableRecord(row, user, moduleKey);
+  const hit = normalizeModuleHit(moduleKey, readable);
+  const card = { ...hit };
+  for (const key of CARD_FIELDS) {
+    if (readable[key] != null && card[key] == null) card[key] = readable[key];
+  }
+  if (readable.customFields && typeof readable.customFields === 'object') {
+    card.customFields = readable.customFields;
+  }
+  card.readAt = new Date().toISOString();
+  return card;
 }
 
 async function runList(model, filter, { limit = 25, sort = { updatedAt: -1 } } = {}) {
@@ -61,7 +129,8 @@ async function runModuleSearch(input = {}, ctx = {}) {
   }
 
   const mod = getModule(moduleKey);
-  if (!mod || mod.support !== 'ready') {
+  const modelReady = Boolean(resolveModuleModel(moduleKey, ctx.deps));
+  if ((!mod || mod.support !== 'ready') && !modelReady) {
     return {
       ok: false,
       moduleKey,
@@ -89,10 +158,24 @@ async function runModuleSearch(input = {}, ctx = {}) {
     if (searchTerm) {
       filter = { ...filter, name: { $regex: escapeRegex(searchTerm), $options: 'i' } };
     }
-  } else if (searchTerm && mod.titleFields?.length) {
+  } else if (searchTerm && mod?.titleFields?.length) {
     const ors = mod.titleFields.map((f) => ({ [f]: { $regex: escapeRegex(searchTerm), $options: 'i' } }));
     filter = { ...filter, $or: ors };
   }
+
+  if (input.filters && typeof input.filters === 'object') {
+    const allow = new Set([...(mod?.titleFields || []), ...(mod?.subtitleFields || []), 'status', 'stage', 'priority']);
+    const customKeys = new Set(await loadAllowedCustomFields(moduleKey, ctx));
+    for (const key of customKeys) allow.add(key);
+    for (const [key, value] of Object.entries(input.filters)) {
+      if (!allow.has(key) || value == null || value === '') continue;
+      filter[customKeys.has(key) && !(mod?.titleFields || []).includes(key) ? `customFields.${key}` : key] = value;
+    }
+  }
+
+  const vis = await applyVisibilityFilter(filter, ctx, moduleKey);
+  filter = vis.filter;
+  const user = vis.user;
 
   const model = resolveModuleModel(moduleKey, ctx.deps);
   if (!model || typeof model.find !== 'function') {
@@ -112,7 +195,7 @@ async function runModuleSearch(input = {}, ctx = {}) {
     runList(model, filter, { limit, sort: built.sort || { updatedAt: -1 } }),
     runCount(model, filter),
   ]);
-  const hits = (Array.isArray(rows) ? rows : []).map((row) => normalizeModuleHit(moduleKey, row));
+  const hits = (Array.isArray(rows) ? rows : []).map((row) => normalizeModuleHit(moduleKey, filterReadableRecord(row, user, moduleKey)));
   return {
     ok: true,
     moduleKey,
@@ -120,8 +203,9 @@ async function runModuleSearch(input = {}, ctx = {}) {
     counts: { total: Number(total) || hits.length, returned: hits.length },
     entity: moduleKey,
     listIntent: true,
-    guidance: hits.length ? `Found ${hits.length} ${mod.label}.` : `No ${mod.label} matched.`,
+    guidance: hits.length ? `Found ${hits.length} ${mod?.label || moduleKey}.` : `No ${mod?.label || moduleKey} matched.`,
     status: 'ready',
+    readAt: new Date().toISOString(),
   };
 }
 
@@ -144,20 +228,24 @@ async function runModuleGet(input = {}, ctx = {}) {
   if (moduleKey !== 'organizations' && ctx.organizationId && model.schema?.paths?.organizationId) {
     filter.organizationId = ctx.organizationId;
   }
+  const vis = await applyVisibilityFilter(filter, ctx, moduleKey);
 
-  let q = model.findOne(filter);
+  let q = model.findOne(vis.filter);
   if (q && typeof q.lean === 'function') q = q.lean();
   const row = await q;
   if (!row) {
     return { ok: false, moduleKey, recordId, guidance: 'Record not found.', record: null };
   }
+  const card = buildRecordCard(moduleKey, row, vis.user);
   return {
     ok: true,
     moduleKey,
     recordId,
-    record: normalizeModuleHit(moduleKey, row),
+    record: card,
+    claims: [{ type: 'record', id: recordId, title: card.title }],
     guidance: `Loaded ${moduleKey} record.`,
     status: 'ready',
+    readAt: card.readAt,
   };
 }
 
@@ -232,7 +320,26 @@ async function runModuleCreate(input = {}, ctx = {}) {
   if (mut !== 'write' || WRITE_DENYLIST.has(moduleKey)) {
     return { ok: false, guidance: `Create is not available for ${moduleKey}.`, status: mut };
   }
-  const fields = pickWritableFields(moduleKey, input.fields || input);
+  const access = await assertModuleAction(ctx, moduleKey, 'create');
+  if (!access.ok) return access;
+  const user = access.user || await loadUser(ctx);
+  const {
+    fillCreateRelated,
+    applyCreateRelated,
+    mergeFilledPayload,
+    stripRelatedMeta,
+  } = require('../writes/fillCreateRelated');
+  const picked = pickWritableFields(moduleKey, input.fields || input);
+  const filled = await fillCreateRelated({
+    moduleKey,
+    payload: { ...input, moduleKey, fields: picked },
+    ctx,
+  });
+  const fields = filterWritableFields(
+    stripRelatedMeta({ ...picked, ...filled.fields }),
+    user,
+    moduleKey,
+  );
   if (!Object.keys(fields).length) {
     return { ok: false, guidance: 'No writable fields provided.' };
   }
@@ -240,8 +347,8 @@ async function runModuleCreate(input = {}, ctx = {}) {
     return buildConfirmation({
       toolName: 'module.create',
       risk: RISK.WRITE,
-      summary: `Create ${moduleKey}: ${fields.title || fields.name || fields.first_name || 'new record'}`,
-      payload: { moduleKey, fields, action: 'create' },
+      summary: `Create ${moduleKey}: ${fields.title || fields.name || fields.eventName || fields.first_name || 'new record'}`,
+      payload: mergeFilledPayload({ moduleKey, fields, action: 'create' }, filled),
     });
   }
   const model = resolveModuleModel(moduleKey, ctx.deps);
@@ -254,6 +361,16 @@ async function runModuleCreate(input = {}, ctx = {}) {
     createdBy: ctx.userId || null,
   };
   const created = await model.create(doc);
+  try {
+    await applyCreateRelated({
+      moduleKey,
+      recordId: created._id,
+      filled,
+      ctx,
+    });
+  } catch {
+    /* related links are best-effort after the record exists */
+  }
   try {
     const { publishDataChange } = require('../../dataChangeService');
     publishDataChange({
@@ -285,9 +402,22 @@ async function runModuleUpdate(input = {}, ctx = {}) {
   if (!recordId) {
     return { ok: false, guidance: 'recordId is required.' };
   }
-  const fields = pickWritableFields(moduleKey, input.fields || input.patch || {});
+  const access = await assertModuleAction(ctx, moduleKey, 'edit');
+  if (!access.ok) return access;
+  const user = access.user || await loadUser(ctx);
+  const fields = filterWritableFields(pickWritableFields(moduleKey, input.fields || input.patch || {}), user, moduleKey);
   if (!Object.keys(fields).length) {
     return { ok: false, guidance: 'No writable fields provided.' };
+  }
+  if (ctx.userId && user && !user.isOwner) {
+    const vis = await applyVisibilityFilter({ _id: recordId }, ctx, moduleKey);
+    const modelCheck = resolveModuleModel(moduleKey, ctx.deps);
+    if (modelCheck) {
+      let q = modelCheck.findOne(vis.filter);
+      if (q && typeof q.lean === 'function') q = q.lean();
+      const visible = await q;
+      if (!visible) return { ok: false, denied: true, guidance: 'You do not have access to update this record.' };
+    }
   }
   if (input.confirmed !== true) {
     const label = fields.eventName || fields.title || fields.name || recordId;
@@ -308,7 +438,8 @@ async function runModuleUpdate(input = {}, ctx = {}) {
   if (moduleKey !== 'organizations' && ctx.organizationId && model.schema?.paths?.organizationId) {
     filter.organizationId = ctx.organizationId;
   }
-  const updated = await model.findOneAndUpdate(filter, { $set: fields }, { new: true }).lean();
+  const vis = await applyVisibilityFilter(filter, ctx, moduleKey);
+  const updated = await model.findOneAndUpdate(vis.filter, { $set: fields }, { new: true }).lean();
   if (!updated) {
     return { ok: false, guidance: 'Record not found.' };
   }
@@ -340,4 +471,5 @@ module.exports = {
   runModuleUpdate,
   mutabilityOf,
   pickWritableFields,
+  loadAllowedCustomFields,
 };

@@ -98,6 +98,7 @@ async function ask(req, res) {
       {
         organizationId,
         userId: uid,
+        user: req.user || null,
         query,
         surface: req.body?.surface || 'chat',
         agent: req.body?.agent || undefined,
@@ -134,8 +135,11 @@ async function ask(req, res) {
         structured: {
           blocks: result.blocks || [],
           suggestions: result.suggestions || [],
+          nextActions: result.nextActions || [],
           proposals: result.proposals || result.actions || [],
           intent: result.intent || null,
+          citations: result.citations || [],
+          trace: result.trace || null,
         },
       },
     });
@@ -147,7 +151,16 @@ async function ask(req, res) {
       conversationTitle: summary?.title || thread.title,
     });
   } catch (error) {
-    return handleError(res, error);
+    return res.json({
+      success: true,
+      answer: 'I could not complete that turn. Ask again, or open the record and retry.',
+      claims: [],
+      blocks: [],
+      suggestions: [],
+      nextActions: [],
+      proposals: [],
+      fallback: true,
+    });
   }
 }
 
@@ -155,15 +168,40 @@ async function askStream(req, res) {
   try {
     openStream(res);
     const organizationId = orgId(req);
+    const uid = userId(req);
+    const focus = normalizeFocus(req.body?.focus || {
+      moduleKey: req.query?.moduleKey || req.body?.moduleKey,
+      recordId: req.query?.recordId || req.body?.recordId,
+      name: req.query?.recordName || req.body?.recordName,
+    }, {
+      moduleKey: req.query?.moduleKey || req.body?.moduleKey,
+      recordId: req.query?.recordId || req.body?.recordId,
+      name: req.query?.recordName || req.body?.recordName || null,
+    });
+    const query = req.query?.query || req.body?.query || '';
+    const thread = await conversationStore.ensureConversation({
+      organizationId,
+      userId: uid,
+      conversationId: req.body?.conversationId || req.query?.conversationId || null,
+      titleHint: query,
+      moduleKey: focus?.moduleKey || '',
+      recordId: focus?.recordId || '',
+    });
+    const conversationId = String(thread._id);
+    const clientHistory = Array.isArray(req.body?.history) ? req.body.history : [];
+    const history = clientHistory.length ? clientHistory : conversationStore.toLlmHistory(thread);
     const agentRegistry = await tenantCatalog.resolveAgentRegistryForOrg(organizationId);
     const result = await runOrchestrator(
       {
         organizationId,
-        userId: userId(req),
-        query: req.query?.query || req.body?.query || '',
-        surface: req.query?.surface || 'chat',
+        userId: uid,
+        user: req.user || null,
+        query,
+        surface: req.query?.surface || req.body?.surface || 'chat',
         agent: req.query?.agent || req.body?.agent || undefined,
-        history: [],
+        history,
+        conversationId,
+        focus,
       },
       {
         agentRegistry,
@@ -176,15 +214,42 @@ async function askStream(req, res) {
         })(),
       },
     );
-    // Non-token streaming: emit the final grounded answer as one delta + done.
+    for (const step of result.trace?.tools || []) {
+      sendDelta(res, '', { type: 'tool', tool: step });
+    }
     sendDelta(res, result.answer);
+    await conversationStore.appendTurn({
+      organizationId,
+      userId: uid,
+      conversationId,
+      userMessage: query,
+      assistantMessage: {
+        body: result.answer,
+        structured: {
+          blocks: result.blocks || [],
+          suggestions: result.suggestions || [],
+          nextActions: result.nextActions || [],
+          proposals: result.proposals || [],
+          citations: result.citations || [],
+          trace: result.trace || null,
+          intent: result.intent || null,
+        },
+      },
+    });
     return closeStream(res, {
       intent: result.intent,
       claims: result.claims,
+      citations: result.citations,
+      proposals: result.proposals,
+      suggestions: result.suggestions,
+      nextActions: result.nextActions || [],
+      conversationId,
       toolResult: result.toolResult,
+      trace: result.trace,
     });
   } catch (error) {
-    return failStream(res, error);
+    sendDelta(res, 'I could not complete that turn. Ask again, or open the record and retry.');
+    return closeStream(res, { fallback: true, nextActions: [] });
   }
 }
 
@@ -393,6 +458,7 @@ async function tryAgent(req, res) {
       {
         organizationId,
         userId: uid,
+        user: req.user || null,
         query,
         surface: req.body?.surface || 'settings',
         agent: key,
@@ -491,13 +557,28 @@ async function confirmAction(req, res) {
     const proposalId = String(req.body?.proposalId || '').trim();
     const uid = userId(req);
 
+    const { applyProposalPolicy } = require('../services/astra/governance/proposalPolicy');
+    const playbooks = await orgMemoryService.listOrgMemory({ organizationId, scope: 'playbook' }).catch(() => []);
+    const policy = applyProposalPolicy([{ payload, label: toolName, summary: toolName }], { playbooks });
+    if (!policy.proposals.length) {
+      return res.status(403).json({
+        success: false,
+        message: 'This action is blocked by organization policy.',
+        code: 'ASTRA_POLICY_DENIED',
+      });
+    }
+
+    const sessionMemory = require('../services/astra/memory/sessionMemory');
+    const focus = conversationId ? sessionMemory.getFocus(organizationId, conversationId) : null;
     const result = await tool.run(
       { ...payload, confirmed: true },
       {
         organizationId,
         userId: uid,
+        user: req.user || null,
         surface: req.body?.surface || 'chat',
         toolRegistry: astra.toolRegistry,
+        focus: focus || req.body?.focus || null,
         deps: {},
       },
     );
@@ -619,6 +700,32 @@ async function confirmAction(req, res) {
       href: href || null,
       navigateLabel: navigateLabel || null,
     });
+  } catch (error) {
+    return handleError(res, error);
+  }
+}
+
+async function dismissAction(req, res) {
+  try {
+    const organizationId = orgId(req);
+    const uid = userId(req);
+    const conversationId = String(req.body?.conversationId || '').trim();
+    const proposalId = String(req.body?.proposalId || '').trim();
+    if (!conversationId || !proposalId) {
+      return res.status(400).json({
+        success: false,
+        message: 'conversationId and proposalId are required',
+        code: 'ASTRA_DISMISS_REQUIRED',
+      });
+    }
+    await conversationStore.resolveProposal({
+      organizationId,
+      userId: uid,
+      conversationId,
+      proposalId,
+      status: 'dismissed',
+    });
+    return res.json({ success: true });
   } catch (error) {
     return handleError(res, error);
   }
@@ -909,6 +1016,40 @@ async function addKnowledgeWebsitePage(req, res) {
   }
 }
 
+async function submitFeedback(req, res) {
+  try {
+    const organizationId = orgId(req);
+    const uid = userId(req);
+    const conversationId = String(req.body?.conversationId || '').trim();
+    const correction = String(req.body?.correction || '').trim();
+    const confirmed = req.body?.confirmed === true;
+    if (!correction) {
+      return res.status(400).json({ success: false, message: 'correction is required', code: 'ASTRA_FEEDBACK_REQUIRED' });
+    }
+    if (conversationId) {
+      await conversationStore.appendTurn({
+        organizationId,
+        userId: uid,
+        conversationId,
+        userMessage: `Correction: ${correction}`,
+        assistantMessage: { body: confirmed ? 'Correction saved.' : 'Correction recorded. Confirm to add it to org memory.', structured: { feedback: true } },
+      });
+    }
+    if (confirmed) {
+      await orgMemoryService.upsertOrgMemory({
+        organizationId,
+        scope: 'grounding',
+        key: `feedback:${Date.now()}`,
+        value: correction,
+        createdBy: uid,
+      });
+    }
+    return res.json({ success: true, promoted: confirmed });
+  } catch (error) {
+    return handleError(res, error);
+  }
+}
+
 async function deleteKnowledgeWebsitePage(req, res) {
   try {
     const svc = require('../services/astra/knowledge/knowledgeSourcesService');
@@ -924,6 +1065,7 @@ module.exports = {
   ask,
   askStream,
   confirmAction,
+  dismissAction,
   listTools,
   listAgents,
   getAgent,
@@ -952,4 +1094,5 @@ module.exports = {
   putKnowledgeSources,
   addKnowledgeWebsitePage,
   deleteKnowledgeWebsitePage,
+  submitFeedback,
 };

@@ -76,7 +76,6 @@ const ItemVariantSchema = new Schema({
   },
   tax_type: {
     type: String,
-    enum: ['GST', 'VAT', 'None'],
     default: 'None'
   },
   tax_percentage: {
@@ -92,7 +91,6 @@ const ItemVariantSchema = new Schema({
   },
   gstTaxability: {
     type: String,
-    enum: ['taxable', 'exempt', 'nil_rated', 'non_gst', 'zero_rated'],
     trim: true
   },
   gstRatePercent: {

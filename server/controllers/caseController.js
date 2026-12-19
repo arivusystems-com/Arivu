@@ -50,7 +50,7 @@ const {
   getActorDisplayName,
   ensureOwnerInOrg,
   isValidOptionalObjectId,
-  isAllowedEnumValue,
+  isAllowedTenantPicklistValue,
   prepareCaseCreate,
   persistNewCase,
 } = require('../services/caseCreationService');
@@ -509,13 +509,13 @@ exports.updateCase = async (req, res) => {
       }
     });
 
-    if (!isAllowedEnumValue(incoming.caseType, CASE_TYPES)) {
+    if (!isAllowedTenantPicklistValue(incoming.caseType)) {
       return res.status(400).json({ success: false, message: 'Invalid caseType value' });
     }
-    if (!isAllowedEnumValue(incoming.priority, CASE_PRIORITIES)) {
+    if (!isAllowedTenantPicklistValue(incoming.priority)) {
       return res.status(400).json({ success: false, message: 'Invalid priority value' });
     }
-    if (!isAllowedEnumValue(incoming.channel, CASE_CHANNELS)) {
+    if (!isAllowedTenantPicklistValue(incoming.channel)) {
       return res.status(400).json({ success: false, message: 'Invalid channel value' });
     }
     if (
@@ -859,7 +859,7 @@ exports.bulkUpdateCases = async (req, res) => {
       return res.status(400).json({ success: false, message: 'updates must include one of: assignedTo, priority, status' });
     }
 
-    if (updateKeys.includes('priority') && !isAllowedEnumValue(incoming.priority, CASE_PRIORITIES)) {
+    if (updateKeys.includes('priority') && !isAllowedTenantPicklistValue(incoming.priority)) {
       return res.status(400).json({ success: false, message: 'Invalid priority value' });
     }
     if (updateKeys.includes('status') && !isValidCaseStatus(incoming.status)) {

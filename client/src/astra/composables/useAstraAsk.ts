@@ -66,17 +66,32 @@ export interface AstraProposal {
 
 export type AstraSuggestion = string | { label: string; prompt: string };
 
+export interface AstraNextAction {
+  id: string;
+  kind: 'call' | 'email' | 'task' | 'meeting' | 'open' | 'update' | 'note' | 'reply' | 'reschedule' | 'log' | 'send';
+  name: string;
+  phone?: string;
+  email?: string;
+  href?: string;
+  prompt?: string;
+  moduleKey?: string;
+  recordId?: string;
+}
+
 export interface AstraAskResult {
   answer: string;
   blocks: import('@/astra/blocks/types').AstraUiBlock[];
   proposals: AstraProposal[];
   suggestions: AstraSuggestion[];
+  nextActions: AstraNextAction[];
   conversationId?: string;
   conversationTitle?: string;
   agentKey?: string;
   agentName?: string;
   provider?: string;
   model?: string;
+  citations?: Array<{ source?: string; title?: string; field?: string; at?: string | null }>;
+  trace?: { tools?: string[]; recordIds?: string[]; readAt?: string; grounding?: boolean; latencyMs?: number } | null;
   raw?: Record<string, unknown>;
 }
 
@@ -112,6 +127,7 @@ export interface AstraConfirmResult {
 
 const ASK_PATH = '/ai/v2/ask';
 const CONFIRM_PATH = '/ai/v2/actions/confirm';
+const DISMISS_PATH = '/ai/v2/actions/dismiss';
 const NBA_PATH = '/ai/v2/next-best-actions';
 
 /** Astra is an optional surface — never tear down the CRM session on failure. */
@@ -145,7 +161,8 @@ function detailsFromFields(kind: string, fields?: Record<string, unknown>): Astr
   };
   const related = fields.relatedTo as Record<string, unknown> | undefined;
   const contact = fields.relatedContact as Record<string, unknown> | undefined;
-  const orgRef = fields.organizationRef as Record<string, unknown> | undefined;
+  const deal = fields.relatedDeal as Record<string, unknown> | undefined;
+  const orgRef = (fields.relatedOrg || fields.organizationRef) as Record<string, unknown> | undefined;
   push('Title', fields.title || fields.name);
   if (fields.startDateTime) push('When', fields.startDateTime);
   if (fields.durationMinutes) push('Duration', `${fields.durationMinutes} min`);
@@ -156,6 +173,7 @@ function detailsFromFields(kind: string, fields?: Record<string, unknown>): Astr
   }
   if (fields.stage) push('Stage', fields.stage);
   push('Related', related?.name || related?.title || orgRef?.name);
+  push('Deal', deal?.name || deal?.title);
   push('Contact', contact?.name || contact?.title);
   if (fields.description) push('Notes', fields.description);
   if (fields.to) push('To', fields.to);
@@ -223,6 +241,30 @@ function proposalsFromAskPayload(data: Record<string, unknown>): AstraProposal[]
 
 function suggestionsFromAskPayload(data: Record<string, unknown>): AstraSuggestion[] {
   return normalizeSuggestions(data?.suggestions);
+}
+
+function nextActionsFromAskPayload(data: Record<string, unknown>): AstraNextAction[] {
+  if (!Array.isArray(data?.nextActions)) return [];
+  return data.nextActions
+    .map((row): AstraNextAction | null => {
+      if (!row || typeof row !== 'object') return null;
+      const item = row as Record<string, unknown>;
+      const id = toStringSafe(item.id).trim();
+      const kind = toStringSafe(item.kind).trim() as AstraNextAction['kind'];
+      if (!id || !kind) return null;
+      return {
+        id,
+        kind,
+        name: toStringSafe(item.name).trim(),
+        phone: toStringSafe(item.phone).trim() || undefined,
+        email: toStringSafe(item.email).trim() || undefined,
+        href: toStringSafe(item.href).trim() || undefined,
+        prompt: toStringSafe(item.prompt).trim() || undefined,
+        moduleKey: toStringSafe(item.moduleKey).trim() || undefined,
+        recordId: toStringSafe(item.recordId).trim() || undefined,
+      };
+    })
+    .filter((row): row is AstraNextAction => row != null);
 }
 
 function normalizeSuggestions(source: unknown): AstraSuggestion[] {
@@ -315,12 +357,17 @@ export function useAstraAsk(surface: AstraSurface = 'copilot') {
         blocks: Array.isArray(data?.blocks) ? (data.blocks as import('@/astra/blocks/types').AstraUiBlock[]) : [],
         proposals: proposalsFromAskPayload(data),
         suggestions: suggestionsFromAskPayload(data),
+        nextActions: nextActionsFromAskPayload(data),
         conversationId: toStringSafe(data?.conversationId) || context.conversationId,
         conversationTitle: toStringSafe(data?.conversationTitle) || undefined,
         agentKey: toStringSafe(data?.agentKey) || undefined,
         agentName: toStringSafe(data?.agentName) || undefined,
         provider: toStringSafe(data?.provider) || undefined,
         model: toStringSafe(data?.model) || undefined,
+        citations: Array.isArray(data?.citations) ? data.citations as AstraAskResult['citations'] : [],
+        trace: data?.trace && typeof data.trace === 'object'
+          ? data.trace as AstraAskResult['trace']
+          : null,
         raw: data,
       };
     } catch (err: unknown) {
@@ -411,6 +458,20 @@ export function useAstraAsk(surface: AstraSurface = 'copilot') {
     }
   }
 
+  async function dismissProposal(
+    proposal: AstraProposal,
+    context: { conversationId?: string } = {},
+  ): Promise<void> {
+    const conversationId = String(context.conversationId || '').trim();
+    const proposalId = String(proposal?.id || '').trim();
+    if (!conversationId || !proposalId) return;
+    try {
+      await apiClient.post(DISMISS_PATH, { conversationId, proposalId }, ASTRA_OPT_OPTS);
+    } catch {
+      /* local dismiss still hides the proposal for this turn */
+    }
+  }
+
   async function fetchNba(context: AstraAskContext = {}): Promise<AstraNbaItem[]> {
     try {
       const data = (await apiClient.get(NBA_PATH, {
@@ -434,6 +495,7 @@ export function useAstraAsk(surface: AstraSurface = 'copilot') {
     error,
     askSync,
     confirmProposal,
+    dismissProposal,
     fetchNba,
   };
 }

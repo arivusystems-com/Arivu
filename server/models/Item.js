@@ -52,7 +52,6 @@ const ItemSchema = new Schema({
     },
     item_type: {
         type: String,
-        enum: ['Product', 'Service', 'Serialized Product', 'Non-Stock Product', 'Bundle'],
         required: true,
         default: 'Product',
         index: true
@@ -95,7 +94,7 @@ const ItemSchema = new Schema({
     // 📏 MEASUREMENT & STATUS
     unit_of_measure: {
         type: String,
-        enum: ['pcs', 'liters', 'hours', 'boxes', 'kg', 'meters', 'units'],
+        trim: true,
         default: 'pcs'
     },
     /** @deprecated Legacy alias — synced from lifecycle_state. Prefer lifecycle_state for catalog semantics. */
@@ -164,7 +163,6 @@ const ItemSchema = new Schema({
     // 💳 TAX & COMMISSION
     tax_type: {
         type: String,
-        enum: ['GST', 'VAT', 'None'],
         default: 'None'
     },
     tax_percentage: {
@@ -180,7 +178,6 @@ const ItemSchema = new Schema({
     },
     gstTaxability: {
         type: String,
-        enum: ['taxable', 'exempt', 'nil_rated', 'non_gst', 'zero_rated'],
         trim: true
     },
     gstRatePercent: {

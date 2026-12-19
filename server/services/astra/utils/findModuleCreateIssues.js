@@ -315,7 +315,8 @@ function buildProposalDetails(moduleKey, payload = {}) {
   if (moduleKey === 'events' || p.startDateTime) {
     if (p.startDateTime) push('When', formatWhen(p.startDateTime));
     if (p.durationMinutes) push('Duration', `${p.durationMinutes} min`);
-    push('Related org', relatedDisplayName(p.relatedTo));
+    push('Related org', relatedDisplayName(p.relatedOrg) || relatedDisplayName(p.relatedTo));
+    push('Deal', relatedDisplayName(p.relatedDeal));
     push('Contact', relatedDisplayName(p.relatedContact));
     if (p.description) {
       const note = String(p.description).replace(/\s+/g, ' ').trim();
@@ -325,14 +326,28 @@ function buildProposalDetails(moduleKey, payload = {}) {
     if (p.dueDate) push('Due', formatWhen(p.dueDate) || String(p.dueDate));
     if (p.priority) push('Priority', String(p.priority));
     push('Related', relatedDisplayName(p.relatedTo));
+    push('Deal', relatedDisplayName(p.relatedDeal));
+    push('Contact', relatedDisplayName(p.relatedContact));
+    push('Organization', relatedDisplayName(p.relatedOrg));
   } else if (moduleKey === 'deals') {
     if (p.amount != null && p.amount !== '') push('Amount', `$${p.amount}`);
     if (p.stage) push('Stage', String(p.stage));
-    push('Organization', relatedDisplayName(p.organizationRef) || relatedDisplayName(p.relatedTo));
+    push('Organization', relatedDisplayName(p.organizationRef) || relatedDisplayName(p.relatedOrg) || relatedDisplayName(p.relatedTo));
+    push('Contact', relatedDisplayName(p.relatedContact));
   } else if (moduleKey === 'cases') {
     if (p.priority) push('Priority', String(p.priority));
     push('Related', relatedDisplayName(p.relatedTo));
+    push('Contact', relatedDisplayName(p.relatedContact));
+    push('Organization', relatedDisplayName(p.relatedOrg));
+    push('Deal', relatedDisplayName(p.relatedDeal));
+  } else if (moduleKey === 'quotes' || moduleKey === 'invoices') {
+    push('Deal', relatedDisplayName(p.relatedDeal));
+    push('Contact', relatedDisplayName(p.relatedContact));
+    push('Organization', relatedDisplayName(p.relatedOrg));
   } else if (moduleKey === 'organizations' || moduleKey === 'people') {
+    push('Organization', relatedDisplayName(p.relatedOrg));
+    push('Deal', relatedDisplayName(p.relatedDeal));
+    push('Contact', relatedDisplayName(p.relatedContact));
     if (p.email) push('Email', String(p.email));
     if (p.phone) push('Phone', String(p.phone));
     if (p.industry) push('Industry', String(p.industry));
@@ -356,8 +371,12 @@ function buildRichCreateSummary(moduleKey, title, payload = {}, issues = false) 
   if (moduleKey === 'events') {
     if (p.startDateTime) bits.push(formatWhen(p.startDateTime));
     if (p.durationMinutes) bits.push(`${p.durationMinutes} min`);
-    const org = relatedDisplayName(p.relatedTo);
+    const org = relatedDisplayName(p.relatedOrg) || relatedDisplayName(p.relatedTo);
     if (org) bits.push(org);
+    const deal = relatedDisplayName(p.relatedDeal);
+    if (deal) bits.push(deal);
+    const contact = relatedDisplayName(p.relatedContact);
+    if (contact) bits.push(contact);
   } else if (moduleKey === 'tasks') {
     if (p.dueDate) bits.push(`due ${formatWhen(p.dueDate) || p.dueDate}`);
     if (p.priority) bits.push(`${p.priority} priority`);

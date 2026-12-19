@@ -18,6 +18,7 @@
  * @property {string} text
  * @property {LlmUsage} usage
  * @property {*} [raw]
+ * @property {LlmToolCall[]} [toolCalls]
  */
 
 /**
@@ -26,6 +27,15 @@
  * @property {number} [temperature]
  * @property {number} [maxTokens]
  * @property {string} [modelOverride]
+ * @property {Array<{ name: string, description?: string, parameters?: object }>} [tools]
+ * @property {string|object} [toolChoice]
+ */
+
+/**
+ * @typedef {Object} LlmToolCall
+ * @property {string} [id]
+ * @property {string} name
+ * @property {object} arguments
  */
 
 /**

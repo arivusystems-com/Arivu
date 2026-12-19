@@ -227,7 +227,6 @@
     "message": "Opened in compose — review the To, subject, and body, then send when ready.",
     "description": "Assistant message after Astra opens the email compose drawer"
   },
-
   "overrideAction": {
     "message": "Override",
     "description": "Override schedule conflict and create anyway"
@@ -335,6 +334,58 @@
   "suggestionsHeading": {
     "message": "Follow ups",
     "description": "Heading above Astra follow-up suggested actions"
+  },
+  "nextActionsHeading": {
+    "message": "Actions",
+    "description": "Heading above Astra actionable next-step buttons"
+  },
+  "actionCall": {
+    "message": "Call {name}",
+    "description": "Button to call a related contact from an Astra answer"
+  },
+  "actionEmail": {
+    "message": "Email {name}",
+    "description": "Button to email a related contact from an Astra answer"
+  },
+  "actionCreateTask": {
+    "message": "Create follow-up task",
+    "description": "Button to create a follow-up task from an Astra answer"
+  },
+  "actionScheduleMeeting": {
+    "message": "Schedule meeting",
+    "description": "Button to schedule a meeting from an Astra answer"
+  },
+  "actionOpenRecord": {
+    "message": "Open {name}",
+    "description": "Button to open a related record from an Astra answer"
+  },
+  "actionMarkComplete": {
+    "message": "Mark complete",
+    "description": "Button to mark a task or event complete from an Astra answer"
+  },
+  "actionAddNote": {
+    "message": "Add note",
+    "description": "Button to add a note from an Astra answer"
+  },
+  "actionDraftReply": {
+    "message": "Draft reply",
+    "description": "Button to draft a reply from an Astra answer"
+  },
+  "actionReschedule": {
+    "message": "Reschedule",
+    "description": "Button to reschedule a task or event from an Astra answer"
+  },
+  "actionLogActivity": {
+    "message": "Log activity",
+    "description": "Button to log a call or activity from an Astra answer"
+  },
+  "actionSend": {
+    "message": "Send",
+    "description": "Button to send a quote or invoice reminder from an Astra answer"
+  },
+  "actionUpdateRecord": {
+    "message": "Update record",
+    "description": "Button to update the focused record from an Astra answer"
   },
   "chartTitle": {
     "message": "Breakdown",
@@ -531,5 +582,29 @@
   "draftCopied": {
     "message": "Copied",
     "description": "Confirm Astra draft was copied"
+  },
+  "sourcesLabel": {
+    "message": "Sources",
+    "description": "Label before Astra answer citations"
+  },
+  "correctAnswer": {
+    "message": "Correct this answer",
+    "description": "Button to submit a correction for an Astra answer"
+  },
+  "correctAnswerPrompt": {
+    "message": "What should Astra remember instead?",
+    "description": "Prompt asking the user for a corrected fact"
+  },
+  "correctionSaved": {
+    "message": "Correction saved.",
+    "description": "Confirmation after an Astra answer correction is stored"
+  },
+  "toolsLabel": {
+    "message": "Tools",
+    "description": "Label before Astra tool steps"
+  },
+  "confirmPromoteCorrection": {
+    "message": "Save this correction to organization memory?",
+    "description": "Confirm promoting an Astra answer correction"
   }
 }

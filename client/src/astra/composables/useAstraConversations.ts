@@ -17,6 +17,9 @@ export type AstraConversationMessage = {
   blocks?: unknown[];
   proposals?: unknown[];
   suggestions?: string[];
+  nextActions?: unknown[];
+  citations?: Array<{ source?: string; title?: string }>;
+  tools?: string[];
   navigate?: { href?: string; label?: string; recordId?: string } | null;
   createdAt?: number | null;
 };

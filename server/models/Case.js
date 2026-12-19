@@ -102,14 +102,14 @@ const CaseSchema = new Schema(
     },
     caseType: {
       type: String,
-      enum: CASE_TYPES,
       required: true,
+      trim: true,
       default: 'Support Ticket'
     },
     priority: {
       type: String,
-      enum: CASE_PRIORITIES,
       required: true,
+      trim: true,
       default: 'Medium'
     },
     status: {
@@ -153,7 +153,7 @@ const CaseSchema = new Schema(
     watchers: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     channel: {
       type: String,
-      enum: CASE_CHANNELS,
+      trim: true,
       default: 'Internal'
     },
     relatedItemIds: [

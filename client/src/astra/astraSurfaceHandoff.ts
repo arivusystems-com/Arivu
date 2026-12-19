@@ -1,5 +1,5 @@
 import { ref } from 'vue';
-import type { AstraProposal, AstraSuggestion } from '@/astra/composables/useAstraAsk';
+import type { AstraNextAction, AstraProposal, AstraSuggestion } from '@/astra/composables/useAstraAsk';
 import type { AstraUiBlock } from '@/astra/blocks/types';
 
 export const FOCUS_ASTRA_COMPOSER_EVENT = 'arivu:focus-astra-composer';
@@ -11,6 +11,7 @@ export interface AstraHandoffMessage {
   blocks?: AstraUiBlock[];
   proposals?: AstraProposal[];
   suggestions?: AstraSuggestion[];
+  nextActions?: AstraNextAction[];
   agentKey?: string;
   agentName?: string;
   href?: string;

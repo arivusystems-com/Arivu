@@ -3,7 +3,6 @@ const { wrapTenantModel } = require('../utils/tenantModelProxy');
 const {
   PAYMENT_STATUSES,
   PAYMENT_STATUS_DEFAULT,
-  PAYMENT_PURPOSES,
   PAYMENT_PURPOSE_DEFAULT,
   PAYMENT_INSTRUMENT_METHODS
 } = require('../constants/paymentLifecycle');
@@ -65,7 +64,7 @@ const PaymentSchema = new Schema(
 
     paymentPurpose: {
       type: String,
-      enum: PAYMENT_PURPOSES,
+      trim: true,
       default: PAYMENT_PURPOSE_DEFAULT,
       index: true
     },

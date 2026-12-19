@@ -83,6 +83,58 @@
     "message": "Try asking",
     "description": "Heading above Astra suggestion chips"
   },
+  "nextActionsHeading": {
+    "message": "작업",
+    "description": "Heading above Astra actionable next-step buttons"
+  },
+  "actionCall": {
+    "message": "{name}에게 전화",
+    "description": "Button to call a related contact from an Astra answer"
+  },
+  "actionEmail": {
+    "message": "{name}에게 이메일",
+    "description": "Button to email a related contact from an Astra answer"
+  },
+  "actionCreateTask": {
+    "message": "후속 작업 만들기",
+    "description": "Button to create a follow-up task from an Astra answer"
+  },
+  "actionScheduleMeeting": {
+    "message": "회의 예약",
+    "description": "Button to schedule a meeting from an Astra answer"
+  },
+  "actionOpenRecord": {
+    "message": "{name} 열기",
+    "description": "Button to open a related record from an Astra answer"
+  },
+  "actionMarkComplete": {
+    "message": "완료로 표시",
+    "description": "Button to mark a task or event complete from an Astra answer"
+  },
+  "actionAddNote": {
+    "message": "메모 추가",
+    "description": "Button to add a note from an Astra answer"
+  },
+  "actionDraftReply": {
+    "message": "답장 초안",
+    "description": "Button to draft a reply from an Astra answer"
+  },
+  "actionReschedule": {
+    "message": "일정 변경",
+    "description": "Button to reschedule a task or event from an Astra answer"
+  },
+  "actionLogActivity": {
+    "message": "활동 기록",
+    "description": "Button to log a call or activity from an Astra answer"
+  },
+  "actionSend": {
+    "message": "보내기",
+    "description": "Button to send a quote or invoice reminder from an Astra answer"
+  },
+  "actionUpdateRecord": {
+    "message": "레코드 업데이트",
+    "description": "Button to update the focused record from an Astra answer"
+  },
   "startersHeading": {
     "message": "Try one of these",
     "description": "Heading above Astra conversation starter chips"
@@ -530,5 +582,29 @@
   "heroLearningSubtitle": {
     "message": "Continue courses and find what to take next",
     "description": "Astra hero card: learning subtitle"
+  },
+  "sourcesLabel": {
+    "message": "Sources",
+    "description": "Label before Astra answer citations"
+  },
+  "correctAnswer": {
+    "message": "Correct this answer",
+    "description": "Button to submit a correction for an Astra answer"
+  },
+  "correctAnswerPrompt": {
+    "message": "What should Astra remember instead?",
+    "description": "Prompt asking the user for a corrected fact"
+  },
+  "correctionSaved": {
+    "message": "Correction saved.",
+    "description": "Confirmation after an Astra answer correction is stored"
+  },
+  "toolsLabel": {
+    "message": "도구",
+    "description": "Astra 도구 단계 앞 레이블"
+  },
+  "confirmPromoteCorrection": {
+    "message": "이 수정 내용을 조직 메모리에 저장할까요?",
+    "description": "Astra 답변 수정 반영 확인"
   }
 }

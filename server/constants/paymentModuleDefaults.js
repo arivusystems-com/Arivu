@@ -21,6 +21,9 @@ function applyPaymentModuleFieldDefaults(fields) {
     const withDefaults = {
       visible: true,
       editable: !field.system,
+      visibility: field.visibility && typeof field.visibility === 'object'
+        ? field.visibility
+        : { list: true, detail: true },
       ...field
     };
     if (!INITIAL_PAYMENT_REQUIRED_SET.has(key)) return withDefaults;

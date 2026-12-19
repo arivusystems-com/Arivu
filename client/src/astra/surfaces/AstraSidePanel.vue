@@ -154,7 +154,7 @@
             </span>
           </div>
 
-          <div ref="messagesEl" class="arivu-scrollbar relative z-[1] min-h-0 flex-1 overflow-y-auto px-3.5 py-4">
+          <div ref="messagesEl" class="arivu-scrollbar relative z-[1] min-h-0 flex-1 overflow-y-auto px-3.5 py-4 [overflow-anchor:none]">
             <div
               v-if="!messages.length && !asking"
               class="flex h-full min-h-[18rem] flex-col justify-center px-0.5 py-4"
@@ -225,6 +225,7 @@
               <div
                 v-for="msg in messages"
                 :key="msg.id"
+                :data-astra-message="msg.id"
                 class="flex gap-2.5"
                 :class="msg.role === 'user' ? 'justify-end' : 'justify-start'"
               >
@@ -277,6 +278,28 @@
                     :blocks="msg.blocks"
                     @action="onSuggestion"
                   />
+                  <p
+                    v-if="msg.citations?.length"
+                    class="mt-1 text-[11px] text-neutral-400"
+                  >
+                    {{ t('astra.sourcesLabel') }}:
+                    {{ msg.citations.map((c) => c.title).filter(Boolean).join(' · ') }}
+                  </p>
+                  <p
+                    v-if="msg.tools?.length"
+                    class="mt-1 text-[11px] text-neutral-400"
+                  >
+                    {{ t('astra.toolsLabel') }}:
+                    {{ msg.tools.join(' · ') }}
+                  </p>
+                  <button
+                    v-if="msg.role === 'assistant'"
+                    type="button"
+                    class="mt-1 text-[11px] text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
+                    @click="onCorrectAnswer(msg)"
+                  >
+                    {{ t('astra.correctAnswer') }}
+                  </button>
                   <div
                     v-if="msg.proposals?.length"
                     class="space-y-2 rounded-xl border border-neutral-200 bg-white p-2.5 dark:border-white/10 dark:bg-neutral-950"
@@ -330,6 +353,11 @@
                       </div>
                     </div>
                   </div>
+                  <AstraNextActions
+                    v-if="msg.nextActions?.length"
+                    :actions="msg.nextActions"
+                    @select="onNextAction"
+                  />
                   <AstraFollowUps
                     v-if="msg.suggestions?.length"
                     :suggestions="msg.suggestions"
@@ -362,6 +390,12 @@
                 {{ error }}
               </p>
             </div>
+            <div
+              v-if="messages.length"
+              aria-hidden="true"
+              class="pointer-events-none shrink-0"
+              :style="{ height: `${answerRoomPx}px` }"
+            />
           </div>
 
           <div class="relative z-[1] shrink-0 border-t border-neutral-200/70 bg-white/90 px-3.5 py-3 backdrop-blur dark:border-white/[0.08] dark:bg-neutral-900/90">
@@ -491,6 +525,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import apiClient from '@/utils/apiClient';
 import { useRoute, useRouter } from 'vue-router';
 import {
   ChevronDownIcon,
@@ -502,13 +537,16 @@ import {
 } from '@heroicons/vue/24/outline';
 import { useAuthStore } from '@/stores/authRegistry';
 import { useTabs } from '@/composables/useTabs';
-import { useAstraAsk, type AstraNbaItem, type AstraProposal, type AstraSuggestion } from '@/astra/composables/useAstraAsk';
+import { useAstraAsk, type AstraNbaItem, type AstraNextAction, type AstraProposal, type AstraSuggestion } from '@/astra/composables/useAstraAsk';
 import { useAstraStatusLine } from '@/astra/composables/useAstraStatusLine';
 import { useAstraConversations } from '@/astra/composables/useAstraConversations';
 import { useAstraVoice } from '@/astra/composables/useAstraVoice';
 import AstraMessageBlocks from '@/astra/blocks/AstraMessageBlocks.vue';
 import AstraAnswerBody from '@/astra/components/AstraAnswerBody.vue';
 import AstraFollowUps from '@/astra/components/AstraFollowUps.vue';
+import AstraNextActions from '@/astra/components/AstraNextActions.vue';
+import { runAstraNextAction } from '@/astra/utils/runAstraNextAction';
+import { playAstraAnswer, scrollMessageToStart, scrollMessagesToEnd } from '@/astra/utils/playAstraAnswer';
 import AstraLogo from '@/astra/components/AstraLogo.vue';
 import type { AstraUiBlock } from '@/astra/blocks/types';
 import { resolveAstraNbaIcon } from '@/astra/utils/resolveAstraNbaIcon';
@@ -545,12 +583,16 @@ interface PanelMessage {
   blocks?: AstraUiBlock[];
   proposals?: AstraProposal[];
   suggestions?: AstraSuggestion[];
+  nextActions?: AstraNextAction[];
+  citations?: Array<{ source?: string; title?: string }>;
+  tools?: string[];
   agentKey?: string;
   agentName?: string;
   href?: string;
   navigateLabel?: string;
 }
 
+const PANEL_CONVERSATION_KEY = 'arivu_astra_panel_conversation_v1';
 const PANEL_UI_STORAGE_KEY = 'arivu_astra_side_panel_open_v1';
 const LEGACY_PANEL_UI_STORAGE_KEYS = [legacyStorageKey('astra_side_panel_open_v1')];
 const PANEL_WIDTH_STORAGE_KEY = 'arivu_assistant_panel_width_v1';
@@ -569,7 +611,7 @@ const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
 const { activeTab, tabs } = useTabs();
-const { asking, confirming, error, askSync, confirmProposal, fetchNba } = useAstraAsk('side_panel');
+const { asking, confirming, error, askSync, confirmProposal, dismissProposal, fetchNba } = useAstraAsk('side_panel');
 const { statusLine } = useAstraStatusLine(asking);
 const {
   isListening,
@@ -696,6 +738,8 @@ function onAstraBgRevealEnd(event: AnimationEvent) {
   el.style.animation = 'none';
 }
 const messagesEl = ref<HTMLElement | null>(null);
+const answerRoomPx = ref(280);
+let revealToken = '';
 const inputEl = ref<HTMLTextAreaElement | null>(null);
 const panelWidthPx = ref(420);
 const isResizing = ref(false);
@@ -1062,9 +1106,21 @@ function historyForAsk() {
   return messages.value.slice(-8).map((m) => ({ role: m.role, content: m.body }));
 }
 
+function syncAnswerRoom() {
+  const root = messagesEl.value;
+  if (root) answerRoomPx.value = Math.max(160, root.clientHeight - 56);
+}
+
+async function pinAnswerStart(messageId: string) {
+  await nextTick();
+  syncAnswerRoom();
+  await nextTick();
+  scrollMessageToStart(messagesEl.value, messageId);
+}
+
 async function scrollToEnd() {
   await nextTick();
-  if (messagesEl.value) messagesEl.value.scrollTop = messagesEl.value.scrollHeight;
+  scrollMessagesToEnd(messagesEl.value);
 }
 
 function autoGrow() {
@@ -1093,6 +1149,7 @@ async function ask(text: string) {
     return;
   }
   conversationId.value = result.conversationId;
+  persistPanelConversation(result.conversationId);
   if (result.conversationId) {
     const title = result.conversationTitle || conversationTitle.value || prompt.slice(0, 80);
     conversationTitle.value = title;
@@ -1104,19 +1161,55 @@ async function ask(text: string) {
       messageCount: messages.value.length + 1,
     });
   }
-  messages.value.push({
-    id: `a-${Date.now()}`,
+  const messageId = `a-${Date.now()}`;
+  const message: PanelMessage = {
+    id: messageId,
     role: 'assistant',
-    body: result.answer,
-    blocks: result.blocks,
-    proposals: result.proposals,
-    suggestions: result.suggestions,
+    body: '',
+    blocks: [],
+    proposals: [],
+    suggestions: [],
+    nextActions: [],
+    citations: [],
+    tools: [],
     agentKey: result.agentKey,
     agentName: result.agentName,
-  });
-  await scrollToEnd();
-  await nextTick();
+  };
+  messages.value.push(message);
+  const live = messages.value[messages.value.length - 1];
+  if (!live) return;
+  await pinAnswerStart(messageId);
+  const token = messageId;
+  revealToken = token;
+  await playAstraAnswer(result.answer, (visible) => {
+    live.body = visible;
+    void pinAnswerStart(messageId);
+  }, () => revealToken !== token);
+  live.body = result.answer;
+  live.blocks = result.blocks;
+  live.citations = result.citations;
+  live.tools = result.trace?.tools;
+  live.proposals = result.proposals;
+  live.suggestions = result.suggestions;
+  live.nextActions = result.nextActions;
+  await pinAnswerStart(messageId);
   inputEl.value?.focus();
+}
+
+async function onCorrectAnswer(msg: PanelMessage) {
+  const correction = window.prompt(t('astra.correctAnswerPrompt'));
+  if (!correction || !correction.trim()) return;
+  const confirmed = window.confirm(t('astra.confirmPromoteCorrection'));
+  try {
+    await apiClient.post('/ai/v2/feedback', {
+      conversationId: conversationId.value,
+      correction: correction.trim(),
+      confirmed,
+    });
+    msg.body = `${msg.body}\n${t('astra.correctionSaved')}`;
+  } catch {
+    /* keep the original answer visible */
+  }
 }
 
 async function onSend() {
@@ -1170,6 +1263,10 @@ function onSpeakAnswer(msg: PanelMessage) {
 
 async function onSuggestion(suggestion: string) {
   await ask(suggestion);
+}
+
+async function onNextAction(action: AstraNextAction) {
+  await runAstraNextAction(action, { router, ask });
 }
 
 async function onConfirmProposal(messageId: string, proposal: AstraProposal) {
@@ -1239,6 +1336,7 @@ function onDismissProposal(messageId: string, proposalId: string) {
       actionKind: proposal.kind,
       actionId: proposal.id,
     });
+    void dismissProposal(proposal, { conversationId: conversationId.value });
   }
 }
 
@@ -1248,9 +1346,30 @@ function onNavigate(href?: string) {
   void router.push(path);
 }
 
+function persistPanelConversation(id?: string) {
+  try {
+    if (id) sessionStorage.setItem(PANEL_CONVERSATION_KEY, id);
+    else sessionStorage.removeItem(PANEL_CONVERSATION_KEY);
+  } catch {
+    /* ignore quota / private mode */
+  }
+}
+
+async function restorePanelConversation() {
+  if (messages.value.length || conversationId.value) return;
+  let id = '';
+  try {
+    id = String(sessionStorage.getItem(PANEL_CONVERSATION_KEY) || '').trim();
+  } catch {
+    id = '';
+  }
+  if (id) await onOpenConversation(id);
+}
+
 function onNewChat() {
   messages.value = [];
   conversationId.value = undefined;
+  persistPanelConversation();
   conversationTitle.value = '';
   error.value = '';
   draft.value = '';
@@ -1267,6 +1386,7 @@ async function onOpenConversation(id: string) {
   const detail = await loadOne(id);
   if (!detail) return;
   conversationId.value = detail.id;
+  persistPanelConversation(detail.id);
   conversationTitle.value = detail.title || '';
   messages.value = (detail.messages || []).map((m, index) => ({
     id: m.id || `m-${index}`,
@@ -1280,6 +1400,9 @@ async function onOpenConversation(id: string) {
       }))
       : [],
     suggestions: Array.isArray(m.suggestions) ? m.suggestions : [],
+    nextActions: Array.isArray(m.nextActions) ? (m.nextActions as AstraNextAction[]) : [],
+    citations: Array.isArray(m.citations) ? m.citations : [],
+    tools: Array.isArray(m.tools) ? m.tools : [],
     href: m.navigate?.href,
     navigateLabel: m.navigate?.label,
   }));
@@ -1365,6 +1488,7 @@ function onOpenAssistantEvent(ev: Event) {
   if (maybeRevealAstraIntro()) return;
   openPanel();
   void refreshHistory();
+  void restorePanelConversation();
 }
 
 loadStoredPanelWidth();
@@ -1436,6 +1560,7 @@ onMounted(() => {
   // 401-logout valid CRM sessions (apiClient treats any 401 as session death).
   if (panelOpen.value) {
     void refreshHistory();
+    void restorePanelConversation();
   }
 });
 

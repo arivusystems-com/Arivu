@@ -31,6 +31,9 @@
       >
         {{ answer }}
       </p>
+      <div v-if="nextActions.length" class="mt-3">
+        <AstraNextActions :actions="nextActions" @select="onNextAction" />
+      </div>
       <p v-if="error" class="mt-2 text-xs text-red-600 dark:text-red-400">{{ error }}</p>
     </div>
   </section>
@@ -39,7 +42,10 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useAstraAsk } from '@/astra/composables/useAstraAsk';
+import { useRouter } from 'vue-router';
+import { useAstraAsk, type AstraNextAction } from '@/astra/composables/useAstraAsk';
+import AstraNextActions from '@/astra/components/AstraNextActions.vue';
+import { runAstraNextAction } from '@/astra/utils/runAstraNextAction';
 
 const props = defineProps<{
   moduleKey?: string;
@@ -47,13 +53,22 @@ const props = defineProps<{
 }>();
 
 const { t } = useI18n();
+const router = useRouter();
 const { asking, error, askSync } = useAstraAsk('email_meeting_assist');
 
 const answer = ref('');
+const nextActions = ref<AstraNextAction[]>([]);
 
 async function run(prompt: string) {
   answer.value = '';
+  nextActions.value = [];
   const result = await askSync(prompt, { moduleKey: props.moduleKey, recordId: props.recordId });
-  if (result) answer.value = result.answer;
+  if (!result) return;
+  answer.value = result.answer;
+  nextActions.value = result.nextActions || [];
+}
+
+async function onNextAction(action: AstraNextAction) {
+  await runAstraNextAction(action, { router, ask: run });
 }
 </script>

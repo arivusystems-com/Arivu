@@ -5,7 +5,6 @@ const TenantAppConfiguration = require('../models/TenantAppConfiguration');
 const { extractCustomFields } = require('../utils/customFieldsExtractor');
 const { normalizeRelatedItemIds, normalizeOptionalText } = require('../utils/caseApiValidators');
 const { stripClientSource, assignResolvedSource } = require('./sourceResolver');
-const { CASE_TYPES, CASE_PRIORITIES, CASE_CHANNELS } = require('../constants/caseLifecycle');
 const {
   isValidCaseStatus,
   createInitialSlaCycle,
@@ -66,6 +65,11 @@ function isValidOptionalObjectId(value) {
 
 function isAllowedEnumValue(value, allowed) {
   return value == null || value === '' || allowed.includes(value);
+}
+
+function isAllowedTenantPicklistValue(value) {
+  if (value == null || value === '') return true;
+  return typeof value === 'string' && value.trim().length > 0;
 }
 
 async function loadChannelDefaults(organizationId, channel) {
@@ -156,13 +160,13 @@ async function prepareCaseCreate({ organizationId, actor, input, source }) {
   if (!title || !String(title).trim()) {
     return { error: 'title is required' };
   }
-  if (!isAllowedEnumValue(resolvedCaseType, CASE_TYPES)) {
+  if (!isAllowedTenantPicklistValue(resolvedCaseType)) {
     return { error: 'Invalid caseType value' };
   }
-  if (!isAllowedEnumValue(resolvedPriority, CASE_PRIORITIES)) {
+  if (!isAllowedTenantPicklistValue(resolvedPriority)) {
     return { error: 'Invalid priority value' };
   }
-  if (!isAllowedEnumValue(resolvedChannel, CASE_CHANNELS)) {
+  if (!isAllowedTenantPicklistValue(resolvedChannel)) {
     return { error: 'Invalid channel value' };
   }
   if (!isValidOptionalObjectId(contactId) || !isValidOptionalObjectId(organizationRefId)) {
@@ -301,6 +305,7 @@ module.exports = {
   ensureOwnerInOrg,
   isValidOptionalObjectId,
   isAllowedEnumValue,
+  isAllowedTenantPicklistValue,
   loadChannelDefaults,
   prepareCaseCreate,
   persistNewCase,

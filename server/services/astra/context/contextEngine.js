@@ -31,10 +31,20 @@ async function assembleContext(request = {}, deps = {}) {
         });
       }
       if (orgSvc?.listOrgMemory) {
-        org = await orgSvc.listOrgMemory({
+        const grounding = await orgSvc.listOrgMemory({
           organizationId: request.organizationId,
           scope: 'grounding',
         });
+        let playbooks = [];
+        try {
+          playbooks = await orgSvc.listOrgMemory({
+            organizationId: request.organizationId,
+            scope: 'playbook',
+          });
+        } catch {
+          playbooks = [];
+        }
+        org = [...(grounding || []), ...(playbooks || [])];
       }
     } catch (error) {
       console.error('[astra.contextEngine] memory hydration failed:', error.message);

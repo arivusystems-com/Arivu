@@ -63,6 +63,27 @@ const {
   executePaymentLinkCreate,
   executeNotImplemented,
 } = require('../executeConfirmedWrites');
+const { assertModuleAction } = require('../recordAccess');
+const {
+  fillCreateRelated,
+  applyCreateRelated,
+  mergeFilledPayload,
+} = require('../../writes/fillCreateRelated');
+
+const DOMAIN_WRITE_ACCESS = {
+  'quotes.send': ['quotes', 'edit'],
+  'quotes.convert_to_order': ['sales_orders', 'create'],
+  'quotes.draft': ['quotes', 'create'],
+  'invoices.send': ['invoices', 'edit'],
+  'invoices.void': ['invoices', 'edit'],
+  'payments.record': ['payments', 'create'],
+  'payments.allocate': ['payments', 'edit'],
+  'refunds.create': ['refunds', 'create'],
+  'payment_links.create': ['payments', 'create'],
+  'sales_orders.fulfill': ['sales_orders', 'edit'],
+  'cases.assign': ['cases', 'edit'],
+  'cases.resolve': ['cases', 'edit'],
+};
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -148,6 +169,19 @@ function planCrmSearch(rawQuery, options = {}) {
   const entity = detectEntity(lower, options.entityHint);
   const mod = getModule(entity);
   const searchTerm = extractSearchTerm(query, entity);
+  if (!entity || !mod) {
+    return {
+      entity: null,
+      listIntent: LIST_WORDS.some((w) => lower.includes(w)),
+      openOnly: false,
+      overdueOnly: false,
+      searchTerm,
+      filter: {},
+      sort: {},
+      unsupported: true,
+      guidance: 'Name the module to search. I will not assume deals.',
+    };
+  }
 
   const hasClosed = CLOSED_WORDS.some((w) => new RegExp(`\\b${w}\\b`).test(lower));
   const listIntent = LIST_WORDS.some((w) => lower.includes(w)) || (!searchTerm && lower.length > 0);
@@ -419,8 +453,41 @@ async function runEmailSend(input = {}, ctx = {}) {
   }
 }
 
+function relatedTitle(row) {
+  if (!row || typeof row !== 'object') return '';
+  if (row.name) return String(row.name).trim();
+  if (row.title) return String(row.title).trim();
+  if (row.eventName) return String(row.eventName).trim();
+  const person = [row.first_name, row.last_name, row.firstName, row.lastName].filter(Boolean).join(' ').trim();
+  if (person) return person;
+  if (row.quoteNumber) return String(row.quoteNumber).trim();
+  if (row.email) return String(row.email).trim();
+  return '';
+}
+
 function relatedModuleKey(relatedTo) {
   return String(relatedTo?.moduleKey || relatedTo?.kind || '').toLowerCase();
+}
+
+function focusRelated(ctx = {}) {
+  const focus = ctx.focus;
+  const id = focus?.id || focus?.recordId;
+  if (!id) return null;
+  return {
+    moduleKey: focus.moduleKey || focus.kind,
+    id,
+    name: focus.name,
+  };
+}
+
+function normalizeNoteModule(input = {}, ctx = {}) {
+  return String(
+    input.relatedTo?.moduleKey
+    || input.relatedTo?.kind
+    || ctx.focus?.moduleKey
+    || ctx.focus?.kind
+    || 'deals',
+  ).trim().toLowerCase() || 'deals';
 }
 
 function orgRelatedId(relatedTo) {
@@ -433,6 +500,8 @@ function orgRelatedId(relatedTo) {
 }
 
 async function runCalendarCreate(input = {}, ctx = {}) {
+  const access = await assertModuleAction(ctx, 'events', 'create');
+  if (!access.ok) return { created: false, ...access };
   const title = String(input.title || 'Meeting').trim() || 'Meeting';
   const start = input.startDateTime ? new Date(input.startDateTime) : new Date();
   const end = input.endDateTime
@@ -465,6 +534,10 @@ async function runCalendarCreate(input = {}, ctx = {}) {
   }
 
   const issues = hasCreateIssues(conflictReport);
+  const filled = await fillCreateRelated({ moduleKey: 'events', payload: input, ctx });
+  const relatedTo = filled.relatedTo || input.relatedTo || null;
+  const relatedContact = filled.relatedContact || input.relatedContact || null;
+  const relatedDeal = filled.relatedDeal || input.relatedDeal || null;
 
   if (input.confirmed !== true) {
     return buildCreateConfirmation({
@@ -473,16 +546,17 @@ async function runCalendarCreate(input = {}, ctx = {}) {
       buildConfirmation,
       title,
       moduleKey: 'events',
-      payload: {
+      payload: mergeFilledPayload({
         title,
         description: input.description || null,
         startDateTime: input.startDateTime || start.toISOString(),
         endDateTime: input.endDateTime || end.toISOString(),
-        relatedTo: input.relatedTo || null,
-        relatedContact: input.relatedContact || null,
+        relatedTo,
+        relatedContact,
+        relatedDeal,
         durationMinutes: Math.round((end - start) / 60000) || 30,
         override: Boolean(override),
-      },
+      }, filled),
       report: conflictReport,
     });
   }
@@ -521,8 +595,8 @@ async function runCalendarCreate(input = {}, ctx = {}) {
 
   try {
     const description = String(input.description || '').trim();
-    const contact = input.relatedContact && typeof input.relatedContact === 'object'
-      ? input.relatedContact
+    const contact = relatedContact && typeof relatedContact === 'object'
+      ? relatedContact
       : null;
     const doc = await Event.create({
       eventName: title,
@@ -533,14 +607,25 @@ async function runCalendarCreate(input = {}, ctx = {}) {
       modifiedBy: toOrgId(ctx.userId),
       startDateTime: start,
       endDateTime: end,
-      relatedToId: orgRelatedId(input.relatedTo),
+      relatedToId: orgRelatedId(relatedTo),
       metadata: {
         astraDescription: description || null,
-        astraRelatedOrg: input.relatedTo || null,
+        astraRelatedOrg: relatedTo || null,
         astraRelatedContact: contact,
+        astraRelatedDeal: relatedDeal || null,
       },
       deletedAt: null,
     });
+    try {
+      await applyCreateRelated({
+        moduleKey: 'events',
+        recordId: doc._id || doc.id,
+        filled,
+        ctx,
+      });
+    } catch {
+      /* related links are best-effort after the record exists */
+    }
     return {
       created: true,
       id: String(doc._id || doc.id || ''),
@@ -560,6 +645,8 @@ async function runCalendarCreate(input = {}, ctx = {}) {
 }
 
 async function runTaskCreate(input = {}, ctx = {}) {
+  const access = await assertModuleAction(ctx, 'tasks', 'create');
+  if (!access.ok) return { created: false, ...access };
   const title = String(input.title || 'New task').trim() || 'New task';
   const override = input.override === true || input.force === true;
 
@@ -578,6 +665,8 @@ async function runTaskCreate(input = {}, ctx = {}) {
     }
   }
   const issues = hasCreateIssues(report);
+  const filled = await fillCreateRelated({ moduleKey: 'tasks', payload: input, ctx });
+  const relatedTo = filled.relatedTo || input.relatedTo || null;
 
   if (input.confirmed !== true) {
     return buildCreateConfirmation({
@@ -586,13 +675,13 @@ async function runTaskCreate(input = {}, ctx = {}) {
       buildConfirmation,
       title,
       moduleKey: 'tasks',
-      payload: {
+      payload: mergeFilledPayload({
         title,
         dueDate: input.dueDate || null,
         priority: input.priority || 'medium',
-        relatedTo: input.relatedTo || null,
+        relatedTo,
         override: Boolean(override),
-      },
+      }, filled),
       report,
     });
   }
@@ -623,17 +712,19 @@ async function runTaskCreate(input = {}, ctx = {}) {
     };
   }
 
-  const related = input.relatedTo || null;
+  const related = relatedTo || filled.fields?.relatedTo || null;
   const relatedKey = relatedModuleKey(related);
-  let relatedTo;
+  let taskRelatedTo;
   if (related?.id) {
-    if (/^(people|person|contacts?)$/.test(relatedKey)) {
-      relatedTo = { type: 'contact', id: related.id };
-    } else if (/^(deals?)$/.test(relatedKey)) {
-      relatedTo = { type: 'deal', id: related.id };
-    } else if (/^(organizations|organization|orgs?|accounts?)$/.test(relatedKey)) {
-      relatedTo = { type: 'organization', id: related.id };
+    if (/^(people|person|contacts?)$/.test(relatedKey) || related.type === 'contact') {
+      taskRelatedTo = { type: 'contact', id: related.id };
+    } else if (/^(deals?)$/.test(relatedKey) || related.type === 'deal') {
+      taskRelatedTo = { type: 'deal', id: related.id };
+    } else if (/^(organizations|organization|orgs?|accounts?)$/.test(relatedKey) || related.type === 'organization') {
+      taskRelatedTo = { type: 'organization', id: related.id };
     }
+  } else if (related?.type && related?.id) {
+    taskRelatedTo = { type: related.type, id: related.id };
   }
 
   try {
@@ -645,9 +736,19 @@ async function runTaskCreate(input = {}, ctx = {}) {
       status: 'todo',
       priority: input.priority || 'medium',
       dueDate: input.dueDate || undefined,
-      relatedTo: relatedTo || { type: 'none' },
+      relatedTo: taskRelatedTo || { type: 'none' },
       deletedAt: null,
     });
+    try {
+      await applyCreateRelated({
+        moduleKey: 'tasks',
+        recordId: doc._id || doc.id,
+        filled,
+        ctx,
+      });
+    } catch {
+      /* related links are best-effort after the record exists */
+    }
     return {
       created: true,
       id: String(doc._id || doc.id || ''),
@@ -665,53 +766,144 @@ async function runTaskCreate(input = {}, ctx = {}) {
 }
 
 async function runNotesCreate(input = {}, ctx = {}) {
+  const filled = await fillCreateRelated({
+    moduleKey: normalizeNoteModule(input, ctx),
+    payload: input,
+    ctx,
+  });
+  const relatedTo = input.relatedTo?.id ? input.relatedTo : (focusRelated(ctx) || filled.relatedTo);
+  const relatedKey = String(relatedTo?.moduleKey || relatedTo?.kind || 'deals').trim().toLowerCase() || 'deals';
+  const access = await assertModuleAction(ctx, relatedKey, 'edit');
+  if (!access.ok) return { created: false, ...access };
   const body = String(input.body || input.text || '').trim();
   if (input.confirmed !== true) {
     return buildConfirmation({
       toolName: 'crm.notes.create',
       risk: RISK.WRITE,
       summary: `Add note${body ? `: ${body.slice(0, 60)}` : ''}`,
-      payload: { body, relatedTo: input.relatedTo || null },
+      payload: mergeFilledPayload({ body, relatedTo: relatedTo || null }, filled),
     });
   }
-  return executeNotesCreate(input, ctx);
+  return executeNotesCreate({ ...input, relatedTo }, ctx);
 }
 
 async function runActivityLog(input = {}, ctx = {}) {
+  const filled = await fillCreateRelated({
+    moduleKey: normalizeNoteModule(input, ctx),
+    payload: input,
+    ctx,
+  });
+  const relatedTo = input.relatedTo?.id ? input.relatedTo : (focusRelated(ctx) || filled.relatedTo);
+  const relatedKey = String(relatedTo?.moduleKey || relatedTo?.kind || 'tasks').trim().toLowerCase() || 'tasks';
+  const access = await assertModuleAction(ctx, relatedKey, 'edit');
+  if (!access.ok) return { created: false, ...access };
   const summary = String(input.summary || input.title || 'Activity').trim();
   if (input.confirmed !== true) {
     return buildConfirmation({
       toolName: 'crm.activity.log',
       risk: RISK.WRITE,
       summary: `Log activity: ${summary}`,
-      payload: {
+      payload: mergeFilledPayload({
         summary,
         type: input.type || 'note',
-        relatedTo: input.relatedTo || null,
-      },
+        relatedTo: relatedTo || null,
+      }, filled),
     });
   }
-  return executeActivityLog(input, ctx);
+  return executeActivityLog({ ...input, relatedTo }, ctx);
 }
 
 async function runReports(input = {}, ctx = {}) {
-  // Read-only aggregate stub grounded in a real count when models are present.
-  const entity = String(input.entity || 'deals');
+  const entity = String(input.entity || input.moduleKey || '').trim().toLowerCase();
+  if (!entity) {
+    return { ok: false, report: input.report || 'count', total: 0, guidance: 'entity is required.' };
+  }
   const model = modelFor(entity, ctx.deps);
   if (!model) {
-    return { report: input.report || 'count', total: 0, filter: {}, guidance: `No model for ${entity}.` };
+    return { ok: false, report: input.report || 'count', total: 0, filter: {}, guidance: `No model for ${entity}.` };
   }
   const built = buildModuleFilter(entity, {
     organizationId: ctx.organizationId,
     openOnly: Boolean(input.openOnly),
     toOrgId,
   });
-  const total = await runCount(model, built.filter);
+  const filter = { ...built.filter };
+  if (input.stage) filter.stage = input.stage;
+  if (input.status) filter.status = input.status;
+  const total = await runCount(model, filter);
+  const wantSet = String(input.report || '') === 'set' || /expired quote|open case/i.test(String(input.query || ''));
+  let matches = [];
+  if (wantSet && typeof model.find === 'function') {
+    if (/negotiation/i.test(String(input.query || input.stage || ''))) filter.stage = 'Negotiation';
+    let q = model.find(filter).limit(50);
+    if (q && typeof q.lean === 'function') q = q.lean();
+    const rows = await q;
+    const dealRows = Array.isArray(rows) ? rows : [];
+    const queryText = String(input.query || '');
+    const needExpiredQuote = /expired quote/i.test(queryText);
+    const needOpenCase = /open case/i.test(queryText);
+    let allowed = dealRows;
+    if (needExpiredQuote || needOpenCase) {
+      const dealIds = dealRows.map((row) => String(row._id || row.id)).filter(Boolean);
+      const accountIds = dealRows.map((row) => String(row.accountId || '')).filter(Boolean);
+      const quoteIds = new Set();
+      const caseAccountIds = new Set();
+      if (needExpiredQuote) {
+        const Quote = modelFor('quotes', ctx.deps);
+        if (Quote && typeof Quote.find === 'function' && dealIds.length) {
+          let qq = Quote.find({
+            organizationId: ctx.organizationId,
+            deletedAt: null,
+            dealId: { $in: dealIds },
+            $or: [{ status: 'Expired' }, { validUntil: { $lt: new Date() } }],
+          }).limit(100);
+          if (qq && typeof qq.lean === 'function') qq = qq.lean();
+          const quotes = await qq;
+          for (const quote of quotes || []) {
+            if (quote.dealId) quoteIds.add(String(quote.dealId));
+          }
+        }
+      }
+      if (needOpenCase) {
+        const Case = modelFor('cases', ctx.deps);
+        if (Case && typeof Case.find === 'function' && accountIds.length) {
+          let cq = Case.find({
+            organizationId: ctx.organizationId,
+            deletedAt: null,
+            organizationRefId: { $in: accountIds },
+            status: { $in: ['New', 'Assigned', 'In Progress', 'On Hold', 'Waiting for Customer'] },
+          }).limit(100);
+          if (cq && typeof cq.lean === 'function') cq = cq.lean();
+          const cases = await cq;
+          for (const row of cases || []) {
+            if (row.organizationRefId) caseAccountIds.add(String(row.organizationRefId));
+          }
+        }
+      }
+      allowed = dealRows.filter((row) => {
+        const id = String(row._id || row.id);
+        if (needExpiredQuote && !quoteIds.has(id)) return false;
+        if (needOpenCase && !caseAccountIds.has(String(row.accountId || ''))) return false;
+        return true;
+      });
+    }
+    matches = allowed.slice(0, 25).map((row) => ({
+      id: String(row._id || row.id),
+      title: row.name || row.title || row.eventName || 'Untitled',
+      status: row.status || row.stage || null,
+    }));
+  }
   return {
+    ok: true,
     report: input.report || 'count',
-    total: Number(total) || 0,
-    filter: built.filter,
-    guidance: 'Aggregate computed from live data.',
+    entity,
+    total: wantSet ? matches.length : (Number(total) || 0),
+    hits: matches,
+    filter,
+    guidance: wantSet
+      ? `Found ${matches.length} ${entity} matching the set question.`
+      : 'Aggregate computed from live data.',
+    readAt: new Date().toISOString(),
   };
 }
 
@@ -722,32 +914,10 @@ async function runWorkflow(input = {}, ctx = {}) {
 }
 
 async function runRecordGet(input = {}, ctx = {}) {
-  const moduleKey = String(input.moduleKey || input.entity || '').trim();
-  const recordId = String(input.recordId || input.id || '').trim();
-  if (!moduleKey || !recordId) {
-    return { ok: false, guidance: 'moduleKey and recordId are required.' };
-  }
-  const model = modelFor(moduleKey, ctx.deps);
-  if (!model || typeof model.findOne !== 'function') {
-    return { ok: false, moduleKey, recordId, guidance: `No model wired for ${moduleKey}.` };
-  }
-  let q = model.findOne({ _id: recordId, deletedAt: null });
-  if (q && typeof q.lean === 'function') q = q.lean();
-  const row = await q;
-  if (!row) {
-    return { ok: false, moduleKey, recordId, guidance: 'Record not found.', record: null };
-  }
-  return {
-    ok: true,
-    moduleKey,
-    recordId,
-    record: normalizeHit(moduleKey, row),
-    raw: {
-      id: String(row._id || row.id),
-      title: normalizeHit(moduleKey, row).title,
-    },
-    guidance: `Loaded ${moduleKey} record.`,
-  };
+  return runModuleGet({
+    moduleKey: input.moduleKey || input.entity,
+    recordId: input.recordId || input.id,
+  }, ctx);
 }
 
 async function runRelationshipsContext(input = {}, ctx = {}) {
@@ -801,7 +971,7 @@ async function runRelationshipsContext(input = {}, ctx = {}) {
         relationshipKey: rel.relationshipKey,
         moduleKey: rel.targetModuleKey || rel.moduleKey,
         id: String(r._id || r.id || ''),
-        title: r.name || r.title || r.first_name || String(r._id || ''),
+        title: relatedTitle(r),
       }));
     });
     return {
@@ -827,6 +997,8 @@ async function runRelationshipsContext(input = {}, ctx = {}) {
 }
 
 async function runDealCreate(input = {}, ctx = {}) {
+  const access = await assertModuleAction(ctx, 'deals', 'create');
+  if (!access.ok) return { created: false, ...access };
   const name = String(input.name || input.title || 'New deal').trim() || 'New deal';
   const override = input.override === true || input.force === true;
   let report = { conflicts: [], duplicates: [], hits: [], moduleKey: 'deals' };
@@ -844,6 +1016,7 @@ async function runDealCreate(input = {}, ctx = {}) {
     }
   }
   const issues = hasCreateIssues(report);
+  const filled = await fillCreateRelated({ moduleKey: 'deals', payload: input, ctx });
 
   if (input.confirmed !== true) {
     return buildCreateConfirmation({
@@ -852,13 +1025,13 @@ async function runDealCreate(input = {}, ctx = {}) {
       buildConfirmation,
       title: name,
       moduleKey: 'deals',
-      payload: {
+      payload: mergeFilledPayload({
         name,
         amount: input.amount ?? null,
         stage: input.stage || null,
-        organizationRef: input.organizationRef || null,
+        organizationRef: input.organizationRef || filled.relatedOrg || null,
         override: Boolean(override),
-      },
+      }, filled),
       report,
     });
   }
@@ -907,7 +1080,21 @@ async function runDealCreate(input = {}, ctx = {}) {
       deletedAt: null,
       assignedTo: ctx.userId ? toOrgId(ctx.userId) : undefined,
       createdBy: ctx.userId ? toOrgId(ctx.userId) : undefined,
+      contactId: filled.relatedContact?.id || filled.fields?.contactId || undefined,
+      accountId: filled.relatedOrg?.id || filled.fields?.accountId || undefined,
+      dealPeople: filled.fields?.dealPeople || undefined,
+      dealOrganizations: filled.fields?.dealOrganizations || undefined,
     });
+    try {
+      await applyCreateRelated({
+        moduleKey: 'deals',
+        recordId: doc._id,
+        filled,
+        ctx,
+      });
+    } catch {
+      /* related links are best-effort after the record exists */
+    }
     return {
       created: true,
       id: String(doc._id || ''),
@@ -924,6 +1111,8 @@ async function runDealCreate(input = {}, ctx = {}) {
 }
 
 async function runDealUpdate(input = {}, ctx = {}) {
+  const access = await assertModuleAction(ctx, 'deals', 'edit');
+  if (!access.ok) return access;
   const dealId = String(input.dealId || input.id || '').trim();
   const patch = {
     stage: input.stage,
@@ -944,6 +1133,8 @@ async function runDealUpdate(input = {}, ctx = {}) {
 }
 
 async function runPeopleCreate(input = {}, ctx = {}) {
+  const access = await assertModuleAction(ctx, 'people', 'create');
+  if (!access.ok) return { created: false, ...access };
   const first = String(input.first_name || input.firstName || '').trim();
   const last = String(input.last_name || input.lastName || '').trim();
   const email = String(input.email || '').trim();
@@ -965,6 +1156,7 @@ async function runPeopleCreate(input = {}, ctx = {}) {
     }
   }
   const issues = hasCreateIssues(report);
+  const filled = await fillCreateRelated({ moduleKey: 'people', payload: input, ctx });
 
   if (input.confirmed !== true) {
     return buildCreateConfirmation({
@@ -973,7 +1165,12 @@ async function runPeopleCreate(input = {}, ctx = {}) {
       buildConfirmation,
       title: label,
       moduleKey: 'people',
-      payload: { first_name: first, last_name: last, email, override: Boolean(override) },
+      payload: mergeFilledPayload({
+        first_name: first,
+        last_name: last,
+        email,
+        override: Boolean(override),
+      }, filled),
       report,
     });
   }
@@ -994,8 +1191,19 @@ async function runPeopleCreate(input = {}, ctx = {}) {
       last_name: last || '',
       email: email || undefined,
       organizationId: toOrgId(ctx.organizationId),
+      organization: filled.relatedOrg?.id || filled.fields?.organization || undefined,
       deletedAt: null,
     });
+    try {
+      await applyCreateRelated({
+        moduleKey: 'people',
+        recordId: doc._id,
+        filled,
+        ctx,
+      });
+    } catch {
+      /* related links are best-effort after the record exists */
+    }
     return {
       created: true,
       id: String(doc._id || ''),
@@ -1012,6 +1220,8 @@ async function runPeopleCreate(input = {}, ctx = {}) {
 }
 
 async function runOrgCreate(input = {}, ctx = {}) {
+  const access = await assertModuleAction(ctx, 'organizations', 'create');
+  if (!access.ok) return { created: false, ...access };
   const name = String(input.name || 'New organization').trim() || 'New organization';
   const override = input.override === true || input.force === true;
   let report = { conflicts: [], duplicates: [], hits: [], moduleKey: 'organizations' };
@@ -1029,6 +1239,7 @@ async function runOrgCreate(input = {}, ctx = {}) {
     }
   }
   const issues = hasCreateIssues(report);
+  const filled = await fillCreateRelated({ moduleKey: 'organizations', payload: input, ctx });
 
   if (input.confirmed !== true) {
     return buildCreateConfirmation({
@@ -1037,7 +1248,11 @@ async function runOrgCreate(input = {}, ctx = {}) {
       buildConfirmation,
       title: name,
       moduleKey: 'organizations',
-      payload: { name, industry: input.industry || null, override: Boolean(override) },
+      payload: mergeFilledPayload({
+        name,
+        industry: input.industry || null,
+        override: Boolean(override),
+      }, filled),
       report,
     });
   }
@@ -1060,6 +1275,16 @@ async function runOrgCreate(input = {}, ctx = {}) {
       createdBy: toOrgId(ctx.userId),
       deletedAt: null,
     });
+    try {
+      await applyCreateRelated({
+        moduleKey: 'organizations',
+        recordId: doc._id,
+        filled,
+        ctx,
+      });
+    } catch {
+      /* related links are best-effort after the record exists */
+    }
     return {
       created: true,
       id: String(doc._id || ''),
@@ -1076,6 +1301,8 @@ async function runOrgCreate(input = {}, ctx = {}) {
 }
 
 async function runCaseCreate(input = {}, ctx = {}) {
+  const access = await assertModuleAction(ctx, 'cases', 'create');
+  if (!access.ok) return { created: false, ...access };
   const title = String(input.title || 'New case').trim() || 'New case';
   const override = input.override === true || input.force === true;
   let report = { conflicts: [], duplicates: [], hits: [], moduleKey: 'cases' };
@@ -1093,6 +1320,7 @@ async function runCaseCreate(input = {}, ctx = {}) {
     }
   }
   const issues = hasCreateIssues(report);
+  const filled = await fillCreateRelated({ moduleKey: 'cases', payload: input, ctx });
 
   if (input.confirmed !== true) {
     return buildCreateConfirmation({
@@ -1101,12 +1329,12 @@ async function runCaseCreate(input = {}, ctx = {}) {
       buildConfirmation,
       title,
       moduleKey: 'cases',
-      payload: {
+      payload: mergeFilledPayload({
         title,
         priority: input.priority || 'Medium',
-        relatedTo: input.relatedTo || null,
+        relatedTo: filled.relatedTo || input.relatedTo || null,
         override: Boolean(override),
-      },
+      }, filled),
       report,
     });
   }
@@ -1129,7 +1357,19 @@ async function runCaseCreate(input = {}, ctx = {}) {
       status: 'New',
       deletedAt: null,
       createdBy: ctx.userId ? toOrgId(ctx.userId) : undefined,
+      contactId: filled.relatedContact?.id || filled.fields?.contactId || undefined,
+      organizationRefId: filled.relatedOrg?.id || filled.fields?.organizationRefId || undefined,
     });
+    try {
+      await applyCreateRelated({
+        moduleKey: 'cases',
+        recordId: doc._id,
+        filled,
+        ctx,
+      });
+    } catch {
+      /* related links are best-effort after the record exists */
+    }
     return {
       created: true,
       id: String(doc._id || ''),
@@ -1146,17 +1386,22 @@ async function runCaseCreate(input = {}, ctx = {}) {
 }
 
 async function runQuotesDraft(input = {}, ctx = {}) {
-  const dealName = input.dealName || input.focusName || 'this deal';
+  const access = await assertModuleAction(ctx, 'quotes', 'create');
+  if (!access.ok) return access;
+  const filled = await fillCreateRelated({ moduleKey: 'quotes', payload: input, ctx });
+  const dealName = input.dealName || filled.relatedDeal?.name || input.focusName || 'this deal';
   if (input.confirmed !== true) {
     return buildConfirmation({
       toolName: 'quotes.draft',
       risk: RISK.WRITE,
       summary: `Draft quote for ${dealName}`,
-      payload: {
-        dealId: input.dealId || null,
+      payload: mergeFilledPayload({
+        dealId: input.dealId || filled.relatedDeal?.id || null,
         dealName,
         amount: input.amount ?? null,
-      },
+        contactId: filled.relatedContact?.id || null,
+        organizationRefId: filled.relatedOrg?.id || null,
+      }, filled),
     });
   }
   return executeNotImplemented(
@@ -1165,7 +1410,12 @@ async function runQuotesDraft(input = {}, ctx = {}) {
   );
 }
 
-async function runDomainConfirmAction(toolName, summary, input = {}, executor) {
+async function runDomainConfirmAction(toolName, summary, input = {}, executor, ctx = {}) {
+  const gate = DOMAIN_WRITE_ACCESS[toolName];
+  if (gate) {
+    const access = await assertModuleAction(ctx, gate[0], gate[1]);
+    if (!access.ok) return access;
+  }
   if (input.confirmed !== true) {
     return buildConfirmation({
       toolName,
@@ -1186,14 +1436,17 @@ async function runQuotesSend(input = {}, ctx = {}) {
     `Send quote ${input.quoteId || input.quoteNumber || ''}`.trim(),
     input,
     (payload) => executeQuotesSend(payload, ctx),
+    ctx,
   );
 }
 
-async function runQuotesConvert(input = {}) {
+async function runQuotesConvert(input = {}, ctx = {}) {
   return runDomainConfirmAction(
     'quotes.convert_to_order',
     `Convert quote ${input.quoteId || ''} to sales order`,
     input,
+    undefined,
+    ctx,
   );
 }
 
@@ -1203,6 +1456,7 @@ async function runInvoiceSend(input = {}, ctx = {}) {
     `Send invoice ${input.invoiceId || input.invoiceNumber || ''}`.trim(),
     input,
     (payload) => executeInvoiceSend(payload, ctx),
+    ctx,
   );
 }
 
@@ -1212,6 +1466,7 @@ async function runInvoiceVoid(input = {}, ctx = {}) {
     `Void invoice ${input.invoiceId || input.invoiceNumber || ''}`.trim(),
     input,
     (payload) => executeInvoiceVoid(payload, ctx),
+    ctx,
   );
 }
 
@@ -1221,22 +1476,27 @@ async function runPaymentRecord(input = {}, ctx = {}) {
     `Record payment ${input.amount != null ? input.amount : ''}`.trim(),
     input,
     (payload) => executePaymentRecord(payload, ctx),
+    ctx,
   );
 }
 
-async function runPaymentAllocate(input = {}) {
+async function runPaymentAllocate(input = {}, ctx = {}) {
   return runDomainConfirmAction(
     'payments.allocate',
     `Allocate payment ${input.paymentId || ''}`.trim(),
     input,
+    undefined,
+    ctx,
   );
 }
 
-async function runRefundCreate(input = {}) {
+async function runRefundCreate(input = {}, ctx = {}) {
   return runDomainConfirmAction(
     'refunds.create',
     `Create refund ${input.amount != null ? input.amount : ''}`.trim(),
     input,
+    undefined,
+    ctx,
   );
 }
 
@@ -1246,14 +1506,17 @@ async function runPaymentLinkCreate(input = {}, ctx = {}) {
     'Create payment link',
     input,
     (payload) => executePaymentLinkCreate(payload, ctx),
+    ctx,
   );
 }
 
-async function runSalesOrderFulfill(input = {}) {
+async function runSalesOrderFulfill(input = {}, ctx = {}) {
   return runDomainConfirmAction(
     'sales_orders.fulfill',
     `Fulfill sales order ${input.salesOrderId || ''}`.trim(),
     input,
+    undefined,
+    ctx,
   );
 }
 
@@ -1263,6 +1526,7 @@ async function runCasesAssign(input = {}, ctx = {}) {
     `Assign case ${input.caseId || ''}`.trim(),
     input,
     (payload) => executeCaseAssign(payload, ctx),
+    ctx,
   );
 }
 
@@ -1272,6 +1536,7 @@ async function runCasesResolve(input = {}, ctx = {}) {
     `Resolve case ${input.caseId || ''}`.trim(),
     input,
     (payload) => executeCaseResolve(payload, ctx),
+    ctx,
   );
 }
 
@@ -1539,6 +1804,17 @@ function registerFamilies(registry) {
     family: 'module',
     risk: RISK.READ,
     description: 'Universal module search. Requires moduleKey (invoices, payments, deals, …).',
+    inputSchema: {
+      type: 'object',
+      required: ['moduleKey'],
+      properties: {
+        moduleKey: { type: 'string' },
+        query: { type: 'string' },
+        filters: { type: 'object' },
+        limit: { type: 'number' },
+        openOnly: { type: 'boolean' },
+      },
+    },
     run: runModuleSearch,
   });
 
@@ -1547,6 +1823,11 @@ function registerFamilies(registry) {
     family: 'module',
     risk: RISK.READ,
     description: 'Universal module get by moduleKey + recordId.',
+    inputSchema: {
+      type: 'object',
+      required: ['moduleKey', 'recordId'],
+      properties: { moduleKey: { type: 'string' }, recordId: { type: 'string' } },
+    },
     run: runModuleGet,
   });
 
@@ -1555,6 +1836,11 @@ function registerFamilies(registry) {
     family: 'module',
     risk: RISK.WRITE,
     description: 'Universal module create (requires confirmation).',
+    inputSchema: {
+      type: 'object',
+      required: ['moduleKey'],
+      properties: { moduleKey: { type: 'string' }, fields: { type: 'object' } },
+    },
     run: runModuleCreate,
   });
 
@@ -1563,6 +1849,11 @@ function registerFamilies(registry) {
     family: 'module',
     risk: RISK.WRITE,
     description: 'Universal module update (requires confirmation).',
+    inputSchema: {
+      type: 'object',
+      required: ['moduleKey', 'recordId'],
+      properties: { moduleKey: { type: 'string' }, recordId: { type: 'string' }, fields: { type: 'object' } },
+    },
     run: runModuleUpdate,
   });
 
@@ -1635,7 +1926,12 @@ function registerFamilies(registry) {
     family: 'crm',
     risk: RISK.READ,
     description: 'Fetch a single CRM record by moduleKey + id.',
-    run: runRecordGet,
+    inputSchema: {
+      type: 'object',
+      required: ['moduleKey', 'recordId'],
+      properties: { moduleKey: { type: 'string' }, recordId: { type: 'string' } },
+    },
+    run: runRecordGet
   });
 
   registry.registerTool({
@@ -1643,7 +1939,12 @@ function registerFamilies(registry) {
     family: 'crm',
     risk: RISK.READ,
     description: 'Load relationship context for a record.',
-    run: runRelationshipsContext,
+    inputSchema: {
+      type: 'object',
+      required: ['moduleKey', 'recordId'],
+      properties: { moduleKey: { type: 'string' }, recordId: { type: 'string' } },
+    },
+    run: runRelationshipsContext
   });
 
   registry.registerTool({
@@ -1935,6 +2236,10 @@ function registerFamilies(registry) {
     family: 'knowledge',
     risk: RISK.READ,
     description: 'Grounded search across the tenant knowledge base.',
+    inputSchema: {
+      type: 'object',
+      properties: { query: { type: 'string' }, audience: { type: 'string' } },
+    },
     run: runKnowledgeSearch,
   });
 
@@ -1967,7 +2272,18 @@ function registerFamilies(registry) {
     family: 'reports',
     risk: RISK.READ,
     description: 'Run a read-only aggregate report.',
-    run: runReports,
+    inputSchema: {
+      type: 'object',
+      required: ['entity'],
+      properties: {
+        entity: { type: 'string' },
+        report: { type: 'string' },
+        openOnly: { type: 'boolean' },
+        stage: { type: 'string' },
+        query: { type: 'string' },
+      },
+    },
+    run: runReports
   });
 
   registry.registerTool({

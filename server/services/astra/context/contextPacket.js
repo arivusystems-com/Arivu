@@ -61,6 +61,10 @@ function buildContextPacket(input = {}) {
     },
     locale: String(input.locale || 'en'),
     now: Number.isFinite(input.now) ? input.now : Date.now(),
+    role: input.role || null,
+    situation: input.situation || null,
+    playbooks: Array.isArray(input.playbooks) ? input.playbooks : [],
+    readAt: input.readAt || new Date().toISOString(),
     flags,
   };
 }

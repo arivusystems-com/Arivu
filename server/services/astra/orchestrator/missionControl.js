@@ -17,10 +17,10 @@ const INTENT_SPECIALISTS = {
   task_create: ['task-activity'],
   calendar_create: ['task-activity'],
   activity_log: ['task-activity'],
-  case_create: ['case-intelligence', 'record-creation'],
-  deal_update: ['deal-intelligence', 'record-update'],
+  case_create: ['record-creation', 'case-intelligence'],
+  deal_update: ['record-update', 'deal-intelligence'],
   record_update: ['record-update'],
-  quote_draft: ['deal-intelligence', 'record-creation'],
+  quote_draft: ['record-creation', 'deal-intelligence'],
   research: ['customer-360', 'relationship-intelligence', 'search'],
   meeting_prep: [
     'customer-360',
@@ -109,8 +109,16 @@ function planSpecialists({
   const fromIntent = INTENT_SPECIALISTS[intent] || INTENT_SPECIALISTS.crm_search;
   ordered.push(...fromIntent);
 
+  const writePrimary = (INTENT_SPECIALISTS[intent] || [])[0];
+  const writeIntent = Boolean(writePrimary && [
+    'task-activity',
+    'record-creation',
+    'record-update',
+    'email',
+  ].includes(writePrimary));
+
   const focusEntity = String(focus?.moduleKey || focus?.kind || '').toLowerCase();
-  if (focus?.id || focus?.recordId) {
+  if ((focus?.id || focus?.recordId) && !writeIntent) {
     ordered.unshift('summary');
     if (focusEntity === 'deals' || focusEntity === 'deal') ordered.unshift('deal-intelligence');
     if (focusEntity === 'cases' || focusEntity === 'case') ordered.unshift('case-intelligence');
@@ -118,6 +126,7 @@ function planSpecialists({
       ordered.unshift('customer-360', 'relationship-intelligence');
     }
   }
+  if (writeIntent) ordered.unshift(writePrimary);
 
   if (!ordered.length) ordered.push('search', 'summary');
 
