@@ -5,6 +5,8 @@
 
 const {
   ensurePeopleParticipationStatusFields,
+  ensurePeopleVirtualParticipationRoleFields,
+  getSalesTypeModuleField,
   normalizeParticipationFieldContext,
 } = require('./peopleModuleFieldDefaults');
 
@@ -31,21 +33,9 @@ function dedupeFieldsByKey(fields) {
   return Array.from(byCanonical.values());
 }
 
-/** Platform defaults for virtual sales_type (aligned with moduleController.getPeopleVirtualBaseFields). */
+/** Platform defaults for virtual sales_type (single source: peopleModuleFieldDefaults). */
 function getDefaultSalesTypeModuleField() {
-  return {
-    key: 'sales_type',
-    label: 'Sales Type',
-    filterable: true,
-    filterType: 'multi-select',
-    filterPriority: 2,
-    dependencies: [],
-    validations: [],
-    lookupSettings: null,
-    index: false,
-    placeholder: '',
-    order: 0,
-  };
+  return getSalesTypeModuleField();
 }
 
 /**
@@ -90,6 +80,7 @@ function normalizePeopleModuleFields(fields) {
     return f;
   });
 
+  out = ensurePeopleVirtualParticipationRoleFields(out);
   return ensurePeopleParticipationStatusFields(out);
 }
 

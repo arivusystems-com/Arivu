@@ -15,11 +15,62 @@
         <div class="shrink-0 mb-4 text-center sm:mb-6">
           <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ t('process.setupTitle') }}</h1>
           <p class="text-sm text-gray-600 dark:text-gray-400 mt-2">
-            {{ t('process.setupDescription') }}
+            {{ setupMode === 'astra' ? t('process.setupAstraDescription') : t('process.setupDescription') }}
           </p>
+          <div
+            v-if="aiSuiteEntitled && !sourceProcess"
+            class="mt-4 inline-flex rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-1 gap-1"
+            role="tablist"
+          >
+            <button
+              type="button"
+              class="px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors"
+              :class="setupMode === 'manual'
+                ? 'bg-indigo-600 text-white'
+                : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'"
+              @click="setupMode = 'manual'"
+            >
+              {{ t('process.setupModeManual') }}
+            </button>
+            <button
+              type="button"
+              class="px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors"
+              :class="setupMode === 'astra'
+                ? 'bg-indigo-600 text-white'
+                : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'"
+              @click="setupMode = 'astra'"
+            >
+              {{ t('process.setupModeAstra') }}
+            </button>
+          </div>
+        </div>
+
+        <div
+          v-if="setupMode === 'astra' && aiSuiteEntitled && !sourceProcess"
+          class="flex min-h-0 flex-1 flex-col overflow-hidden relative bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm"
+        >
+          <div class="flex-1 min-h-0 overflow-y-auto p-6">
+            <ProcessDescribeWithAi
+              :app-key="form.appKey"
+              :entity-type="form.entityType"
+              :core-trigger="form.coreTrigger"
+              :name="form.name"
+              @applied="onAstraApplied"
+            />
+          </div>
+          <div class="shrink-0 border-t border-gray-200 dark:border-gray-700 px-6 py-4">
+            <button
+              type="button"
+              class="w-full px-4 py-2.5 text-sm font-medium rounded-xl border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700"
+              @click="goBack"
+            >
+              {{ t('actions.cancel') }}
+            </button>
+          </div>
         </div>
 
         <form
+          v-else
           class="flex min-h-0 flex-1 flex-col overflow-hidden relative bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm"
           @submit.prevent="onSubmit"
         >
@@ -202,8 +253,13 @@ import { isProcessDesignerTabPath } from '@/utils/navigationLabels';
 import { useTabs } from '@/composables/useTabs';
 
 import { useNotifications } from '@/composables/useNotifications';
+import { useAuthStore } from '@/stores/auth';
+import { isAiSuiteEntitled } from '@/utils/aiSuiteEntitlement';
+import ProcessDescribeWithAi from '@/components/process-flow/ProcessDescribeWithAi.vue';
+
 const { t } = useI18n();
 const notifications = useNotifications();
+const authStore = useAuthStore();
 
 const router = useRouter();
 const route = useRoute();
@@ -211,6 +267,8 @@ const { activeTabId, updateTabTitle, findTabById } = useTabs();
 const SELECT_CLASS = PROCESS_SELECT_BUTTON_CLASS;
 const saving = ref(false);
 const error = ref(null);
+const setupMode = ref('manual');
+const aiSuiteEntitled = computed(() => isAiSuiteEntitled(authStore.user));
 const registryAppOptions = ref([]);
 const registryModulesByApp = ref({});
 
@@ -378,6 +436,14 @@ async function continueToDesigner() {
 
 function onSubmit() {
   return continueToDesigner();
+}
+
+async function onAstraApplied({ processId }) {
+  if (!processId) {
+    error.value = t('process.setupAstraGenerateFailed');
+    return;
+  }
+  await router.push({ name: 'process-designer', params: { id: processId } });
 }
 
 function goBack() {

@@ -48,6 +48,10 @@ const {
   runModuleCreate,
   runModuleUpdate,
 } = require('../moduleFabric');
+const {
+  runProcessDesignPropose,
+  runProcessDesignApply,
+} = require('../processDesignTools');
 const { groundedRetrieve } = require('../../retrieval/groundedRetriever');
 const { applyAskFidelity, stageMongoHintFromAsk } = require('../../experience/answerFidelity');
 const {
@@ -2165,6 +2169,48 @@ function registerFamilies(registry) {
       guidance: 'Automation list — wire to /api/automation when surfacing live data.',
       filter: input,
     }),
+  });
+
+  registry.registerTool({
+    name: 'process.design.propose',
+    family: 'process',
+    risk: RISK.READ,
+    description:
+      'Propose a Process Designer draft graph (trigger, conditions, actions) from natural language. Read-only; does not save.',
+    inputSchema: {
+      type: 'object',
+      required: ['prompt'],
+      properties: {
+        prompt: { type: 'string' },
+        appKey: { type: 'string' },
+        entityType: { type: 'string' },
+        coreTrigger: { type: 'string' },
+        name: { type: 'string' },
+        processId: { type: 'string' },
+      },
+    },
+    run: runProcessDesignPropose,
+  });
+
+  registry.registerTool({
+    name: 'process.design.apply',
+    family: 'process',
+    risk: RISK.WRITE,
+    description:
+      'Create or update a draft Process from an AI design (requires confirmation). Never activates.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string' },
+        processId: { type: 'string' },
+        process: { type: 'object' },
+        summary: { type: 'string' },
+        appKey: { type: 'string' },
+        entityType: { type: 'string' },
+        confirmed: { type: 'boolean' },
+      },
+    },
+    run: runProcessDesignApply,
   });
 
   registry.registerTool({

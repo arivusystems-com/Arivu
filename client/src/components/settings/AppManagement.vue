@@ -167,11 +167,28 @@ const appShellStore = useAppShellStore();
 // authStore is stale, the cached app registry response is stale, and the
 // browser may have a previous /ui/registry response in disk cache. Without a
 // hard refresh of all three, the App Switcher fails to reflect changes.
-async function syncAppEntitlementCaches() {
+//
+// Order matters: invalidate registry BEFORE mutating enabledApps so Nav's
+// entitlement watch rebuilds against a fresh /ui/registry (server filters by
+// enabled apps). Rebuilding from the pre-enable cache leaves re-enabled apps
+// missing until logout. Then notify Nav for dynamic routes + a guaranteed rebuild.
+async function syncAppEntitlementCaches({ enabledApps } = {}) {
   try {
     appShellStore.invalidateAppRegistryCache();
     invalidateTenantSchemaCaches();
+    if (authStore.organization && Array.isArray(enabledApps)) {
+      authStore.organization = {
+        ...authStore.organization,
+        enabledApps,
+      };
+      try {
+        localStorage.setItem('organization', JSON.stringify(authStore.organization));
+      } catch {
+        // ignore storage failures
+      }
+    }
     await authStore.refreshUser({ force: true });
+    window.dispatchEvent(new CustomEvent('arivu:core-modules-updated'));
   } catch (err) {
     console.warn('[AppManagement] Failed to refresh entitlement caches:', err);
   }
@@ -333,18 +350,12 @@ const handleEnable = async (app) => {
     });
 
     if (response.success) {
-      if (authStore.organization && Array.isArray(response.data?.enabledApps)) {
-        authStore.organization = {
-          ...authStore.organization,
-          enabledApps: response.data.enabledApps,
-        };
-      }
       await Promise.all([
         fetchApplications({ bypassCache: true }),
         fetchCapabilities(),
         fetchOrganization(),
       ]);
-      await syncAppEntitlementCaches();
+      await syncAppEntitlementCaches({ enabledApps: response.data?.enabledApps });
     } else {
       error.value = response.message || t('settings.settingsAppMgmtEnableFailed');
     }
@@ -386,18 +397,12 @@ const handleDisable = async (app) => {
     });
 
     if (response.success) {
-      if (authStore.organization && Array.isArray(response.data?.enabledApps)) {
-        authStore.organization = {
-          ...authStore.organization,
-          enabledApps: response.data.enabledApps,
-        };
-      }
       await Promise.all([
         fetchApplications({ bypassCache: true }),
         fetchCapabilities(),
         fetchOrganization(),
       ]);
-      await syncAppEntitlementCaches();
+      await syncAppEntitlementCaches({ enabledApps: response.data?.enabledApps });
     } else {
       error.value = response.message || t('settings.settingsAppMgmtDisableFailed');
     }

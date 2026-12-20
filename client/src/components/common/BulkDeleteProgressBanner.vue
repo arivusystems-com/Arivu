@@ -27,16 +27,15 @@
         </div>
         <div class="mt-3 h-2 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
           <div
+            v-if="bulkDeleteStore.progressIndeterminate"
+            class="bulk-delete-indeterminate-bar h-full w-1/3 rounded-full"
+            :class="bulkDeleteStore.operation === 'update' ? 'bg-indigo-600' : 'bg-red-600'"
+          />
+          <div
+            v-else
             class="h-full rounded-full transition-all duration-300 ease-out"
-            :class="[
-              bulkDeleteStore.operation === 'update' ? 'bg-indigo-600' : 'bg-red-600',
-              { 'animate-pulse': bulkDeleteStore.progressIndeterminate },
-            ]"
-            :style="{
-              width: bulkDeleteStore.progressIndeterminate
-                ? '35%'
-                : `${bulkDeleteStore.progressPercent}%`
-            }"
+            :class="bulkDeleteStore.operation === 'update' ? 'bg-indigo-600' : 'bg-red-600'"
+            :style="{ width: `${bulkDeleteStore.progressPercent}%` }"
           />
         </div>
         <p class="mt-2 text-[11px] text-gray-500 dark:text-gray-400">
@@ -93,3 +92,27 @@ async function requestCancel() {
   }
 }
 </script>
+
+<style scoped>
+@keyframes bulk-delete-indeterminate {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
+}
+
+.bulk-delete-indeterminate-bar {
+  animation: bulk-delete-indeterminate 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bulk-delete-indeterminate-bar {
+    animation: none;
+    width: 40%;
+    margin-inline: auto;
+    opacity: 0.7;
+  }
+}
+</style>

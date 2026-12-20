@@ -116,6 +116,7 @@ export type AstraSurface =
   | 'email_meeting_assist'
   | 'side_panel'
   | 'astra-studio'
+  | 'process-designer'
 
 export function captureAstraAskInvoked(props: {
   surface: AstraSurface

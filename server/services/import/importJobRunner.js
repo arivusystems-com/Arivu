@@ -3,6 +3,7 @@ const { iterateCsvRows } = require('./importCsvReader');
 const { deleteImportArtifacts } = require('./importCsvStorage');
 const {
   createResultsAccumulator,
+  pushError,
   getRowProcessor,
   buildCrmOrganizationQuery,
   buildOrganizationImportContext,
@@ -10,6 +11,7 @@ const {
 } = require('./importRowProcessors');
 const { buildImportLookupContext } = require('./importLookupResolver');
 const {
+  outcomeSum,
   finalizeImportHistory,
   markImportHistoryFailed,
   flushImportCheckpoint,
@@ -93,6 +95,7 @@ function hydrateResultsFromRecord(importRecord) {
   results.skipped = importRecord.stats?.skipped || 0;
   results.failed = importRecord.stats?.failed || 0;
   results.errors = importRecord.importErrors || [];
+  results.errorBuffer = [];
   results.createdIds = importRecord.recordIds?.created || [];
   results.updatedIds = importRecord.recordIds?.updated || [];
   results.recordIdsTruncated = Boolean(importRecord.metadata?.recordIdsTruncated);
@@ -124,7 +127,16 @@ async function runImportJob(importHistoryId) {
     importRecord.module
   );
   const results = hydrateResultsFromRecord(importRecord);
-  const skipDataRows = importRecord.jobState?.lastProcessedRow || 0;
+  const accountedRows = outcomeSum(results);
+  const claimedSkip = importRecord.jobState?.lastProcessedRow || 0;
+  // Never skip past rows we have outcome counters for (avoids permanent gaps on bad resume).
+  const skipDataRows = Math.min(claimedSkip, accountedRows);
+  if (claimedSkip > accountedRows) {
+    console.warn(
+      '[importJobRunner] resume cursor ahead of counters; clamping skip',
+      { importHistoryId, claimedSkip, accountedRows }
+    );
+  }
   const totalRows = importRecord.stats?.total || importRecord.metadata?.totalRows || 0;
 
   try {
@@ -148,13 +160,13 @@ async function runImportJob(importHistoryId) {
         });
       } catch (error) {
         results.failed += 1;
-        if (results.errors.length < 500) {
-          results.errors.push({ row: rowNumber, error: error.message });
-        }
+        pushError(results, rowNumber, error.message);
       }
 
       if (shouldFlushProgress(dataRowIndex, totalRows)) {
-        await flushImportCheckpoint(importHistoryId, results, dataRowIndex);
+        await flushImportCheckpoint(importHistoryId, results, dataRowIndex, {
+          organizationId: importRecord.organizationId,
+        });
       }
 
       if (dataRowIndex % IMPORT_BATCH_SIZE === 0) {
@@ -163,7 +175,9 @@ async function runImportJob(importHistoryId) {
     }
 
     const processingTime = Date.now() - startTime;
-    await finalizeImportHistory(importHistoryId, results, processingTime);
+    await finalizeImportHistory(importHistoryId, results, processingTime, {
+      organizationId: importRecord.organizationId,
+    });
 
     if (importRecord.metadata?.deleteFileAfterImport !== false) {
       await deleteImportArtifacts(importRecord.storagePath);
@@ -172,7 +186,9 @@ async function runImportJob(importHistoryId) {
     return ImportHistory.findById(importHistoryId);
   } catch (error) {
     console.error('[importJobRunner] job failed:', importHistoryId, error);
-    await markImportHistoryFailed(importHistoryId, error.message, Date.now() - startTime);
+    await markImportHistoryFailed(importHistoryId, error.message, Date.now() - startTime, {
+      organizationId: importRecord.organizationId,
+    });
     throw error;
   }
 }

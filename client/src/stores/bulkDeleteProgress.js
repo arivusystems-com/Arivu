@@ -25,8 +25,9 @@ export const useBulkDeleteProgressStore = defineStore('bulkDeleteProgress', () =
     return Math.min(100, Math.round((Number(processed.value || 0) / t) * 100));
   });
 
+  /** True only when total is unknown — not when processed is still 0 of a known total. */
   const progressIndeterminate = computed(
-    () => active.value && Number(total.value) > 0 && Number(processed.value) === 0
+    () => active.value && Number(total.value) <= 0
   );
 
   function start({

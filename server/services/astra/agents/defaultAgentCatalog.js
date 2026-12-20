@@ -184,7 +184,14 @@ const CATALOG_META = [
     title: 'Process Intelligence Agent',
     description:
       'Designs and optimizes Platform processes and automations; publish/activate requires confirmation.',
-    tools: [...READ_CORE, 'automation.list', 'workflow.run', 'playbook.run'],
+    tools: [
+      ...READ_CORE,
+      'automation.list',
+      'workflow.run',
+      'playbook.run',
+      'process.design.propose',
+      'process.design.apply',
+    ],
     autonomy: 'confirm',
     role: 'specialist',
   },

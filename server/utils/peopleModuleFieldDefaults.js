@@ -135,8 +135,115 @@ function getPeopleParticipationStatusModuleFields() {
   return [getLeadStatusModuleField(), getContactStatusModuleField()];
 }
 
+/** Canonical People virtual SALES role field (Settings dataType must stay Picklist). */
+function getSalesTypeModuleField(overrides = {}) {
+  return {
+    key: 'sales_type',
+    label: 'Sales Type',
+    dataType: 'Picklist',
+    keyField: false,
+    required: false,
+    options: ['Lead', 'Contact'],
+    defaultValue: null,
+    visibility: { list: true, detail: true },
+    owner: 'platform',
+    context: 'sales',
+    isVirtual: true,
+    appKey: 'SALES',
+    filterable: true,
+    filterType: 'multi-select',
+    filterPriority: 2,
+    dependencies: [],
+    validations: [],
+    lookupSettings: null,
+    index: false,
+    placeholder: '',
+    order: 0,
+    ...overrides,
+  };
+}
+
+/** Canonical People virtual HELPDESK role field. */
+function getHelpdeskRoleModuleField(overrides = {}) {
+  return {
+    key: 'helpdesk_role',
+    label: 'Helpdesk Type',
+    dataType: 'Picklist',
+    keyField: false,
+    required: false,
+    options: ['Customer', 'Agent'],
+    defaultValue: null,
+    visibility: { list: true, detail: true },
+    owner: 'platform',
+    context: 'helpdesk',
+    isVirtual: true,
+    appKey: 'HELPDESK',
+    filterable: true,
+    filterType: 'multi-select',
+    filterPriority: 2,
+    dependencies: [],
+    validations: [],
+    lookupSettings: null,
+    index: false,
+    placeholder: '',
+    order: 0,
+    ...overrides,
+  };
+}
+
+function getPeopleVirtualParticipationRoleFields() {
+  return [getSalesTypeModuleField(), getHelpdeskRoleModuleField()];
+}
+
 function hasConfiguredPicklistOptions(options) {
   return Array.isArray(options) && options.length > 0;
+}
+
+/**
+ * Ensure sales_type / helpdesk_role exist as Picklist virtual fields.
+ * Heals legacy defs that omitted dataType (blank Type in Field Config).
+ */
+function ensurePeopleVirtualParticipationRoleFields(fields) {
+  if (!Array.isArray(fields)) return fields;
+
+  const out = fields.map((f) => ({ ...f }));
+  const specs = [
+    { canonical: 'sales_type', factory: getSalesTypeModuleField },
+    { canonical: 'helpdesk_role', factory: getHelpdeskRoleModuleField },
+  ];
+
+  for (const { canonical, factory } of specs) {
+    const idx = out.findIndex((f) => fieldKeyCanonical(f?.key) === fieldKeyCanonical(canonical));
+    const defaults = factory();
+
+    if (idx === -1) {
+      out.push(defaults);
+      continue;
+    }
+
+    const existing = out[idx];
+    out[idx] = {
+      ...defaults,
+      ...existing,
+      key: defaults.key,
+      label: existing.label || defaults.label,
+      dataType: 'Picklist',
+      isVirtual: true,
+      appKey: existing.appKey || defaults.appKey,
+      context: normalizeParticipationFieldContext(existing).context || defaults.context,
+      owner: existing.owner || defaults.owner,
+      options: hasConfiguredPicklistOptions(existing.options)
+        ? existing.options
+        : [...defaults.options],
+      visibility: existing.visibility || defaults.visibility,
+      filterable: existing.filterable ?? defaults.filterable,
+      filterType: existing.filterType || defaults.filterType,
+      filterPriority:
+        existing.filterPriority != null ? existing.filterPriority : defaults.filterPriority,
+    };
+  }
+
+  return dedupeFieldsByKey(out);
 }
 
 /**
@@ -193,6 +300,10 @@ module.exports = {
   getLeadStatusModuleField,
   getContactStatusModuleField,
   getPeopleParticipationStatusModuleFields,
+  getSalesTypeModuleField,
+  getHelpdeskRoleModuleField,
+  getPeopleVirtualParticipationRoleFields,
+  ensurePeopleVirtualParticipationRoleFields,
   ensurePeopleParticipationStatusFields,
   normalizeParticipationFieldContext,
 };

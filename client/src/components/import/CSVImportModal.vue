@@ -223,9 +223,13 @@
         </div>
       </header>
 
-      <!-- Body (fixed modal height — content scrolls here) -->
-      <div ref="importModalBodyRef" class="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
-        <div class="min-h-full">
+      <!-- Body (fixed modal height — content scrolls here; results step fills remaining height) -->
+      <div
+        ref="importModalBodyRef"
+        class="min-h-0 flex-1 px-4 py-4 sm:px-5"
+        :class="importResults ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'"
+      >
+        <div :class="importResults ? 'flex min-h-0 flex-1 flex-col' : 'min-h-full'">
           <p
             v-if="!importResults && currentStepDescription"
             class="mb-3 text-xs leading-relaxed text-gray-500 dark:text-gray-400"
@@ -986,22 +990,178 @@
                 <div class="h-full rounded-full bg-indigo-600 transition-all" :style="{ width: `${importProgressPercent}%` }" />
               </div>
               <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <div
+                <button
                   v-for="metric in importProgressMetrics"
                   :key="metric.key"
-                  class="rounded-lg border border-gray-200 px-2 py-2.5 text-center dark:border-gray-700"
+                  type="button"
+                  class="rounded-lg border px-2 py-2.5 text-center transition-shadow"
+                  :class="progressMetricButtonClass(metric)"
+                  :disabled="metric.rawCount === 0"
+                  :aria-pressed="selectedProgressRecordType === metric.key"
+                  @click="viewProgressRecords(metric.key)"
                 >
-                  <p class="text-lg font-semibold text-gray-900 dark:text-white">{{ metric.value }}</p>
+                  <p class="text-lg font-semibold" :class="metric.valueClass">{{ metric.value }}</p>
                   <p class="text-[11px] text-gray-500">{{ metric.label }}</p>
+                </button>
+              </div>
+
+              <div
+                v-if="showProgressRecordsView"
+                ref="progressRecordsPanelRef"
+                class="rounded-xl border-2 border-indigo-500 bg-white p-4 text-left shadow-sm dark:bg-gray-800"
+              >
+                <div class="mb-3 flex items-center justify-between gap-2">
+                  <h3 class="text-sm font-bold text-gray-900 dark:text-white">{{ progressRecordsViewTitle }}</h3>
+                  <button
+                    type="button"
+                    class="rounded p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                    :aria-label="t('actions.close')"
+                    @click="closeProgressRecordsView"
+                  >
+                    <XMarkIcon class="h-5 w-5" />
+                  </button>
+                </div>
+
+                <div
+                  v-if="selectedProgressRecordType === 'created' || selectedProgressRecordType === 'updated'"
+                  class="space-y-3"
+                >
+                  <p class="text-sm text-gray-600 dark:text-gray-400">
+                    {{ t('import.importDetailRecordsWereDuring', {
+                      count: importProgress[selectedProgressRecordType] || 0,
+                      action: selectedProgressRecordType,
+                    }) }}
+                  </p>
+                  <div v-if="loadingProgressRecords" class="flex items-center justify-center py-8">
+                    <div class="h-8 w-8 animate-spin rounded-full border-b-2 border-indigo-600" />
+                  </div>
+                  <div v-else-if="progressDisplayRecords.length > 0" class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+                      <thead class="bg-gray-50 dark:bg-gray-700">
+                        <tr>
+                          <th
+                            v-for="header in progressTableHeaders"
+                            :key="header"
+                            class="px-3 py-2 text-left text-xs font-medium uppercase text-gray-500 dark:text-gray-300"
+                          >
+                            {{ header }}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-800">
+                        <tr
+                          v-for="record in progressDisplayRecords"
+                          :key="record._id"
+                          class="hover:bg-gray-50 dark:hover:bg-gray-700"
+                        >
+                          <td
+                            v-for="header in progressTableHeaders"
+                            :key="header"
+                            class="px-3 py-2 text-xs text-gray-900 dark:text-white"
+                          >
+                            {{ getProgressRecordValue(record, header) }}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <div v-else class="py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+                    {{ t('import.importDetailUnableToFetchRecordsTheyMay') }}
+                  </div>
+                  <div
+                    v-if="!loadingProgressRecords && progressRecordsPagination.totalPages > 1"
+                    class="flex items-center justify-between border-t border-gray-200 pt-3 dark:border-gray-700"
+                  >
+                    <p class="text-xs text-gray-500 dark:text-gray-400">
+                      {{ t('import.importDetailRecordsPagination', {
+                        from: progressRecordsPageFrom,
+                        to: progressRecordsPageTo,
+                        total: progressRecordsPagination.total,
+                      }) }}
+                    </p>
+                    <div class="flex items-center gap-2">
+                      <button
+                        type="button"
+                        class="rounded border border-gray-300 px-3 py-1 text-xs font-medium disabled:opacity-50 dark:border-gray-600"
+                        :disabled="progressRecordsPagination.currentPage <= 1"
+                        @click="goToProgressRecordsPage(progressRecordsPagination.currentPage - 1)"
+                      >
+                        {{ t('actions.previous') }}
+                      </button>
+                      <span class="text-xs text-gray-600 dark:text-gray-400">
+                        {{ progressRecordsPagination.currentPage }} / {{ progressRecordsPagination.totalPages }}
+                      </span>
+                      <button
+                        type="button"
+                        class="rounded border border-gray-300 px-3 py-1 text-xs font-medium disabled:opacity-50 dark:border-gray-600"
+                        :disabled="progressRecordsPagination.currentPage >= progressRecordsPagination.totalPages"
+                        @click="goToProgressRecordsPage(progressRecordsPagination.currentPage + 1)"
+                      >
+                        {{ t('actions.next') }}
+                      </button>
+                    </div>
+                  </div>
+                  <p
+                    v-if="progressRecordsIdsTruncated"
+                    class="text-xs text-amber-600 dark:text-amber-400"
+                  >
+                    {{ t('import.importDetailRecordIdsTruncated') }}
+                  </p>
+                </div>
+
+                <div v-else-if="selectedProgressRecordType === 'skipped'" class="space-y-3">
+                  <p class="text-sm text-gray-600 dark:text-gray-400">
+                    {{ t('import.importDetailRecordsWereDuring', {
+                      count: importProgress.skipped || 0,
+                      action: t('process.execSkipped').toLowerCase(),
+                    }) }}
+                  </p>
+                  <div class="rounded-lg border border-yellow-200 bg-yellow-50 p-3 dark:border-yellow-800 dark:bg-yellow-900/20">
+                    <div class="flex items-start gap-2">
+                      <ExclamationTriangleIcon class="mt-0.5 h-5 w-5 shrink-0 text-yellow-600 dark:text-yellow-400" />
+                      <div class="flex-1">
+                        <p class="text-sm font-medium text-yellow-800 dark:text-yellow-200">
+                          {{ t('import.importDetailRecordsSkipped') }}
+                        </p>
+                        <p class="mt-1 text-xs text-yellow-700 dark:text-yellow-300">
+                          {{ t('import.importDetailTheseRecordsWereSkippedBecauseThey') }}
+                          <span v-if="shouldCheckDuplicates">
+                            {{ t('import.importDetailCheckedOn') }}
+                            <strong>{{ duplicateCheckFields.join(', ') || t('import.importDetailDefaultFields') }}</strong>.
+                          </span>
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div v-else-if="selectedProgressRecordType === 'failed'" class="space-y-3">
+                  <p class="text-sm text-gray-600 dark:text-gray-400">
+                    {{ t('import.importDetailRecordsFailedDuring', { count: importProgress.failed || 0 }) }}
+                  </p>
+                  <ImportErrorsPanel
+                    :errors="progressErrors"
+                    :loading="loadingProgressErrors"
+                    :search="progressErrorsSearch"
+                    :pagination="progressErrorsPagination"
+                    :page-from="progressErrorsPageFrom"
+                    :page-to="progressErrorsPageTo"
+                    :incomplete="progressErrorsIncomplete"
+                    :failed-total="importProgress.failed || 0"
+                    :stored-total="progressErrorsStoredTotal"
+                    @update:search="onProgressErrorsSearchInput"
+                    @page="goToProgressErrorsPage"
+                  />
                 </div>
               </div>
+
               <p v-if="activeImportId" class="text-center text-xs text-gray-500">{{ t('import.importCloseRunsInBackground') }}</p>
               <p v-else class="text-center text-xs text-gray-500">{{ t('import.cSVImportModalThisMayTakeAMoment') }}</p>
             </div>
 
-            <div v-else-if="importResults" class="space-y-4">
+            <div v-else-if="importResults" class="flex min-h-0 flex-1 flex-col gap-4">
               <div
-                class="rounded-lg border px-4 py-3"
+                class="shrink-0 rounded-lg border px-4 py-3"
                 :class="importResultBannerClass"
               >
                 <p class="text-sm font-semibold text-gray-900 dark:text-white">{{ importResultSummary.title }}</p>
@@ -1009,7 +1169,7 @@
                 <p v-if="importResults.skipped > 0" class="mt-2 text-xs text-gray-500">{{ t('import.importResultsSkippedHint') }}</p>
               </div>
 
-              <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div class="grid shrink-0 grid-cols-2 gap-2 sm:grid-cols-4">
                 <div
                   v-for="metric in importResultMetrics"
                   :key="metric.key"
@@ -1020,15 +1180,44 @@
                 </div>
               </div>
 
-              <div v-if="displayedImportErrors.length" class="rounded-lg border border-red-200 dark:border-red-800">
-                <p class="border-b border-red-200 px-3 py-2 text-xs font-medium text-red-800 dark:border-red-800 dark:text-red-200">
-                  {{ t('import.cSVImportModalImportErrors') }}
-                </p>
-                <ul class="custom-scrollbar max-h-36 divide-y divide-red-100 overflow-y-auto dark:divide-red-900/30">
-                  <li v-for="(error, index) in displayedImportErrors" :key="index" class="px-3 py-2 text-xs text-red-800 dark:text-red-200">
-                    {{ t('import.cSVImportModalImportRowError', { row: error.row }) }} {{ error.error }}
-                  </li>
-                </ul>
+              <div
+                v-if="(importResults.failed || 0) > 0"
+                class="flex min-h-0 flex-1 flex-col gap-2 rounded-lg border border-red-200 p-3 dark:border-red-800"
+              >
+                <div class="flex shrink-0 items-center justify-between gap-2">
+                  <p class="text-xs font-medium text-red-800 dark:text-red-200">
+                    {{ t('import.cSVImportModalImportErrors') }}
+                  </p>
+                  <p class="text-[11px] text-red-700 dark:text-red-300">
+                    {{ t('import.cSVImportModalErrorsShowing', {
+                      shown: modalErrorsPagination.total || modalErrors.length,
+                      failed: importResults.failed || 0,
+                    }) }}
+                  </p>
+                </div>
+                <ImportErrorsPanel
+                  class="min-h-0 flex-1"
+                  fill-height
+                  :errors="modalErrors"
+                  :loading="loadingModalErrors"
+                  :search="modalErrorsSearch"
+                  :pagination="modalErrorsPagination"
+                  :page-from="modalErrorsPageFrom"
+                  :page-to="modalErrorsPageTo"
+                  :incomplete="modalErrorsIncomplete"
+                  :failed-total="importResults.failed || 0"
+                  :stored-total="modalErrorsStoredTotal"
+                  @update:search="onModalErrorsSearchInput"
+                  @page="goToModalErrorsPage"
+                />
+                <button
+                  v-if="importResults.importId"
+                  type="button"
+                  class="shrink-0 text-left text-xs font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400"
+                  @click="openImportDetailFromResults"
+                >
+                  {{ t('import.importDetailViewAllErrors') }}
+                </button>
               </div>
             </div>
           </div>
@@ -1119,6 +1308,7 @@ import {
   CheckCircleIcon,
   ChevronDownIcon,
   ClipboardDocumentCheckIcon,
+  ExclamationTriangleIcon,
   InformationCircleIcon,
   XMarkIcon,
 } from '@heroicons/vue/24/outline';
@@ -1126,7 +1316,9 @@ import { CheckIcon } from '@heroicons/vue/24/solid';
 import HeadlessCheckbox from '@/components/ui/HeadlessCheckbox.vue';
 import HeadlessSelect from '@/components/ui/HeadlessSelect.vue';
 import ImportFieldDefaultValueInput from '@/components/import/ImportFieldDefaultValueInput.vue';
+import ImportErrorsPanel from '@/components/import/ImportErrorsPanel.vue';
 import { useImportModuleFields } from '@/composables/useImportModuleFields';
+import { useTabs } from '@/composables/useTabs';
 import { downloadImportTemplate, formatImportFileSize } from '@/utils/importTemplateUtils';
 import {
   shouldStageCsvUpload,
@@ -1148,12 +1340,13 @@ import { getModuleLabelKey } from '@/utils/navigationLabels';
 import { useAuthStore } from '@/stores/auth';
 import { ref, reactive, computed, watch, toRef, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import apiClient from '@/utils/apiClient';
-import { formatNumber } from '@/utils/localeFormat';
+import { formatNumber, formatUserDate } from '@/utils/localeFormat';
+import { formatCurrencyValue, resolveOrgCurrencyCode } from '@/utils/currencyOptions';
 
 const authStore = useAuthStore();
+const { openTab } = useTabs();
 
 const IMPORT_MAX_ROWS = Number(import.meta.env.VITE_IMPORT_MAX_ROWS || 1000000);
-const DISPLAYED_IMPORT_ERROR_LIMIT = 100;
 const VIRTUAL_COLUMN_PREFIX = '__import_virtual__:';
 
 const props = defineProps({
@@ -1746,12 +1939,297 @@ const formattedImportTotal = computed(() =>
 const importProgressMetrics = computed(() => {
   const progress = importProgress.value;
   return [
-    { key: 'created', value: formatNumber(progress.created || 0), label: t('forms.hubColCreated') },
-    { key: 'updated', value: formatNumber(progress.updated || 0), label: t('import.cSVImportModalUpdated') },
-    { key: 'skipped', value: formatNumber(progress.skipped || 0), label: t('import.importResultsSkipped') },
-    { key: 'failed', value: formatNumber(progress.failed || 0), label: t('process.execFailed') },
+    {
+      key: 'created',
+      rawCount: progress.created || 0,
+      value: formatNumber(progress.created || 0),
+      label: t('forms.hubColCreated'),
+      valueClass: 'text-green-600 dark:text-green-400',
+    },
+    {
+      key: 'updated',
+      rawCount: progress.updated || 0,
+      value: formatNumber(progress.updated || 0),
+      label: t('import.cSVImportModalUpdated'),
+      valueClass: 'text-blue-600 dark:text-blue-400',
+    },
+    {
+      key: 'skipped',
+      rawCount: progress.skipped || 0,
+      value: formatNumber(progress.skipped || 0),
+      label: t('import.importResultsSkipped'),
+      valueClass: 'text-yellow-600 dark:text-yellow-400',
+    },
+    {
+      key: 'failed',
+      rawCount: progress.failed || 0,
+      value: formatNumber(progress.failed || 0),
+      label: t('process.execFailed'),
+      valueClass: 'text-red-600 dark:text-red-400',
+    },
   ];
 });
+
+const showProgressRecordsView = ref(false);
+const selectedProgressRecordType = ref(null);
+const progressRecordsPanelRef = ref(null);
+const loadingProgressRecords = ref(false);
+const progressDisplayRecords = ref([]);
+const progressRecordsPagination = ref({ currentPage: 1, totalPages: 1, total: 0, limit: 50 });
+const progressRecordsIdsTruncated = ref(false);
+const progressErrors = ref([]);
+const loadingProgressErrors = ref(false);
+const progressErrorsSearch = ref('');
+const progressErrorsPagination = ref({ currentPage: 1, totalPages: 1, total: 0, limit: 25 });
+const progressErrorsIncomplete = ref(false);
+const progressErrorsStoredTotal = ref(0);
+let progressErrorsSearchTimer = null;
+
+const progressRecordsPageFrom = computed(() => {
+  const { currentPage, limit, total } = progressRecordsPagination.value;
+  if (!total) return 0;
+  return (currentPage - 1) * limit + 1;
+});
+
+const progressRecordsPageTo = computed(() => {
+  const { currentPage, limit, total } = progressRecordsPagination.value;
+  return Math.min(currentPage * limit, total);
+});
+
+const progressErrorsPageFrom = computed(() => {
+  const { currentPage, limit, total } = progressErrorsPagination.value;
+  if (!total) return 0;
+  return (currentPage - 1) * limit + 1;
+});
+
+const progressErrorsPageTo = computed(() => {
+  const { currentPage, limit, total } = progressErrorsPagination.value;
+  return Math.min(currentPage * limit, total);
+});
+
+const progressRecordsViewTitle = computed(() => {
+  if (!selectedProgressRecordType.value) return '';
+  const type = selectedProgressRecordType.value;
+  const count = importProgress.value?.[type] || 0;
+  const typeLabel = type.charAt(0).toUpperCase() + type.slice(1);
+  return t('import.importDetailRecordsViewTitle', { type: typeLabel, count });
+});
+
+const progressTableHeaders = computed(() => {
+  const headers = {
+    contacts: ['Name', 'Email', 'Phone', 'Company', 'Created At'],
+    deals: ['Name', 'Amount', 'Stage', 'Status', 'Expected Close', 'Created At'],
+    tasks: ['Title', 'Status', 'Priority', 'Due Date', 'Assigned To', 'Created At'],
+    organizations: ['Name', 'Industry', 'Website', 'Phone', 'Created At'],
+    cases: ['Case ID', 'Title', 'Status', 'Priority', 'Created At'],
+    items: ['Item Code', 'Name', 'Type', 'Selling Price', 'Created At'],
+  };
+  return headers[importModuleKey.value] || [];
+});
+
+function progressMetricButtonClass(metric) {
+  const selected = selectedProgressRecordType.value === metric.key && showProgressRecordsView.value;
+  if (metric.rawCount === 0) {
+    return 'cursor-not-allowed border-gray-200 opacity-50 dark:border-gray-700';
+  }
+  if (selected) {
+    return 'cursor-pointer border-indigo-500 shadow-md ring-1 ring-indigo-500 dark:border-indigo-400';
+  }
+  return 'cursor-pointer border-gray-200 hover:shadow-md dark:border-gray-700';
+}
+
+function resetProgressRecordsState() {
+  showProgressRecordsView.value = false;
+  selectedProgressRecordType.value = null;
+  progressDisplayRecords.value = [];
+  progressRecordsIdsTruncated.value = false;
+  progressRecordsPagination.value = { currentPage: 1, totalPages: 1, total: 0, limit: 50 };
+  progressErrors.value = [];
+  progressErrorsSearch.value = '';
+  progressErrorsPagination.value = { currentPage: 1, totalPages: 1, total: 0, limit: 25 };
+  progressErrorsIncomplete.value = false;
+  progressErrorsStoredTotal.value = 0;
+  if (progressErrorsSearchTimer) {
+    clearTimeout(progressErrorsSearchTimer);
+    progressErrorsSearchTimer = null;
+  }
+}
+
+function closeProgressRecordsView() {
+  resetProgressRecordsState();
+}
+
+async function fetchProgressRecords(type, page = 1) {
+  const importId = activeImportId.value;
+  if (!importId || (type !== 'created' && type !== 'updated')) return;
+
+  loadingProgressRecords.value = true;
+  progressDisplayRecords.value = [];
+  try {
+    const limit = progressRecordsPagination.value.limit;
+    const response = await apiClient.get(
+      `/imports/${importId}/records/${type}?page=${page}&limit=${limit}`
+    );
+    if (response.success) {
+      progressDisplayRecords.value = response.data || [];
+      if (response.pagination) {
+        progressRecordsPagination.value = {
+          currentPage: response.pagination.currentPage,
+          totalPages: response.pagination.totalPages,
+          total: response.pagination.total,
+          limit: response.pagination.limit,
+        };
+      }
+      progressRecordsIdsTruncated.value = Boolean(response.meta?.idsTruncated);
+    }
+  } catch (err) {
+    console.error('Error fetching progress import records:', err);
+    progressDisplayRecords.value = [];
+  } finally {
+    loadingProgressRecords.value = false;
+  }
+}
+
+function goToProgressRecordsPage(page) {
+  if (!selectedProgressRecordType.value || page < 1 || page > progressRecordsPagination.value.totalPages) return;
+  fetchProgressRecords(selectedProgressRecordType.value, page);
+}
+
+async function fetchProgressErrors(page = 1) {
+  const importId = activeImportId.value;
+  const failed = importProgress.value.failed || 0;
+  if (!importId || failed === 0) {
+    progressErrors.value = [];
+    progressErrorsPagination.value = { currentPage: 1, totalPages: 1, total: 0, limit: 25 };
+    progressErrorsIncomplete.value = false;
+    progressErrorsStoredTotal.value = 0;
+    return;
+  }
+
+  loadingProgressErrors.value = true;
+  try {
+    const limit = progressErrorsPagination.value.limit || 25;
+    const q = encodeURIComponent(progressErrorsSearch.value.trim());
+    const response = await apiClient.get(
+      `/imports/${importId}/errors?page=${page}&limit=${limit}&q=${q}`
+    );
+    if (response.success) {
+      progressErrors.value = response.data || [];
+      if (response.pagination) {
+        progressErrorsPagination.value = {
+          currentPage: response.pagination.currentPage,
+          totalPages: response.pagination.totalPages,
+          total: response.pagination.total,
+          limit: response.pagination.limit,
+        };
+      }
+      progressErrorsStoredTotal.value = Number(response.meta?.storedTotal || 0);
+      progressErrorsIncomplete.value = response.meta?.complete === false;
+    }
+  } catch (err) {
+    console.error('Error fetching progress import errors:', err);
+    progressErrors.value = [];
+  } finally {
+    loadingProgressErrors.value = false;
+  }
+}
+
+function goToProgressErrorsPage(page) {
+  if (page < 1 || page > progressErrorsPagination.value.totalPages) return;
+  fetchProgressErrors(page);
+}
+
+function onProgressErrorsSearchInput(value) {
+  progressErrorsSearch.value = value;
+  if (progressErrorsSearchTimer) clearTimeout(progressErrorsSearchTimer);
+  progressErrorsSearchTimer = setTimeout(() => {
+    progressErrorsPagination.value = { ...progressErrorsPagination.value, currentPage: 1 };
+    fetchProgressErrors(1);
+  }, 300);
+}
+
+function getProgressRecordValue(record, header) {
+  const module = importModuleKey.value;
+  const fieldMap = {
+    contacts: {
+      Name: (r) => `${r.first_name || r.firstName || ''} ${r.last_name || r.lastName || ''}`.trim() || 'N/A',
+      Email: (r) => r.email || 'N/A',
+      Phone: (r) => r.phone || 'N/A',
+      Company: (r) => r.company || 'N/A',
+      'Created At': (r) => formatUserDate(r.createdAt) || 'N/A',
+    },
+    deals: {
+      Name: (r) => r.name || 'N/A',
+      Amount: (r) => (r.amount ? formatCurrencyValue(r.amount, { currencyCode: resolveOrgCurrencyCode() }) : 'N/A'),
+      Stage: (r) => r.stage || 'N/A',
+      Status: (r) => r.status || 'N/A',
+      'Expected Close': (r) => (r.expectedCloseDate ? formatUserDate(r.expectedCloseDate) : 'N/A'),
+      'Created At': (r) => formatUserDate(r.createdAt) || 'N/A',
+    },
+    tasks: {
+      Title: (r) => r.title || 'N/A',
+      Status: (r) => r.status || 'N/A',
+      Priority: (r) => r.priority || 'N/A',
+      'Due Date': (r) => (r.dueDate ? formatUserDate(r.dueDate) : 'N/A'),
+      'Assigned To': (r) => (
+        r.assignedTo
+          ? `${r.assignedTo.firstName || ''} ${r.assignedTo.lastName || ''}`.trim()
+          : 'N/A'
+      ),
+      'Created At': (r) => formatUserDate(r.createdAt) || 'N/A',
+    },
+    organizations: {
+      Name: (r) => r.name || 'N/A',
+      Industry: (r) => r.industry || 'N/A',
+      Website: (r) => r.website || 'N/A',
+      Phone: (r) => r.phone || 'N/A',
+      'Created At': (r) => formatUserDate(r.createdAt) || 'N/A',
+    },
+    cases: {
+      'Case ID': (r) => r.caseId || 'N/A',
+      Title: (r) => r.title || 'N/A',
+      Status: (r) => r.status || 'N/A',
+      Priority: (r) => r.priority || 'N/A',
+      'Created At': (r) => formatUserDate(r.createdAt) || 'N/A',
+    },
+    items: {
+      'Item Code': (r) => r.item_code || 'N/A',
+      Name: (r) => r.item_name || 'N/A',
+      Type: (r) => r.item_type || 'N/A',
+      'Selling Price': (r) => (
+        r.selling_price != null
+          ? formatCurrencyValue(r.selling_price, { currencyCode: r.currency || resolveOrgCurrencyCode() })
+          : 'N/A'
+      ),
+      'Created At': (r) => formatUserDate(r.createdAt) || 'N/A',
+    },
+  };
+
+  const moduleFields = fieldMap[module];
+  if (!moduleFields || !moduleFields[header]) return 'N/A';
+  return moduleFields[header](record);
+}
+
+async function viewProgressRecords(type) {
+  const count = importProgress.value?.[type] || 0;
+  if (count === 0 || !activeImportId.value) return;
+
+  selectedProgressRecordType.value = type;
+  showProgressRecordsView.value = true;
+  progressRecordsPagination.value = { currentPage: 1, totalPages: 1, total: 0, limit: 50 };
+  progressRecordsIdsTruncated.value = false;
+
+  if (type === 'created' || type === 'updated') {
+    await fetchProgressRecords(type, 1);
+  } else if (type === 'failed') {
+    progressErrorsSearch.value = '';
+    progressErrorsPagination.value = { currentPage: 1, totalPages: 1, total: 0, limit: 25 };
+    await fetchProgressErrors(1);
+  }
+
+  await nextTick();
+  progressRecordsPanelRef.value?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+}
 
 const importResultSummary = computed(() => {
   const r = importResults.value;
@@ -2072,8 +2550,103 @@ const importResultMetrics = computed(() => {
   ];
 });
 
-const displayedImportErrors = computed(() =>
-  (importResults.value?.errors || []).slice(0, DISPLAYED_IMPORT_ERROR_LIMIT)
+const modalErrors = ref([]);
+const loadingModalErrors = ref(false);
+const modalErrorsSearch = ref('');
+const modalErrorsPagination = ref({ currentPage: 1, totalPages: 1, total: 0, limit: 25 });
+const modalErrorsIncomplete = ref(false);
+const modalErrorsStoredTotal = ref(0);
+let modalErrorsSearchTimer = null;
+
+const modalErrorsPageFrom = computed(() => {
+  const { currentPage, limit, total } = modalErrorsPagination.value;
+  if (!total) return 0;
+  return (currentPage - 1) * limit + 1;
+});
+
+const modalErrorsPageTo = computed(() => {
+  const { currentPage, limit, total } = modalErrorsPagination.value;
+  return Math.min(currentPage * limit, total);
+});
+
+async function fetchModalImportErrors(page = 1) {
+  const importId = importResults.value?.importId;
+  const failed = importResults.value?.failed || 0;
+  if (!importId || failed === 0) {
+    modalErrors.value = importResults.value?.errors || [];
+    modalErrorsPagination.value = {
+      currentPage: 1,
+      totalPages: 1,
+      total: modalErrors.value.length,
+      limit: 25,
+    };
+    modalErrorsIncomplete.value = modalErrors.value.length < failed;
+    modalErrorsStoredTotal.value = modalErrors.value.length;
+    return;
+  }
+
+  loadingModalErrors.value = true;
+  try {
+    const limit = modalErrorsPagination.value.limit || 25;
+    const q = encodeURIComponent(modalErrorsSearch.value.trim());
+    const response = await apiClient.get(
+      `/imports/${importId}/errors?page=${page}&limit=${limit}&q=${q}`
+    );
+    if (response.success) {
+      modalErrors.value = response.data || [];
+      if (response.pagination) {
+        modalErrorsPagination.value = {
+          currentPage: response.pagination.currentPage,
+          totalPages: response.pagination.totalPages,
+          total: response.pagination.total,
+          limit: response.pagination.limit,
+        };
+      }
+      modalErrorsStoredTotal.value = Number(response.meta?.storedTotal || 0);
+      modalErrorsIncomplete.value = response.meta?.complete === false;
+    }
+  } catch (err) {
+    console.error('Error fetching modal import errors:', err);
+    modalErrors.value = importResults.value?.errors || [];
+  } finally {
+    loadingModalErrors.value = false;
+  }
+}
+
+function goToModalErrorsPage(page) {
+  if (page < 1 || page > modalErrorsPagination.value.totalPages) return;
+  fetchModalImportErrors(page);
+}
+
+function onModalErrorsSearchInput(value) {
+  modalErrorsSearch.value = value;
+  if (modalErrorsSearchTimer) clearTimeout(modalErrorsSearchTimer);
+  modalErrorsSearchTimer = setTimeout(() => {
+    modalErrorsPagination.value = { ...modalErrorsPagination.value, currentPage: 1 };
+    fetchModalImportErrors(1);
+  }, 300);
+}
+
+function openImportDetailFromResults() {
+  const importId = importResults.value?.importId;
+  if (!importId) return;
+  openTab(`/imports/${importId}`, {
+    title: t('import.importBackgroundTabTitle'),
+    icon: 'download',
+    insertAdjacent: true,
+  });
+  emit('close');
+}
+
+watch(
+  () => importResults.value?.importId,
+  (importId) => {
+    if (importId && (importResults.value?.failed || 0) > 0) {
+      modalErrorsSearch.value = '';
+      modalErrorsPagination.value = { currentPage: 1, totalPages: 1, total: 0, limit: 25 };
+      fetchModalImportErrors(1);
+    }
+  }
 );
 
 /** Composite presets (server-supported keys) plus any extra mapped module fields. */
@@ -2436,6 +3009,7 @@ function resetImportHeavyState() {
   duplicateData.value = null;
   importResults.value = null;
   stagingId.value = null;
+  resetProgressRecordsState();
 };
 
 const parseCSVLine = (line) => {
@@ -2567,7 +3141,7 @@ const performImport = async () => {
     updated: record.stats?.updated ?? 0,
     skipped: record.stats?.skipped ?? 0,
     failed: record.stats?.failed ?? 0,
-    errors: (record.importErrors ?? []).slice(0, DISPLAYED_IMPORT_ERROR_LIMIT),
+    errors: record.importErrors ?? [],
     importId: record._id,
   });
 
@@ -2584,6 +3158,7 @@ const performImport = async () => {
     step.value = 3;
     importProgress.value = { processed: 0, total: totalRows.value, created: 0, updated: 0, skipped: 0, failed: 0 };
     activeImportId.value = null;
+    resetProgressRecordsState();
 
     const { apiBase, importModule, supportsUpdate } = importModuleConfig.value;
     const endpoint = `${apiBase}/import/${importModule}`;
@@ -2654,8 +3229,12 @@ const performImport = async () => {
       const data = response.data || {};
       importResults.value = {
         ...data,
-        errors: (data.errors ?? []).slice(0, DISPLAYED_IMPORT_ERROR_LIMIT),
+        errors: data.errors ?? [],
+        importId: data.importId || data._id || importResults.value?.importId,
       };
+      if ((importResults.value.failed || 0) > 0) {
+        void fetchModalImportErrors(1);
+      }
     }
   } catch (error) {
     console.error('Error importing:', error);
@@ -2694,6 +3273,27 @@ watch(
   },
   { deep: true }
 );
+
+watch(
+  () => {
+    const type = selectedProgressRecordType.value;
+    if (!showProgressRecordsView.value || !type || !activeImportId.value) return null;
+    return importProgress.value?.[type] ?? 0;
+  },
+  (count, prev) => {
+    if (count == null || count === prev) return;
+    const type = selectedProgressRecordType.value;
+    if (type === 'created' || type === 'updated') {
+      void fetchProgressRecords(type, progressRecordsPagination.value.currentPage || 1);
+    } else if (type === 'failed') {
+      void fetchProgressErrors(progressErrorsPagination.value.currentPage || 1);
+    }
+  }
+);
+
+watch(showImportProgress, (inProgress) => {
+  if (!inProgress) resetProgressRecordsState();
+});
 
 watch(importResults, (results) => {
   if (!results) return;
@@ -2759,6 +3359,14 @@ onMounted(() => {
 onBeforeUnmount(() => {
   if (activeImportId.value) {
     activeImportsStore.releaseImportToBanner(activeImportId.value);
+  }
+  if (modalErrorsSearchTimer) {
+    clearTimeout(modalErrorsSearchTimer);
+    modalErrorsSearchTimer = null;
+  }
+  if (progressErrorsSearchTimer) {
+    clearTimeout(progressErrorsSearchTimer);
+    progressErrorsSearchTimer = null;
   }
   document.removeEventListener('keydown', onEscapeKey);
   unbindDuplicateFieldDropdownListeners();

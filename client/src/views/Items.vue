@@ -6,6 +6,7 @@
       module-key="items"
       app-key="PLATFORM"
       @create="openCreateModal"
+      @import="showImportModal = true"
       @export="exportItems"
       @row-click="handleRowClick"
       @edit="editItemFromList"
@@ -114,6 +115,13 @@
       @saved="handleItemSave"
     />
 
+    <CSVImportModal
+      v-if="showImportModal"
+      entity-type="Items"
+      @close="showImportModal = false"
+      @import-complete="handleImportComplete"
+    />
+
   </div>
 </template>
 
@@ -134,6 +142,7 @@ import ModuleList from '@/components/module-list/ModuleList.vue';
 import BadgeCell from '@/components/common/table/BadgeCell.vue';
 import DateCell from '@/components/common/table/DateCell.vue';
 import CreateRecordDrawer from '@/components/common/CreateRecordDrawer.vue';
+import CSVImportModal from '@/components/import/CSVImportModal.vue';
 import { formatCurrencyValue, resolveOrgCurrencyCode } from '@/utils/currencyOptions';
 import {
   CATALOG_LIFECYCLE_LABEL_KEYS,
@@ -152,6 +161,7 @@ function resolveItemTypeColor(value) {
 // State
 const moduleListRef = ref(null);
 const showFormModal = ref(false);
+const showImportModal = ref(false);
 const editingItem = ref(null);
 
 const refreshList = () => {
@@ -160,6 +170,11 @@ const refreshList = () => {
   } else {
     moduleListRef.value?.refresh?.();
   }
+};
+
+const handleImportComplete = () => {
+  showImportModal.value = false;
+  refreshList();
 };
 
 // Modal handlers

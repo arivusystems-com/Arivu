@@ -595,6 +595,9 @@ watch(
         shellTabsReady.value = true;
       }
       startTopBannersOffsetObserver();
+      void ensureShellModules().then(({ activeImportsStore }) => {
+        void activeImportsStore.init();
+      });
     }
   },
   { immediate: false }

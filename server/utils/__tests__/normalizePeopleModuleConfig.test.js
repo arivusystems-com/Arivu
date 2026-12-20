@@ -26,6 +26,7 @@ test('normalizePeopleModuleFields renames lone type to sales_type', () => {
   assert.equal(salesType.isVirtual, true);
   assert.equal(salesType.appKey, 'SALES');
   assert.equal(salesType.required, true);
+  assert.equal(salesType.dataType, 'Picklist');
   assert.ok(out.some((f) => f.key === 'lead_status'));
   assert.ok(out.some((f) => f.key === 'contact_status'));
 });
@@ -34,6 +35,41 @@ test('normalizePeopleModuleFields renames helpdesk_role label to Helpdesk Type',
   const fields = [{ key: 'helpdesk_role', label: 'Role', isVirtual: true, appKey: 'HELPDESK' }];
   const out = normalizePeopleModuleFields(fields);
   assert.equal(out.find((f) => f.key === 'helpdesk_role')?.label, 'Helpdesk Type');
+});
+
+test('normalizePeopleModuleFields heals sales_type missing dataType to Picklist', () => {
+  const fields = [
+    {
+      key: 'sales_type',
+      label: 'Sales Type',
+      filterable: true,
+      filterType: 'multi-select',
+      isVirtual: true,
+      appKey: 'SALES',
+    },
+  ];
+  const out = normalizePeopleModuleFields(fields);
+  const salesType = out.find((f) => f.key === 'sales_type');
+  assert.equal(salesType?.dataType, 'Picklist');
+  assert.deepEqual(salesType?.options, ['Lead', 'Contact']);
+  assert.equal(salesType?.isVirtual, true);
+  assert.equal(salesType?.appKey, 'SALES');
+});
+
+test('normalizePeopleModuleFields preserves tenant sales_type options while forcing Picklist', () => {
+  const fields = [
+    {
+      key: 'sales_type',
+      dataType: 'Text',
+      options: ['Lead', 'Partner'],
+      isVirtual: true,
+      appKey: 'SALES',
+    },
+  ];
+  const out = normalizePeopleModuleFields(fields);
+  const salesType = out.find((f) => f.key === 'sales_type');
+  assert.equal(salesType?.dataType, 'Picklist');
+  assert.deepEqual(salesType?.options, ['Lead', 'Partner']);
 });
 
 test('migratePeopleQuickCreateKeys maps type to sales_type and dedupes', () => {
@@ -71,7 +107,9 @@ test('normalizePeopleModuleFields upgrades legacy Text lead_status to Picklist',
     { key: 'lead_status', label: 'Lead Status', dataType: 'Text', options: [] },
   ];
   const out = normalizePeopleModuleFields(fields);
-  assert.equal(out.length, 2);
+  assert.ok(out.some((f) => f.key === 'sales_type'));
+  assert.ok(out.some((f) => f.key === 'helpdesk_role'));
+  assert.ok(out.some((f) => f.key === 'contact_status'));
   const lead = out.find((f) => String(f.key).toLowerCase() === 'lead_status');
   assert.equal(lead.dataType, 'Picklist');
   assert.ok(lead.options.length > 0);

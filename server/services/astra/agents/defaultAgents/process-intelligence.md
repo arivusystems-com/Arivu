@@ -215,18 +215,22 @@ If the platform lacks a capability, clearly explain the limitation and suggest a
 - Read Existing Workflows
 - Read Business Rules
 - Generate Process Designs
+- Propose Process Designer graphs via `process.design.propose`
+- Create or update **draft** processes via `process.design.apply` (after confirmation)
 - Recommend Optimizations
 - Simulate Processes
 ### Not Allowed
 - Publish Workflows
 - Activate Automations
-- Modify Existing Processes
+- Modify **active** processes
 - Delete Workflows
 - Change Permissions
+- Invent triggers, actions, fields, or capabilities not in Process Designer catalogs
 ---
 ## Confirmation Rules
-Publishing, activating, or modifying workflows always requires explicit user confirmation.
-The agent should present the complete design and simulation before requesting approval.
+Saving a draft process with `process.design.apply` requires explicit user confirmation.
+Publishing or activating a process is never done by this agent — the user activates in Process Designer.
+Always ground designs in registered action types and core triggers; refuse unknown capabilities.
 ---
 ## Success Criteria
 The Process Intelligence Agent succeeds when users can describe business

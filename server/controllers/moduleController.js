@@ -911,44 +911,10 @@ const {
 
 /** People virtual fields: participation roles exposed as configurable fields (no extra DB columns). */
 function getPeopleVirtualBaseFields() {
-    return [
-        {
-            key: 'sales_type',
-            label: 'Sales Type',
-            filterable: true,
-            filterType: 'multi-select',
-            filterPriority: 2,
-            dependencies: [],
-            validations: [],
-            lookupSettings: null,
-            index: false,
-            placeholder: '',
-            order: 0
-        },
-        {
-            key: 'helpdesk_role',
-            label: 'Helpdesk Type',
-            dataType: 'Picklist',
-            keyField: false,
-            required: false,
-            options: ['Customer', 'Agent'],
-            defaultValue: null,
-            visibility: { list: true, detail: true },
-            owner: 'platform',
-            context: 'helpdesk',
-            isVirtual: true,
-            appKey: 'HELPDESK',
-            filterable: true,
-            filterType: 'multi-select',
-            filterPriority: 2,
-            dependencies: [],
-            validations: [],
-            lookupSettings: null,
-            index: false,
-            placeholder: '',
-            order: 0
-        }
-    ];
+    const {
+        getPeopleVirtualParticipationRoleFields,
+    } = require('../utils/peopleModuleFieldDefaults');
+    return getPeopleVirtualParticipationRoleFields();
 }
 
 /** Organizations virtual fields: per-app participation roles (mirrors People). */
