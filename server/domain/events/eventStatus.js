@@ -363,6 +363,103 @@ function validateConfigurableValues(inputValues, eventTypeOrKey = null) {
   return { ok: true, values: merged };
 }
 
+/** Unique slug key for a newly-synced status label. */
+function slugStatusKey(label, takenKeys) {
+  const base =
+    String(label || 'status')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'status';
+  let key = base;
+  let n = 2;
+  while (takenKeys.has(key)) {
+    key = `${base}_${n++}`;
+  }
+  takenKeys.add(key);
+  return key;
+}
+
+/**
+ * Sync one type's resolved values with the union picklist edited in Field Config.
+ * - Label present in both: keep category/default, refresh color, unarchive.
+ * - Label missing from Field Config: archive it (unless in use by events, or it is
+ *   the only active value left in its category).
+ * - Label new to every type (`knownLabels`): append as a new value; category comes
+ *   from the legacy label map, defaulting to OPEN.
+ * Labels known only under other event types are left out of this type.
+ */
+function buildSyncedStatusValues(existingValues, incomingOptions, options = {}) {
+  const toLabelSet = (list) =>
+    new Set(
+      Array.from(list || []).map((l) => String(l || '').trim().toLowerCase()).filter(Boolean)
+    );
+  const knownLabels = toLabelSet(options.knownLabels);
+  const inUseLabels = toLabelSet(options.inUseLabels);
+
+  const incomingByLabel = new Map();
+  for (const opt of incomingOptions || []) {
+    const label = String(opt?.label || '').trim();
+    if (!label) continue;
+    const lower = label.toLowerCase();
+    if (!incomingByLabel.has(lower)) {
+      incomingByLabel.set(lower, { label, color: opt?.color || null });
+    }
+  }
+
+  const archivedBySync = [];
+  const next = (existingValues || []).map((v) => {
+    const lower = String(v.label || '').trim().toLowerCase();
+    const incoming = incomingByLabel.get(lower);
+    if (incoming) {
+      return { ...v, archived: false, color: incoming.color || v.color };
+    }
+    if (v.archived || inUseLabels.has(lower)) return { ...v };
+    archivedBySync.push(v.key);
+    return { ...v, archived: true };
+  });
+
+  // Keep at least one active value per category (domain invariant).
+  for (const category of STATUS_CATEGORIES) {
+    if (next.some((v) => v.category === category && !v.archived)) continue;
+    const restore = next.find(
+      (v) => archivedBySync.includes(v.key) && v.category === category
+    );
+    if (restore) restore.archived = false;
+  }
+
+  const takenKeys = new Set(next.map((v) => v.key));
+  const nextLabels = new Set(
+    next.map((v) => String(v.label || '').trim().toLowerCase())
+  );
+  for (const incoming of incomingByLabel.values()) {
+    const lower = incoming.label.toLowerCase();
+    if (nextLabels.has(lower) || knownLabels.has(lower)) continue;
+    const category = resolveStatusCategory(incoming.label);
+    const inCategory = next.filter((v) => v.category === category);
+    const order = inCategory.length
+      ? Math.max(...inCategory.map((v) => Number(v.order) || 0)) + 10
+      : category === 'OPEN'
+        ? 10
+        : category === 'DONE'
+          ? 110
+          : 210;
+    next.push({
+      key: slugStatusKey(incoming.label, takenKeys),
+      label: incoming.label,
+      category,
+      color: incoming.color || '#6366F1',
+      order,
+      isDefault: false,
+      isSystem: false,
+      archived: false,
+    });
+    nextLabels.add(lower);
+  }
+
+  return next;
+}
+
 module.exports = {
   STATUS_CATEGORIES,
   STATUS_CONFIGURABLE_TYPE_KEYS,
@@ -381,6 +478,7 @@ module.exports = {
   findValueByLabel,
   findDefaultForCategory,
   resolveStatusCategory,
+  buildSyncedStatusValues,
   isTerminalCategory,
   isOpenStatus,
   isDoneStatus,

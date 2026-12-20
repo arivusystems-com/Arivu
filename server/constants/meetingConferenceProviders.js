@@ -1,7 +1,7 @@
 /**
  * Canonical conference providers for Meeting events (Virtual / Hybrid).
  * Align values with AppointmentBookingConfig.meetingType where overlapping.
- * No "custom" / generic URL provider — paste join links under a named provider.
+ * Google Meet / Teams links are generated from the host calendar; Zoom and Other take a pasted join link.
  */
 const MEETING_CONFERENCE_PROVIDERS = Object.freeze([
   {
@@ -18,10 +18,18 @@ const MEETING_CONFERENCE_PROVIDERS = Object.freeze([
     value: 'zoom',
     label: 'Zoom',
     linkHosts: ['zoom.us', 'zoom.com']
+  },
+  {
+    value: 'other',
+    label: 'Other',
+    linkHosts: []
   }
 ]);
 
 const MEETING_CONFERENCE_PROVIDER_VALUES = MEETING_CONFERENCE_PROVIDERS.map((p) => p.value);
+
+/** Providers where the join link is entered manually (no auto-generated room). */
+const MANUAL_LINK_CONFERENCE_PROVIDERS = Object.freeze(['other']);
 
 function isValidMeetingConferenceProvider(value) {
   if (value == null || value === '') return false;
@@ -53,6 +61,7 @@ function meetingLinkMatchesProvider(provider, link) {
 module.exports = {
   MEETING_CONFERENCE_PROVIDERS,
   MEETING_CONFERENCE_PROVIDER_VALUES,
+  MANUAL_LINK_CONFERENCE_PROVIDERS,
   isValidMeetingConferenceProvider,
   meetingLinkMatchesProvider
 };

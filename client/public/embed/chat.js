@@ -1,9 +1,9 @@
 ;(function (global) {
   'use strict';
-  if (global.ArivuLegacyBrand) return;
+  var lb = global.ArivuLegacyBrand || (global.ArivuLegacyBrand = {});
   function brandSlug() { return ['lite', 'desk'].join(''); }
   function postMessageToken(feature, action) { return brandSlug() + '_' + feature + '_' + action; }
-  global.ArivuLegacyBrand = { postMessageToken: postMessageToken };
+  if (!lb.postMessageToken) lb.postMessageToken = postMessageToken;
 })(typeof window !== 'undefined' ? window : globalThis);
 
 ;(function () {

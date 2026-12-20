@@ -13,6 +13,8 @@
     <template v-else>
       <ContentStudioHeader
         :mode="mode"
+        :document-status="documentStatus"
+        :has-unpublished-changes="hasUnpublishedChanges"
         :save-status="saveStatus"
         :preview-device="previewDevice"
         :publish-busy="publishBusy"
@@ -143,6 +145,8 @@
         </div>
         <ContentStudioStatusBar
           :save-status="saveStatus"
+          :document-status="documentStatus"
+          :has-unpublished-changes="hasUnpublishedChanges"
           :word-count="documentWordCount"
           :read-minutes="documentReadMinutes"
         />
@@ -309,6 +313,19 @@ const documentWordCount = computed(() => {
 const documentReadMinutes = computed(() => estimateReadMinutes(documentWordCount.value));
 
 const staleContent = computed(() => record.value?.staleContent || null);
+
+const documentStatus = computed(() => String(record.value?.status || 'draft').toLowerCase());
+
+const hasUnpublishedChanges = computed(() => {
+  if (documentStatus.value !== 'published') return false;
+  if (saveStatus.value === 'dirty' || saveStatus.value === 'saving') return true;
+  const publishedId = String(record.value?.publishedVersionId || '');
+  const currentId = String(
+    record.value?.currentVersionId || record.value?.currentVersion?._id || '',
+  );
+  if (!publishedId || !currentId) return false;
+  return publishedId !== currentId;
+});
 
 const blockAnchorId = computed(() => {
   void selectionRevision.value;

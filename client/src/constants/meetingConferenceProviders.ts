@@ -2,7 +2,7 @@
  * Canonical conference providers for Meeting events (Virtual / Hybrid).
  * Keep values in sync with server/constants/meetingConferenceProviders.js
  */
-export type MeetingConferenceProvider = 'google_meet' | 'ms_teams' | 'zoom';
+export type MeetingConferenceProvider = 'google_meet' | 'ms_teams' | 'zoom' | 'other';
 
 export interface MeetingConferenceProviderDef {
   value: MeetingConferenceProvider;
@@ -27,10 +27,22 @@ export const MEETING_CONFERENCE_PROVIDERS: readonly MeetingConferenceProviderDef
     labelKey: 'events.conferenceProviderZoom',
     linkHosts: ['zoom.us', 'zoom.com'],
   },
+  {
+    value: 'other',
+    labelKey: 'events.conferenceProviderOther',
+    linkHosts: [],
+  },
 ] as const;
 
 export const MEETING_CONFERENCE_PROVIDER_VALUES: readonly MeetingConferenceProvider[] =
   MEETING_CONFERENCE_PROVIDERS.map((p) => p.value);
+
+/** Providers where the join link is entered manually (no auto-generated room). */
+export const MANUAL_LINK_CONFERENCE_PROVIDERS: readonly MeetingConferenceProvider[] = ['other'];
+
+export function isManualLinkConferenceProvider(value: unknown): boolean {
+  return (MANUAL_LINK_CONFERENCE_PROVIDERS as readonly string[]).includes(String(value || ''));
+}
 
 export function isValidMeetingConferenceProvider(
   value: unknown

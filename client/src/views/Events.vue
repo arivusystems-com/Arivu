@@ -14,6 +14,9 @@
       @bulk-action="handleBulkAction"
       @filters-changed="handleFiltersChanged"
       @search-changed="handleSearchChanged"
+      @kanban-settings-changed="refreshKanbanSettings"
+      @stats-visibility-changed="(val) => (statsOpen = val)"
+      @shell-ready="listShellReady = true"
     >
       <template v-if="currentView === 'list'" #search-actions>
         <button
@@ -35,11 +38,7 @@
       <template #header-actions>
         <div class="flex gap-3 items-center">
           <!-- View Toggle - Segmented control (h-[34px] to match header action buttons) -->
-          <div class="relative flex h-[34px] items-stretch rounded-lg bg-gray-100 dark:bg-gray-700/90 p-[0.1rem] border border-gray-200/80 dark:border-gray-600 shadow-inner min-w-[200px]">
-            <!-- <div
-              class="absolute top-1 bottom-1 w-[calc(50%-4px)] rounded-lg bg-white dark:bg-gray-800 shadow-sm border border-gray-200 dark:border-gray-600 transition-all duration-200 ease-out pointer-events-none"
-              :style="{ left: currentView === 'calendar' ? '4px' : 'calc(50% + 2px)' }"
-            /> -->
+          <div class="relative flex h-[34px] items-stretch rounded-lg bg-gray-100 dark:bg-gray-700/90 p-[0.1rem] border border-gray-200/80 dark:border-gray-600 shadow-inner min-w-[270px]">
             <button
               type="button"
               @click="switchView('calendar')"
@@ -47,6 +46,13 @@
               :class="currentView === 'calendar' ? 'bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400' : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-gray-200/50 dark:hover:bg-gray-600/50'"
             >
               <CalendarIcon class="w-4 h-4 shrink-0" />{{ t('events.eventsCalendar') }}</button>
+            <button
+              type="button"
+              @click="switchView('kanban')"
+              class="relative z-10 flex-1 flex items-center justify-center gap-1.5 px-2.5 py-0 rounded-md text-xs sm:text-sm font-medium transition-colors duration-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 focus-visible:ring-offset-gray-100 dark:ring-offset-gray-800 overflow-visible"
+              :class="currentView === 'kanban' ? 'bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400' : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-gray-200/50 dark:hover:bg-gray-600/50'"
+            >
+              <ViewColumnsIcon class="w-4 h-4 shrink-0" />{{ t('events.eventsBoard') }}</button>
             <button
               type="button"
               @click="switchView('list')"
@@ -190,6 +196,131 @@
       </div>
     </div>
 
+    <!-- Kanban View (shown when Board tab is selected) -->
+    <div
+      v-if="currentView === 'kanban' && listShellReady"
+      class="kanban-view-container mt-4"
+      style="min-height: 400px;"
+    >
+      <KanbanBoard
+        :items="kanbanEvents"
+        :stages="eventStages"
+        stage-key="status"
+        item-id-key="_id"
+        :loading="kanbanLoading"
+        :loading-label="t('events.eventsLoadingBoard')"
+        :get-stage-color="getStatusColor"
+        :card-size="kanbanCardSize"
+        :collapse-empty-columns="kanbanCollapseEmptyColumns"
+        :stats-open="statsOpen"
+        @update="handleKanbanUpdate"
+        @card-click="({ item }) => handleRowClick(item)"
+      >
+        <template #column-header="{ stage, count, stageColor }">
+          <div class="flex items-center justify-between gap-2 min-w-0 w-full">
+            <span
+              :class="[
+                'font-semibold text-sm truncate',
+                stageColor ? 'text-white' : 'text-gray-700 dark:text-gray-200'
+              ]"
+            >
+              {{ stage }}
+            </span>
+            <span
+              :class="[
+                'flex-shrink-0 text-xs font-bold tabular-nums',
+                stageColor ? 'text-white/90' : 'text-gray-600 dark:text-gray-300'
+              ]"
+            >
+              {{ count }}
+            </span>
+          </div>
+        </template>
+        <template #card="{ item: event }">
+          <div
+            v-if="kanbanShownFieldKeys.includes('eventName') && (kanbanShowEmptyFields || (event.eventName != null && event.eventName !== ''))"
+            class="mb-2"
+          >
+            <h4 class="text-sm font-semibold text-gray-900 dark:text-white leading-tight line-clamp-2">
+              {{ event.eventName || '—' }}
+            </h4>
+          </div>
+          <div
+            v-if="kanbanMetaFieldKeys.length"
+            :class="[
+              'text-xs text-gray-600 dark:text-gray-400',
+              kanbanStackFields ? 'flex flex-col gap-1.5' : 'flex flex-wrap items-center gap-x-3 gap-y-1.5'
+            ]"
+          >
+            <template v-for="key in kanbanMetaFieldKeys" :key="key">
+              <template v-if="kanbanShowEmptyFields || !isEventFieldEmpty(event, key)">
+                <div v-if="key === 'eventType'" class="flex items-center gap-1.5 min-w-0">
+                  <BadgeCell v-if="event.eventType" :value="event.eventType" variant="info" />
+                  <span v-else>—</span>
+                </div>
+                <div v-else-if="key === 'startDateTime'" class="flex items-center gap-1.5 min-w-0">
+                  <CalendarDaysIcon class="w-3.5 h-3.5 flex-shrink-0 text-gray-500 dark:text-gray-400" />
+                  <DateCell v-if="event.startDateTime" :value="event.startDateTime" format="short" />
+                  <span v-else>—</span>
+                </div>
+                <div v-else-if="key === 'endDateTime'" class="flex items-center gap-1.5 min-w-0">
+                  <CalendarDaysIcon class="w-3.5 h-3.5 flex-shrink-0 text-gray-500 dark:text-gray-400" />
+                  <DateCell v-if="event.endDateTime" :value="event.endDateTime" format="short" />
+                  <span v-else>—</span>
+                </div>
+                <div v-else-if="key === 'assignedTo'" class="flex items-center gap-1.5 min-w-0">
+                  <template v-if="event.assignedTo">
+                    <Avatar
+                      v-if="typeof event.assignedTo === 'object'"
+                      :user="{
+                        firstName: event.assignedTo.firstName || event.assignedTo.first_name,
+                        lastName: event.assignedTo.lastName || event.assignedTo.last_name,
+                        email: event.assignedTo.email,
+                        avatar: event.assignedTo.avatar
+                      }"
+                      size="xs"
+                    />
+                    <span class="truncate">{{ getUserDisplayName(event.assignedTo) }}</span>
+                  </template>
+                  <span v-else class="text-gray-400 dark:text-gray-500">{{ t('records.editableUnassigned') }}</span>
+                </div>
+                <div v-else-if="key === 'location'" class="flex items-center gap-1.5 min-w-0">
+                  <MapPinIcon class="w-3.5 h-3.5 flex-shrink-0 text-gray-500 dark:text-gray-400" />
+                  <span class="truncate">{{ formatEventFieldValue(event, key) }}</span>
+                </div>
+                <div v-else-if="key === 'status'" class="flex items-center gap-1.5 min-w-0">
+                  <BadgeCell v-if="event.status" :value="event.status" variant="info" />
+                  <span v-else>—</span>
+                </div>
+                <div v-else class="flex items-center gap-1.5 min-w-0">
+                  <span class="truncate">{{ formatEventFieldValue(event, key) }}</span>
+                </div>
+              </template>
+            </template>
+          </div>
+        </template>
+        <template #empty>
+          <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('events.eventsNoEventsInThisStatus') }}</p>
+        </template>
+        <template #add-item="{ stage, isEmpty, stageColor }">
+          <button
+            type="button"
+            class="kanban-add-btn w-full flex items-center justify-left gap-2 text-sm font-normal transition-colors py-2 px-3 rounded-xl cursor-pointer"
+            :class="[
+              isEmpty && 'border-gray-200 dark:border-gray-600',
+              isEmpty && !stageColor && 'hover:bg-amber-50/80 dark:hover:bg-amber-900/20 hover:border-amber-200 dark:hover:border-amber-800 text-gray-500 dark:text-gray-400',
+              !stageColor && !isEmpty && 'text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300',
+              stageColor && 'border-transparent'
+            ]"
+            :style="stageColor ? { color: stageColor, '--add-btn-hover-bg': hexToRgba(stageColor, 0.12) } : {}"
+            @click.stop="openCreateEventInStatus(stage)"
+          >
+            <PlusIcon class="w-4 h-4 flex-shrink-0" />{{ t('events.eventsAddEvent') }}
+          </button>
+        </template>
+      </KanbanBoard>
+    </div>
+
     <EventQuickCreateDrawer
       :isOpen="showEventQuickCreate"
       :initialData="eventQuickCreateInitialData"
@@ -221,9 +352,11 @@ import timeGridPlugin from '@fullcalendar/timegrid';
 import listPlugin from '@fullcalendar/list';
 import interactionPlugin from '@fullcalendar/interaction';
 import apiClient from '@/utils/apiClient';
+import { promptRecurrenceScope } from '@/platform/events/recurrenceScopePrompt';
 import { useTabs } from '@/composables/useTabs';
 import { useAuthStore } from '@/stores/authRegistry';
 import ModuleList from '@/components/module-list/ModuleList.vue';
+import KanbanBoard from '@/components/common/KanbanBoard.vue';
 import BadgeCell from '@/components/common/table/BadgeCell.vue';
 import DateCell from '@/components/common/table/DateCell.vue';
 import Avatar from '@/components/common/Avatar.vue';
@@ -233,7 +366,7 @@ import EventCalendarSyncModal from '@/components/events/EventCalendarSyncModal.v
 import CreateRecordDrawer from '@/components/common/CreateRecordDrawer.vue';
 import AppointmentsStatsBar from '@/components/appointments/AppointmentsStatsBar.vue';
 import { getModuleListConfig } from '@/platform/modules/moduleListRegistry';
-import { CalendarIcon, CalendarDaysIcon, ListBulletIcon, ArrowsRightLeftIcon } from '@heroicons/vue/24/outline';
+import { CalendarIcon, CalendarDaysIcon, ListBulletIcon, ViewColumnsIcon, ArrowsRightLeftIcon, PlusIcon, MapPinIcon } from '@heroicons/vue/24/outline';
 import { appointmentSourceLabel, appointmentTypeLabel } from '@/utils/appointmentFormatters';
 import { useNotifications } from '@/composables/useNotifications';
 import { useBusinessHours } from '@/composables/useBusinessHours';
@@ -256,7 +389,7 @@ const DEFAULT_EVENT_DURATION_MS = 30 * 60 * 1000;
 const DEFAULT_BUSINESS_START = { hours: 9, minutes: 0 };
 
 // Initialize tabs composable
-const { openTab } = useTabs();
+const { openTab, findTabByPath, closeTab } = useTabs();
 const authStore = useAuthStore();
 const { t, te } = useI18n();
 
@@ -266,6 +399,7 @@ const getInitialView = () => {
   try {
     const savedView = localStorage.getItem(viewStorageKey);
     if (savedView === 'list' || savedView === 'appointments') return 'list';
+    if (savedView === 'kanban') return 'kanban';
     return 'calendar';
   } catch {
     return 'calendar';
@@ -273,6 +407,179 @@ const getInitialView = () => {
 };
 const currentView = ref(getInitialView());
 const showAppointmentsScope = ref(false);
+const listShellReady = ref(false);
+
+// Kanban state
+const kanbanEvents = ref([]);
+const kanbanLoading = ref(getInitialView() === 'kanban');
+const DEFAULT_EVENT_STAGES = ['Scheduled', 'Planned', 'Completed', 'Cancelled', 'No Show'];
+const configuredEventStages = ref([...DEFAULT_EVENT_STAGES]);
+const statusColorMap = ref({});
+const DEFAULT_EVENT_STATUS_COLORS = {
+  Scheduled: '#3B82F6',
+  Planned: '#6366F1',
+  Completed: '#16A34A',
+  Cancelled: '#DC2626',
+  'No Show': '#D97706',
+};
+
+const eventStages = computed(() => {
+  const base = configuredEventStages.value.length > 0
+    ? [...configuredEventStages.value]
+    : [...DEFAULT_EVENT_STAGES];
+  const seen = new Set(base);
+  for (const item of kanbanEvents.value) {
+    const s = typeof item?.status === 'string' ? item.status.trim() : '';
+    if (s && !seen.has(s)) {
+      seen.add(s);
+      base.push(s);
+    }
+  }
+  return base;
+});
+
+// Kanban options (from localStorage, same keys as ListView Customize Kanban for events)
+const KANBAN_OPTIONS_KEY = 'arivu-listview-events-kanban-options';
+const KANBAN_FIELDS_KEY = 'arivu-listview-events-kanban-fields';
+const DEFAULT_EVENT_KANBAN_KEYS = ['eventName', 'eventType', 'startDateTime', 'assignedTo'];
+const kanbanSettingsVersion = ref(0);
+const refreshKanbanSettings = () => { kanbanSettingsVersion.value++; };
+
+const getInitialStatsOpen = () => {
+  try {
+    return localStorage.getItem('arivu-stats-visible-events') !== 'false';
+  } catch {
+    return true;
+  }
+};
+const statsOpen = ref(getInitialStatsOpen());
+
+const kanbanCardSize = computed(() => {
+  void kanbanSettingsVersion.value;
+  try {
+    const raw = localStorage.getItem(KANBAN_OPTIONS_KEY);
+    if (raw) {
+      const opts = JSON.parse(raw);
+      if (opts?.cardSize && ['small', 'medium', 'large'].includes(opts.cardSize)) return opts.cardSize;
+    }
+  } catch (_) {}
+  return 'medium';
+});
+
+const kanbanStackFields = computed(() => {
+  void kanbanSettingsVersion.value;
+  try {
+    const raw = localStorage.getItem(KANBAN_OPTIONS_KEY);
+    if (raw) {
+      const opts = JSON.parse(raw);
+      if (typeof opts?.stackFields === 'boolean') return opts.stackFields;
+    }
+  } catch (_) {}
+  return true;
+});
+
+const kanbanShowEmptyFields = computed(() => {
+  void kanbanSettingsVersion.value;
+  try {
+    const raw = localStorage.getItem(KANBAN_OPTIONS_KEY);
+    if (raw) {
+      const opts = JSON.parse(raw);
+      if (typeof opts?.showEmptyFields === 'boolean') return opts.showEmptyFields;
+    }
+  } catch (_) {}
+  return true;
+});
+
+const kanbanCollapseEmptyColumns = computed(() => {
+  void kanbanSettingsVersion.value;
+  try {
+    const raw = localStorage.getItem(KANBAN_OPTIONS_KEY);
+    if (raw) {
+      const opts = JSON.parse(raw);
+      if (typeof opts?.collapseEmptyColumns === 'boolean') return opts.collapseEmptyColumns;
+    }
+  } catch (_) {}
+  return false;
+});
+
+const kanbanShownFieldKeys = computed(() => {
+  void kanbanSettingsVersion.value;
+  try {
+    const raw = localStorage.getItem(KANBAN_FIELDS_KEY);
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr) && arr.length > 0) {
+        const keys = arr.filter((c) => c && c.visible !== false).map((c) => c.key).filter(Boolean);
+        if (keys.length > 0) return keys;
+      }
+    }
+  } catch (_) {}
+  return [...DEFAULT_EVENT_KANBAN_KEYS];
+});
+
+const kanbanMetaFieldKeys = computed(() =>
+  kanbanShownFieldKeys.value.filter((k) => k !== 'eventName')
+);
+
+const fetchEventStagesAndColors = async () => {
+  try {
+    const res = await apiClient.get('/modules', { params: { key: 'events' } });
+    const mod = Array.isArray(res?.data) ? res.data[0] : res?.data;
+    const fields = mod?.fields || [];
+    const statusField = fields.find((f) => String(f?.key || '').toLowerCase() === 'status');
+    const opts = Array.isArray(statusField?.options) ? statusField.options : [];
+    const stages = [];
+    const map = {};
+    opts.forEach((opt) => {
+      if (typeof opt === 'object' && opt?.enabled === false) return;
+      const val = typeof opt === 'string' ? opt : (opt?.value ?? opt?.label ?? '');
+      const color = typeof opt === 'object' && opt?.color ? String(opt.color).trim() : null;
+      if (val) {
+        stages.push(val);
+        if (color) map[val] = color;
+      }
+    });
+    if (stages.length > 0) {
+      configuredEventStages.value = stages;
+    }
+    statusColorMap.value = map;
+  } catch (_) {
+    statusColorMap.value = {};
+  }
+};
+
+const getStatusColor = (status) =>
+  statusColorMap.value[status] || DEFAULT_EVENT_STATUS_COLORS[status] || null;
+
+function hexToRgba(hex, alpha) {
+  if (!hex) return null;
+  const h = String(hex).replace(/^#/, '');
+  if (h.length !== 6) return null;
+  const r = parseInt(h.slice(0, 2), 16);
+  const g = parseInt(h.slice(2, 4), 16);
+  const b = parseInt(h.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function isEventFieldEmpty(event, key) {
+  if (!event || !key) return true;
+  const val = event[key];
+  if (val == null || val === '') return true;
+  if (Array.isArray(val) && val.length === 0) return true;
+  return false;
+}
+
+function formatEventFieldValue(event, key) {
+  const val = event?.[key];
+  if (val == null || val === '') return '—';
+  if (typeof val === 'object') {
+    if (val.name) return val.name;
+    if (val.firstName || val.lastName) return getUserDisplayName(val);
+    if (val.address) return val.address;
+    return JSON.stringify(val);
+  }
+  return String(val);
+}
 
 // Calendar data state
 const calendarEvents = ref([]);
@@ -356,6 +663,11 @@ const initializeView = () => {
     return;
   }
 
+  if (viewParam === 'kanban') {
+    applyView('kanban', { updateRoute: false });
+    return;
+  }
+
   if (viewParam === undefined) {
     if (currentView.value === 'calendar') {
       applyView('calendar', { updateRoute: false });
@@ -364,6 +676,10 @@ const initializeView = () => {
     const savedView = localStorage.getItem(viewStorageKey);
     if (savedView === 'list' || savedView === 'appointments') {
       applyView('list', { updateRoute: savedView === 'appointments' || route.query.view !== 'list' });
+      return;
+    }
+    if (savedView === 'kanban') {
+      applyView('kanban', { updateRoute: route.query.view !== 'kanban' });
       return;
     }
     applyView('calendar', { updateRoute: false });
@@ -388,12 +704,22 @@ watch(
       }
       return;
     }
+    if (newView === 'kanban') {
+      if (currentView.value !== 'kanban') {
+        applyView('kanban', { updateRoute: false });
+      }
+      return;
+    }
     if (newView === undefined) {
       if (currentView.value === 'calendar') return;
       const savedView = localStorage.getItem(viewStorageKey);
       if (savedView === 'list' || savedView === 'appointments') {
         if (currentView.value !== 'list') {
           applyView('list', { updateRoute: false });
+        }
+      } else if (savedView === 'kanban') {
+        if (currentView.value !== 'kanban') {
+          applyView('kanban', { updateRoute: false });
         }
       } else if (currentView.value !== 'calendar') {
         applyView('calendar', { updateRoute: false });
@@ -410,7 +736,7 @@ watch(
 const toggleTableView = (showTable) => {
   // Find the table container inside ModuleList > ListView
   // Use a more specific selector to avoid affecting other elements
-  const tableContainer = document.querySelector('.mt-4.px-4.sm\\:px-6.lg\\:px-8:not(.calendar-view-container)');
+  const tableContainer = document.querySelector('.mt-4.px-4.sm\\:px-6.lg\\:px-8:not(.calendar-view-container):not(.kanban-view-container)');
   
   if (tableContainer) {
     // Check if it contains a table element
@@ -520,8 +846,75 @@ function syncAppointmentsScopeFromFilters(filters) {
     f.appointmentOnly === 'true' || f.appointmentOnly === true;
 }
 
+const fetchKanbanEvents = async () => {
+  if (currentView.value !== 'kanban') return;
+  if (kanbanEvents.value.length === 0) {
+    kanbanLoading.value = true;
+  }
+  try {
+    const moduleListFilters = moduleListRef.value?.getFilters?.() || {};
+    const moduleListSearch = currentSearchQuery.value || moduleListRef.value?.getSearchQuery?.() || '';
+    const params = { limit: 500 };
+
+    const moduleConfig = getModuleListConfig('events');
+    let normalizedFilters = { ...moduleListFilters };
+    if (moduleConfig?.normalizeFilters) {
+      normalizedFilters = moduleConfig.normalizeFilters(normalizedFilters, authStore.user?._id);
+    }
+
+    Object.keys(normalizedFilters).forEach((key) => {
+      const value = normalizedFilters[key];
+      if (value !== undefined && value !== '') {
+        params[key] = value;
+      } else if (value === null) {
+        params[key] = null;
+      }
+    });
+
+    if (moduleListSearch && moduleListSearch.trim()) {
+      params.search = moduleListSearch.trim();
+    }
+
+    const response = await apiClient.get('/events', { params });
+    if (response?.success) {
+      kanbanEvents.value = Array.isArray(response.data) ? response.data : [];
+    } else {
+      kanbanEvents.value = [];
+    }
+  } catch (error) {
+    console.error('[Events] Error fetching kanban events:', error);
+    kanbanEvents.value = [];
+  } finally {
+    kanbanLoading.value = false;
+  }
+};
+
+const handleKanbanUpdate = async ({ item, previousStage, newStage }) => {
+  const id = item?._id != null ? String(item._id) : null;
+  if (!id || previousStage === newStage) return;
+  try {
+    await apiClient.patch(`/events/${id}/status`, { status: newStage });
+    await fetchKanbanEvents();
+    moduleListRef.value?.refresh?.();
+  } catch (err) {
+    console.error('[Events] Error updating event status:', err);
+    notifications.error(
+      err?.response?.data?.message || err?.message || t('events.eventsToastFailedToUpdateStatus')
+    );
+    await fetchKanbanEvents();
+  }
+};
+
+const openCreateEventInStatus = (stage) => {
+  openEventModal({ status: stage });
+};
+
 const handleFiltersChanged = (filters) => {
   syncAppointmentsScopeFromFilters(filters);
+  if (currentView.value === 'kanban') {
+    fetchKanbanEvents();
+    return;
+  }
   if (currentView.value !== 'calendar') return;
   const signature = calendarFiltersSignature(filters);
   if (signature === lastCalendarFilterSignature) return;
@@ -544,6 +937,10 @@ function toggleAppointmentsOnly() {
 
 const handleSearchChanged = (searchQuery) => {
   currentSearchQuery.value = searchQuery || '';
+  if (currentView.value === 'kanban') {
+    fetchKanbanEvents();
+    return;
+  }
   if (currentView.value !== 'calendar') return;
   lastCalendarFilterSignature = '';
   scheduleCalendarFetch();
@@ -558,6 +955,9 @@ watch(currentView, (newView, oldView) => {
       calendarMountedOnce.value = false;
     }
     scheduleCalendarFetch();
+  } else if (newView === 'kanban' && oldView !== undefined) {
+    currentSearchQuery.value = moduleListRef.value?.getSearchQuery?.() || '';
+    fetchKanbanEvents();
   }
 
   nextTick(() => {
@@ -635,9 +1035,10 @@ const convertEventsToCalendarFormat = (events) => {
 
   return events.map(event => {
     const appLabel = event.appContext ? `[${formatAppContext(event.appContext)}] ` : '';
+    const recurringLabel = event.recurrenceSeriesId ? '↻ ' : '';
     return {
       id: event.eventId || event._id,
-      title: `${appLabel}${event.eventName || event.title}`,
+      title: `${recurringLabel}${appLabel}${event.eventName || event.title}`,
       start: event.startDateTime || event.startDate,
       end: event.endDateTime || event.endDate,
       classNames: [getEventCalendarStatusClass(event.status)],
@@ -910,10 +1311,33 @@ const handleBulkAction = async (action, rows) => {
   }
 };
 
+const closeDeletedEventTab = (id) => {
+  if (!id) return;
+  const tab = findTabByPath(`/events/${id}`);
+  if (tab) {
+    void closeTab(tab.id);
+  }
+};
+
 const handleInlineDelete = async (row) => {
   if (!row) return;
   const id = row._id || row.eventId;
   if (!id) return;
+  const recurrenceScope = await promptRecurrenceScope({ action: 'delete', record: row, t });
+  if (recurrenceScope === 'cancel') return;
+  if (recurrenceScope) {
+    try {
+      await apiClient.delete(`/events/${id}?recurrenceScope=${recurrenceScope}`);
+      closeDeletedEventTab(id);
+      await fetchCalendarEvents();
+      await fetchKanbanEvents();
+      moduleListRef.value?.refresh?.();
+    } catch (error) {
+      console.error('Error deleting event:', error);
+      notifications.error(t('common.eventsToastErrorPerformingBulkActionPlease'));
+    }
+    return;
+  }
   startBulkDelete({
     moduleKey: 'events',
     ids: [String(id)],
@@ -921,7 +1345,9 @@ const handleInlineDelete = async (row) => {
       void (async () => {
         if (outcome.cancelled) {
           if (outcome.deletedCount > 0) {
+            closeDeletedEventTab(id);
             await fetchCalendarEvents();
+            await fetchKanbanEvents();
             moduleListRef.value?.refresh?.();
           }
           return;
@@ -930,7 +1356,9 @@ const handleInlineDelete = async (row) => {
           notifications.error(t('common.eventsToastErrorPerformingBulkActionPlease'));
           return;
         }
+        closeDeletedEventTab(id);
         await fetchCalendarEvents();
+        await fetchKanbanEvents();
         moduleListRef.value?.refresh?.();
       })();
     },
@@ -1011,6 +1439,7 @@ const closeEventQuickCreate = () => {
 const handleEventQuickCreateSaved = async () => {
   closeEventQuickCreate();
   await fetchCalendarEvents();
+  await fetchKanbanEvents();
   if (moduleListRef.value && moduleListRef.value.refresh) {
     moduleListRef.value.refresh();
   }
@@ -1032,6 +1461,7 @@ const closeEditDrawer = () => {
 const handleEditDrawerSaved = async () => {
   closeEditDrawer();
   await fetchCalendarEvents();
+  await fetchKanbanEvents();
   if (moduleListRef.value?.refresh) {
     moduleListRef.value.refresh();
   }
@@ -1061,6 +1491,22 @@ const handleRecordCreated = (event) => {
   if (moduleKey === 'events') {
     if (currentView.value === 'calendar') {
       scheduleCalendarFetch();
+    } else if (currentView.value === 'kanban') {
+      fetchKanbanEvents();
+    } else if (moduleListRef.value?.refresh) {
+      moduleListRef.value.refresh();
+    }
+  }
+};
+
+// Handle record deletion events to refresh views
+const handleRecordDeleted = (event) => {
+  const { moduleKey } = event.detail || {};
+  if (moduleKey === 'events') {
+    if (currentView.value === 'calendar') {
+      scheduleCalendarFetch();
+    } else if (currentView.value === 'kanban') {
+      fetchKanbanEvents();
     } else if (moduleListRef.value?.refresh) {
       moduleListRef.value.refresh();
     }
@@ -1071,6 +1517,8 @@ const handleRecordCreated = (event) => {
 const handleEventCreated = () => {
   if (currentView.value === 'calendar') {
     scheduleCalendarFetch();
+  } else if (currentView.value === 'kanban') {
+    fetchKanbanEvents();
   } else if (moduleListRef.value?.refresh) {
     moduleListRef.value.refresh();
   }
@@ -1136,6 +1584,10 @@ onMounted(() => {
   initializeView();
   consumeCalendarSyncQuery();
   void ensureCalendarBusinessHourSet();
+  void fetchEventStagesAndColors();
+  if (currentView.value === 'kanban') {
+    void fetchKanbanEvents();
+  }
 
   // Apply view state after ModuleList renders
   nextTick(() => {
@@ -1159,9 +1611,10 @@ onMounted(() => {
     attributeFilter: ['class']
   });
   
-  // Listen for record creation events
+  // Listen for record creation/deletion events
   if (typeof window !== 'undefined') {
     window.addEventListener('arivu:record-created', handleRecordCreated);
+    window.addEventListener('arivu:record-deleted', handleRecordDeleted);
     window.addEventListener('arivu:event-created', handleEventCreated);
   }
 });
@@ -1169,6 +1622,9 @@ onMounted(() => {
 // When returning to Events tab (keep-alive), re-sync view and refetch so UI loads correctly
 onActivated(() => {
   initializeView();
+  if (currentView.value === 'kanban') {
+    void fetchKanbanEvents();
+  }
   nextTick(() => {
     setTimeout(() => {
       toggleTableView(isListView(currentView.value));
@@ -1184,19 +1640,25 @@ onUnmounted(() => {
   // Clean up event listeners
   if (typeof window !== 'undefined') {
     window.removeEventListener('arivu:record-created', handleRecordCreated);
+    window.removeEventListener('arivu:record-deleted', handleRecordDeleted);
     window.removeEventListener('arivu:event-created', handleEventCreated);
   }
 });
 </script>
 
 <style>
-/* Hide table container when in calendar view - use JavaScript for more reliable control */
-[data-view="calendar"] .mt-4.px-4.sm\:px-6.lg\:px-8:not(.calendar-view-container) {
+/* Hide table container when in calendar or kanban view - use JavaScript for more reliable control */
+[data-view="calendar"] .mt-4.px-4.sm\:px-6.lg\:px-8:not(.calendar-view-container):not(.kanban-view-container),
+[data-view="kanban"] .mt-4.px-4.sm\:px-6.lg\:px-8:not(.calendar-view-container):not(.kanban-view-container) {
   display: none;
 }
 
-[data-view="list"] .mt-4.px-4.sm\:px-6.lg\:px-8:not(.calendar-view-container) {
+[data-view="list"] .mt-4.px-4.sm\:px-6.lg\:px-8:not(.calendar-view-container):not(.kanban-view-container) {
   display: block;
+}
+
+.kanban-view-container .kanban-add-btn:hover {
+  background-color: var(--add-btn-hover-bg, transparent);
 }
 
 .calendar-view-container {

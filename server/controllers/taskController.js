@@ -746,6 +746,23 @@ const updateTask = async (req, res) => {
       });
     }
 
+    try {
+      const { assertRecordWritable } = require('../services/closedRecordsWriteGuard');
+      await assertRecordWritable('tasks', task, {
+        organizationId: req.user.organizationId,
+        changedKeys: Object.keys(req.body || {})
+      });
+    } catch (closedErr) {
+      if (closedErr.code === 'RECORD_CLOSED_READONLY') {
+        return res.status(403).json({
+          success: false,
+          code: closedErr.code,
+          message: closedErr.message
+        });
+      }
+      throw closedErr;
+    }
+
     // Validate field-level write access
     const ModuleDefinition = require('../models/ModuleDefinition');
     const { validateFieldWrite } = require('../utils/fieldAccessControl');
@@ -927,8 +944,29 @@ const updateTask = async (req, res) => {
     const { extractCustomFields, flattenCustomFieldsForResponse } = require('../utils/customFieldsExtractor');
     const { customFieldsSet } = extractCustomFields(req.body, Task);
     if (Object.keys(customFieldsSet).length > 0) {
-      task.customFields = { ...(task.customFields || {}), ...customFieldsSet };
+      const previousCustomFields = { ...(task.customFields || {}) };
+      task.customFields = { ...previousCustomFields, ...customFieldsSet };
       task.markModified('customFields');
+      const { buildFieldChangeLogDetails } = require('../utils/recordActivityLogger');
+      const customChangeRows = buildFieldChangeLogDetails({
+        previous: { customFields: previousCustomFields },
+        updated: { customFields: task.customFields },
+        updateDataKeys: Object.keys(customFieldsSet)
+      });
+      if (customChangeRows.length > 0) {
+        if (!Array.isArray(task.activityLogs)) {
+          task.activityLogs = [];
+        }
+        task.activityLogs.push(
+          ...customChangeRows.map((row) => ({
+            user: actorName,
+            userId: req.user._id,
+            action: row.action,
+            details: row.details,
+            timestamp: new Date()
+          }))
+        );
+      }
     }
     // If tags are updated via canonical field, ensure stale customFields.tags
     // cannot resurrect old values on flattened responses.

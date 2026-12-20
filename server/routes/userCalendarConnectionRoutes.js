@@ -10,6 +10,7 @@ router.use(protect);
 router.use(organizationIsolation);
 
 router.get('/', controller.listConnections);
+router.put('/:provider/config', controller.saveProviderConfig);
 router.get('/:provider/oauth/start', controller.oauthStart);
 router.delete('/:provider', controller.disconnect);
 

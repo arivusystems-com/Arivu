@@ -79,13 +79,23 @@ function parseCaseListQuery(query, { CASE_STATUSES, CASE_PRIORITIES, CASE_TYPES,
 
   const allowedSortBy = new Set(['updatedAt', 'createdAt', 'priority', 'status']);
   const sortBy = allowedSortBy.has(query.sortBy) ? query.sortBy : 'updatedAt';
-  const sortDir = String(query.sortDir || 'desc').toLowerCase() === 'asc' ? 1 : -1;
+  const sortDirRaw = query.sortDir ?? query.sortOrder;
+  const sortDir = String(sortDirRaw || 'desc').toLowerCase() === 'asc' ? 1 : -1;
+
+  const limit = Math.max(1, parsePositiveInt(query.limit, 50, 200));
+  const requestedPage = Math.max(1, parsePositiveInt(query.page, 1));
+  const hasExplicitSkip = query.skip != null && query.skip !== '';
+  const skip = hasExplicitSkip
+    ? parsePositiveInt(query.skip, 0, 100000)
+    : Math.min((requestedPage - 1) * limit, 100000);
+  const page = Math.floor(skip / limit) + 1;
 
   return {
     errors,
     filters,
-    limit: Math.max(1, parsePositiveInt(query.limit, 50, 200)),
-    skip: parsePositiveInt(query.skip, 0, 100000),
+    limit,
+    skip,
+    page,
     sort: { [sortBy]: sortDir }
   };
 }

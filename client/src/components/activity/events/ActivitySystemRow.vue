@@ -75,8 +75,9 @@
       </div>
       <div
         v-if="event.descriptionDiffHtml"
-        class="rounded-md border border-gray-200 dark:border-gray-600 bg-gray-50/50 dark:bg-gray-800/50 px-3 py-2 text-[12px] leading-[1.5] text-gray-700 dark:text-gray-300 [&_del]:bg-red-100 [&_del]:dark:bg-red-900/40 [&_del]:text-red-800 [&_del]:dark:text-red-200 [&_del]:line-through [&_ins]:bg-green-100 [&_ins]:dark:bg-green-900/40 [&_ins]:text-green-800 [&_ins]:dark:text-green-200 [&_ins]:no-underline"
+        class="activity-description-diff rounded-md border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800/50 px-3 py-2 text-[13px] leading-[1.55] text-gray-800 dark:text-gray-200 break-words"
         v-html="event.descriptionDiffHtml"
+        @click="handleRichHtmlClick"
       />
       <div
         v-if="descriptionImageChanges.length"
@@ -90,10 +91,10 @@
           <button
             type="button"
             class="shrink-0 rounded border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-900 overflow-hidden cursor-zoom-in"
-            @click="openImagePreview(change.src)"
+            @click="openImagePreview(resolveImageSrc(change.src))"
           >
             <img
-              :src="change.src"
+              :src="resolveImageSrc(change.src)"
               :alt="imageChangeLabel(change.type)"
               class="h-12 w-12 object-cover"
             >
@@ -133,6 +134,7 @@ import { useI18n } from 'vue-i18n';
 import { computed } from 'vue';
 import { useRichDescriptionImagePreview } from '@/composables/useRichDescriptionImagePreview';
 import RichDescriptionImageLightbox from '@/components/common/RichDescriptionImageLightbox.vue';
+import { resolveAssetDownloadUrl } from '@/modules/template/composables/useCompanyLogoAsset';
 
 const props = defineProps({
   event: { type: Object, required: true },
@@ -144,7 +146,8 @@ const {
   showImagePreview,
   previewImageSrc,
   closeImagePreview,
-  openImagePreview
+  openImagePreview,
+  handleRichHtmlClick
 } = useRichDescriptionImagePreview();
 
 const details = computed(() => props.event?.payload?.details || props.event?.details || {});
@@ -177,6 +180,10 @@ const riskClass = computed(() => {
   if (value === 'medium') return `${base} bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-200`;
   return `${base} bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-200`;
 });
+
+function resolveImageSrc(src) {
+  return resolveAssetDownloadUrl(src) || src;
+}
 
 function imageChangeLabel(type) {
   return type === 'removed'
@@ -212,3 +219,36 @@ const parsedToTags = computed(() => {
   return parseTagsFromValue(rawTo);
 });
 </script>
+
+<style scoped>
+.activity-description-diff :deep(p) { margin: 0.25rem 0; }
+.activity-description-diff :deep(h1) { font-size: 1.125rem; font-weight: 600; margin: 0.5rem 0 0.25rem; }
+.activity-description-diff :deep(h2) { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0.25rem; }
+.activity-description-diff :deep(h3) { font-size: 0.875rem; font-weight: 600; margin: 0.5rem 0 0.25rem; }
+.activity-description-diff :deep(strong) { font-weight: 600; }
+.activity-description-diff :deep(em) { font-style: italic; }
+.activity-description-diff :deep(u) { text-decoration: underline; }
+.activity-description-diff :deep(a) { color: rgb(79 70 229); text-decoration: underline; }
+.activity-description-diff :deep(ul) { list-style: disc; padding-left: 1.25rem; margin: 0.25rem 0; }
+.activity-description-diff :deep(ol) { list-style: decimal; padding-left: 1.25rem; margin: 0.25rem 0; }
+.activity-description-diff :deep(li > p) { margin: 0; }
+.activity-description-diff :deep(blockquote) { border-left: 3px solid rgb(209 213 219); padding-left: 0.75rem; color: rgb(107 114 128); }
+.activity-description-diff :deep(pre) { background: rgb(243 244 246); border-radius: 0.375rem; padding: 0.5rem; overflow-x: auto; }
+.activity-description-diff :deep(img) { max-width: 100%; height: auto; border-radius: 0.375rem; margin: 0.25rem 0; cursor: zoom-in; }
+.activity-description-diff :deep(img[data-width="25%"]) { width: 25%; }
+.activity-description-diff :deep(img[data-width="50%"]) { width: 50%; }
+.activity-description-diff :deep(img[data-width="75%"]) { width: 75%; }
+
+.activity-description-diff :deep(.diff-added) { background: rgb(220 252 231); border-radius: 0.25rem; box-shadow: -3px 0 0 rgb(34 197 94); }
+.activity-description-diff :deep(.diff-removed) { background: rgb(254 226 226); border-radius: 0.25rem; box-shadow: -3px 0 0 rgb(239 68 68); text-decoration: line-through; opacity: 0.8; }
+.activity-description-diff :deep(img.diff-added) { outline: 3px solid rgb(34 197 94); box-shadow: none; }
+.activity-description-diff :deep(img.diff-removed) { outline: 3px solid rgb(239 68 68); box-shadow: none; opacity: 0.5; }
+.activity-description-diff :deep(ins) { background: rgb(220 252 231); color: rgb(22 101 52); text-decoration: none; }
+.activity-description-diff :deep(del) { background: rgb(254 226 226); color: rgb(153 27 27); text-decoration: line-through; }
+
+:global(.dark) .activity-description-diff :deep(.diff-added),
+:global(.dark) .activity-description-diff :deep(ins) { background: rgb(20 83 45 / 0.4); color: rgb(187 247 208); }
+:global(.dark) .activity-description-diff :deep(.diff-removed),
+:global(.dark) .activity-description-diff :deep(del) { background: rgb(127 29 29 / 0.4); color: rgb(254 202 202); }
+:global(.dark) .activity-description-diff :deep(pre) { background: rgb(31 41 55); }
+</style>

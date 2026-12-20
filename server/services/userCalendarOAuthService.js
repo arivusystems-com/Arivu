@@ -2,6 +2,7 @@
 
 const jwt = require('jsonwebtoken');
 const UserCalendarConnection = require('../models/UserCalendarConnection');
+const CommunicationConfig = require('../models/CommunicationConfig');
 const { getGmailOAuthAppCredentialsForServer } = require('../platform/communication/config/communicationConfigService');
 const { encryptTenantSecret, decryptTenantSecret } = require('../utils/tenantSecretCrypto');
 const { loadGoogleapis } = require('../utils/loadGoogleapis');
@@ -27,9 +28,37 @@ function oauthClientBaseUrl() {
   return resolveClientUrl();
 }
 
+async function getCalendarProviderDoc(organizationId) {
+  if (!organizationId) return {};
+  const doc = await CommunicationConfig.findOne({ organizationId })
+    .select('calendarProviders')
+    .lean();
+  return doc?.calendarProviders || {};
+}
+
+function defaultCalendarRedirectUri(provider) {
+  const origin = resolveMicrosoftOAuthOrigin();
+  return `${origin}/api/user/calendar-connections/${provider}/callback`;
+}
+
 async function getGoogleOAuthClient(organizationId) {
-  const creds = await getGmailOAuthAppCredentialsForServer(organizationId);
-  if (creds.error) return { error: creds.error };
+  const providers = await getCalendarProviderDoc(organizationId);
+  const g = providers.google || {};
+  const dbClientId = String(g.clientId || '').trim();
+  const dbSecret = g.clientSecretEnc ? decryptTenantSecret(g.clientSecretEnc) : '';
+  const dbRedirect = String(g.redirectUri || '').trim();
+
+  let creds;
+  if (dbClientId && dbSecret) {
+    creds = {
+      clientId: dbClientId,
+      clientSecret: dbSecret,
+      redirectUri: dbRedirect || defaultCalendarRedirectUri('google')
+    };
+  } else {
+    creds = await getGmailOAuthAppCredentialsForServer(organizationId);
+    if (creds.error) return { error: creds.error };
+  }
   let google;
   try {
     google = loadGoogleapis().google;
@@ -75,21 +104,92 @@ function microsoftUserCalendarRedirectUri() {
   return `${resolveMicrosoftOAuthOrigin()}/api/user/calendar-connections/microsoft/callback`;
 }
 
-function getMicrosoftOAuthConfig() {
-  const clientId = String(process.env.MICROSOFT_CALENDAR_CLIENT_ID || '').trim();
-  const clientSecret = String(process.env.MICROSOFT_CALENDAR_CLIENT_SECRET || '').trim();
-  const tenantId = String(process.env.MICROSOFT_CALENDAR_TENANT_ID || 'common').trim() || 'common';
+async function getMicrosoftOAuthConfig(organizationId) {
+  const providers = await getCalendarProviderDoc(organizationId);
+  const m = providers.microsoft || {};
+  const dbSecret = m.clientSecretEnc ? decryptTenantSecret(m.clientSecretEnc) : '';
+  const clientId = String(m.clientId || process.env.MICROSOFT_CALENDAR_CLIENT_ID || '').trim();
+  const clientSecret = String(dbSecret || process.env.MICROSOFT_CALENDAR_CLIENT_SECRET || '').trim();
+  const tenantId = String(m.tenantId || process.env.MICROSOFT_CALENDAR_TENANT_ID || 'common').trim() || 'common';
+  const redirectUri = String(m.redirectUri || '').trim() || microsoftUserCalendarRedirectUri();
   if (!clientId || !clientSecret) {
     return {
       error:
-        'Microsoft Calendar is not configured. Set MICROSOFT_CALENDAR_CLIENT_ID and MICROSOFT_CALENDAR_CLIENT_SECRET on the API server.'
+        'Microsoft 365 Calendar is not configured. Configure it in Calendar Sync settings.'
     };
   }
-  return { clientId, clientSecret, tenantId };
+  return { clientId, clientSecret, tenantId, redirectUri };
 }
 
-function isMicrosoftCalendarConfigured() {
-  return !getMicrosoftOAuthConfig().error;
+async function isMicrosoftCalendarConfigured(organizationId) {
+  return !(await getMicrosoftOAuthConfig(organizationId)).error;
+}
+
+function zoomUserCalendarRedirectUri() {
+  const explicit = String(process.env.ZOOM_REDIRECT_URI || '').trim();
+  if (explicit) return explicit;
+  return `${resolveMicrosoftOAuthOrigin()}/api/user/calendar-connections/zoom/callback`;
+}
+
+async function getZoomOAuthConfig(organizationId) {
+  const providers = await getCalendarProviderDoc(organizationId);
+  const z = providers.zoom || {};
+  const dbSecret = z.clientSecretEnc ? decryptTenantSecret(z.clientSecretEnc) : '';
+  const clientId = String(z.clientId || process.env.ZOOM_CLIENT_ID || '').trim();
+  const clientSecret = String(dbSecret || process.env.ZOOM_CLIENT_SECRET || '').trim();
+  const redirectUri = String(z.redirectUri || '').trim() || zoomUserCalendarRedirectUri();
+  if (!clientId || !clientSecret) {
+    return {
+      error:
+        'Zoom is not configured. Configure it in Calendar Sync settings.'
+    };
+  }
+  return { clientId, clientSecret, redirectUri };
+}
+
+async function isZoomConfigured(organizationId) {
+  return !(await getZoomOAuthConfig(organizationId)).error;
+}
+
+async function saveCalendarProviderConfig(organizationId, provider, input = {}) {
+  const p = String(provider || '').toLowerCase();
+  if (p !== 'google' && p !== 'microsoft' && p !== 'zoom') {
+    throw new Error('Unsupported provider');
+  }
+  const existingDoc = await CommunicationConfig.findOne({ organizationId })
+    .select(`calendarProviders.${p}`)
+    .lean();
+  const prev = existingDoc?.calendarProviders?.[p] || {};
+
+  const clientId = input.clientId !== undefined ? String(input.clientId || '').trim() : String(prev.clientId || '');
+  const redirectUri =
+    input.redirectUri !== undefined ? String(input.redirectUri || '').trim() : String(prev.redirectUri || '');
+  let clientSecretEnc = prev.clientSecretEnc || '';
+  if (input.clearClientSecret === true) {
+    clientSecretEnc = '';
+  } else if (typeof input.clientSecret === 'string' && input.clientSecret.trim() !== '') {
+    clientSecretEnc = encryptTenantSecret(input.clientSecret.trim());
+  }
+
+  const next = { clientId, clientSecretEnc, redirectUri };
+  if (p === 'microsoft') {
+    next.tenantId =
+      input.tenantId !== undefined ? String(input.tenantId || '').trim() : String(prev.tenantId || '');
+  }
+
+  await CommunicationConfig.findOneAndUpdate(
+    { organizationId },
+    { $set: { [`calendarProviders.${p}`]: next } },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
+  );
+
+  return {
+    clientId: next.clientId,
+    redirectUri: next.redirectUri,
+    ...(p === 'microsoft' ? { tenantId: next.tenantId } : {}),
+    hasClientSecret: Boolean(next.clientSecretEnc),
+    defaultRedirectUri: defaultCalendarRedirectUri(p)
+  };
 }
 
 async function buildGoogleAuthorizeUrl({ userId, organizationId }) {
@@ -184,13 +284,13 @@ async function completeGoogleOAuthCallback({ code, state }) {
 }
 
 async function buildMicrosoftAuthorizeUrl({ userId, organizationId }) {
-  const creds = getMicrosoftOAuthConfig();
+  const creds = await getMicrosoftOAuthConfig(organizationId);
   if (creds.error) return { error: creds.error };
   if (!process.env.JWT_SECRET) {
     return { error: 'JWT_SECRET is required for OAuth state signing.' };
   }
 
-  const redirectUri = microsoftUserCalendarRedirectUri();
+  const redirectUri = creds.redirectUri || microsoftUserCalendarRedirectUri();
   const state = jwt.sign(
     { uid: String(userId), oid: String(organizationId), provider: 'microsoft', flow: 'user_calendar' },
     process.env.JWT_SECRET,
@@ -213,15 +313,15 @@ async function buildMicrosoftAuthorizeUrl({ userId, organizationId }) {
   };
 }
 
-async function exchangeMicrosoftCode(code) {
-  const creds = getMicrosoftOAuthConfig();
+async function exchangeMicrosoftCode(code, organizationId) {
+  const creds = await getMicrosoftOAuthConfig(organizationId);
   if (creds.error) return { error: creds.error };
 
   const body = new URLSearchParams({
     client_id: creds.clientId,
     client_secret: creds.clientSecret,
     code: String(code || ''),
-    redirect_uri: microsoftUserCalendarRedirectUri(),
+    redirect_uri: creds.redirectUri || microsoftUserCalendarRedirectUri(),
     grant_type: 'authorization_code',
     scope: MICROSOFT_SCOPES.join(' ')
   });
@@ -279,7 +379,7 @@ async function completeMicrosoftOAuthCallback({ code, state }) {
     return { ok: false, error: 'OAuth state missing context' };
   }
 
-  const tokenResult = await exchangeMicrosoftCode(code);
+  const tokenResult = await exchangeMicrosoftCode(code, organizationId);
   if (tokenResult.error) return { ok: false, error: tokenResult.error };
 
   let accountEmail = '';
@@ -308,6 +408,107 @@ async function completeMicrosoftOAuthCallback({ code, state }) {
   );
 
   return { ok: true, accountEmail, provider: 'microsoft' };
+}
+
+async function buildZoomAuthorizeUrl({ userId, organizationId }) {
+  const creds = await getZoomOAuthConfig(organizationId);
+  if (creds.error) return { error: creds.error };
+  if (!process.env.JWT_SECRET) {
+    return { error: 'JWT_SECRET is required for OAuth state signing.' };
+  }
+
+  const redirectUri = creds.redirectUri || zoomUserCalendarRedirectUri();
+  const state = jwt.sign(
+    { uid: String(userId), oid: String(organizationId), provider: 'zoom', flow: 'user_calendar' },
+    process.env.JWT_SECRET,
+    { expiresIn: '10m' }
+  );
+
+  const params = new URLSearchParams({
+    response_type: 'code',
+    client_id: creds.clientId,
+    redirect_uri: redirectUri,
+    state
+  });
+
+  return {
+    url: `https://zoom.us/oauth/authorize?${params.toString()}`,
+    redirectUri
+  };
+}
+
+async function exchangeZoomCode(code, organizationId) {
+  const creds = await getZoomOAuthConfig(organizationId);
+  if (creds.error) return { error: creds.error };
+
+  const basic = Buffer.from(`${creds.clientId}:${creds.clientSecret}`).toString('base64');
+  const body = new URLSearchParams({
+    grant_type: 'authorization_code',
+    code: String(code || ''),
+    redirect_uri: creds.redirectUri || zoomUserCalendarRedirectUri()
+  });
+
+  const res = await fetch('https://zoom.us/oauth/token', {
+    method: 'POST',
+    headers: {
+      Authorization: `Basic ${basic}`,
+      'Content-Type': 'application/x-www-form-urlencoded'
+    },
+    body
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    return { error: data.reason || data.error_description || data.error || `Token exchange failed (${res.status})` };
+  }
+  if (!data.refresh_token) {
+    return { error: 'No refresh token returned from Zoom. Disconnect the app in Zoom and try again.' };
+  }
+  return { tokens: data };
+}
+
+async function completeZoomOAuthCallback({ code, state }) {
+  let payload;
+  try {
+    payload = jwt.verify(String(state || ''), process.env.JWT_SECRET);
+  } catch {
+    return { ok: false, error: 'Invalid or expired OAuth state' };
+  }
+
+  const userId = payload.uid;
+  const organizationId = payload.oid;
+  if (!userId || !organizationId || payload.flow !== 'user_calendar') {
+    return { ok: false, error: 'OAuth state missing context' };
+  }
+
+  const tokenResult = await exchangeZoomCode(code, organizationId);
+  if (tokenResult.error) return { ok: false, error: tokenResult.error };
+
+  let accountEmail = '';
+  try {
+    const profileRes = await fetch('https://api.zoom.us/v2/users/me', {
+      headers: { Authorization: `Bearer ${tokenResult.tokens.access_token}` }
+    });
+    const profile = await profileRes.json().catch(() => ({}));
+    if (profileRes.ok && profile.email) {
+      accountEmail = String(profile.email).toLowerCase().trim();
+    }
+  } catch {
+    /* email is informational; connection still succeeds */
+  }
+
+  await UserCalendarConnection.findOneAndUpdate(
+    { organizationId, userId, provider: 'zoom' },
+    {
+      $set: {
+        encryptedRefreshToken: encryptTenantSecret(tokenResult.tokens.refresh_token),
+        accountEmail,
+        connectedAt: new Date()
+      }
+    },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
+  );
+
+  return { ok: true, accountEmail, provider: 'zoom' };
 }
 
 async function disconnectProvider({ organizationId, userId, provider }) {
@@ -341,17 +542,33 @@ async function disconnectProvider({ organizationId, userId, provider }) {
 }
 
 async function isGoogleCalendarConfigured(organizationId) {
+  const providers = await getCalendarProviderDoc(organizationId);
+  const g = providers.google || {};
+  if (String(g.clientId || '').trim() && g.clientSecretEnc && decryptTenantSecret(g.clientSecretEnc)) {
+    return true;
+  }
   const r = await getGmailOAuthAppCredentialsForServer(organizationId);
   return !r.error;
 }
 
 async function listConnectionStatus({ organizationId, userId }) {
-  const rows = await UserCalendarConnection.find({ organizationId, userId }).lean();
+  const [rows, providers] = await Promise.all([
+    UserCalendarConnection.find({ organizationId, userId }).lean(),
+    getCalendarProviderDoc(organizationId)
+  ]);
   const byProvider = Object.fromEntries(rows.map((r) => [r.provider, r]));
 
   const google = byProvider.google;
   const microsoft = byProvider.microsoft;
-  const googleAvailable = await isGoogleCalendarConfigured(organizationId);
+  const zoom = byProvider.zoom;
+  const [googleAvailable, microsoftAvailable, zoomAvailable] = await Promise.all([
+    isGoogleCalendarConfigured(organizationId),
+    isMicrosoftCalendarConfigured(organizationId),
+    isZoomConfigured(organizationId)
+  ]);
+  const gCfg = providers.google || {};
+  const mCfg = providers.microsoft || {};
+  const zCfg = providers.zoom || {};
 
   // Existing connections: bootstrap/renew inbound when needed (not on every list poll)
   if (google?.encryptedRefreshToken && String(google.encryptedRefreshToken).trim()) {
@@ -379,28 +596,47 @@ async function listConnectionStatus({ organizationId, userId }) {
         available: googleAvailable,
         connected: !!(google?.encryptedRefreshToken && String(google.encryptedRefreshToken).trim()),
         accountEmail: google?.accountEmail || null,
-        connectedAt: google?.connectedAt || null
+        connectedAt: google?.connectedAt || null,
+        config: {
+          clientId: String(gCfg.clientId || '').trim(),
+          redirectUri: String(gCfg.redirectUri || '').trim(),
+          hasClientSecret: Boolean(gCfg.clientSecretEnc),
+          defaultRedirectUri: defaultCalendarRedirectUri('google')
+        }
       },
       {
         id: 'microsoft',
         provider: 'microsoft',
         label: 'Microsoft 365',
-        available: isMicrosoftCalendarConfigured(),
+        available: microsoftAvailable,
         connected: !!(
           microsoft?.encryptedRefreshToken && String(microsoft.encryptedRefreshToken).trim()
         ),
         accountEmail: microsoft?.accountEmail || null,
-        connectedAt: microsoft?.connectedAt || null
+        connectedAt: microsoft?.connectedAt || null,
+        config: {
+          clientId: String(mCfg.clientId || '').trim(),
+          tenantId: String(mCfg.tenantId || '').trim(),
+          redirectUri: String(mCfg.redirectUri || '').trim(),
+          hasClientSecret: Boolean(mCfg.clientSecretEnc),
+          defaultRedirectUri: defaultCalendarRedirectUri('microsoft')
+        }
       },
       {
         id: 'zoom',
         provider: 'zoom',
         label: 'Zoom',
-        available: false,
-        comingSoon: true,
-        connected: false,
-        accountEmail: null,
-        connectedAt: null
+        available: zoomAvailable,
+        comingSoon: false,
+        connected: !!(zoom?.encryptedRefreshToken && String(zoom.encryptedRefreshToken).trim()),
+        accountEmail: zoom?.accountEmail || null,
+        connectedAt: zoom?.connectedAt || null,
+        config: {
+          clientId: String(zCfg.clientId || '').trim(),
+          redirectUri: String(zCfg.redirectUri || '').trim(),
+          hasClientSecret: Boolean(zCfg.clientSecretEnc),
+          defaultRedirectUri: defaultCalendarRedirectUri('zoom')
+        }
       },
       {
         id: 'jio_meet',
@@ -436,8 +672,8 @@ async function getGoogleCalendarClient(connection) {
   };
 }
 
-async function refreshMicrosoftAccessToken(refreshToken) {
-  const creds = getMicrosoftOAuthConfig();
+async function refreshMicrosoftAccessToken(refreshToken, organizationId) {
+  const creds = await getMicrosoftOAuthConfig(organizationId);
   if (creds.error) return { error: creds.error };
 
   const body = new URLSearchParams({
@@ -466,7 +702,45 @@ async function refreshMicrosoftAccessToken(refreshToken) {
 async function getMicrosoftAccessToken(connection) {
   const refreshToken = decryptTenantSecret(connection?.encryptedRefreshToken);
   if (!refreshToken) return { error: 'Microsoft Calendar is not connected' };
-  return refreshMicrosoftAccessToken(refreshToken);
+  return refreshMicrosoftAccessToken(refreshToken, connection?.organizationId);
+}
+
+async function getZoomAccessToken(connection) {
+  const refreshToken = decryptTenantSecret(connection?.encryptedRefreshToken);
+  if (!refreshToken) return { error: 'Zoom is not connected' };
+  const creds = await getZoomOAuthConfig(connection?.organizationId);
+  if (creds.error) return { error: creds.error };
+
+  const basic = Buffer.from(`${creds.clientId}:${creds.clientSecret}`).toString('base64');
+  const body = new URLSearchParams({
+    grant_type: 'refresh_token',
+    refresh_token: refreshToken
+  });
+
+  const res = await fetch('https://zoom.us/oauth/token', {
+    method: 'POST',
+    headers: {
+      Authorization: `Basic ${basic}`,
+      'Content-Type': 'application/x-www-form-urlencoded'
+    },
+    body
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    return { error: data.reason || data.error_description || data.error || `Token refresh failed (${res.status})` };
+  }
+  // Zoom rotates refresh tokens on every refresh; persist the new token.
+  if (data.refresh_token && connection?._id) {
+    try {
+      await UserCalendarConnection.updateOne(
+        { _id: connection._id },
+        { $set: { encryptedRefreshToken: encryptTenantSecret(data.refresh_token) } }
+      );
+    } catch (err) {
+      console.warn('[userCalendar] failed to persist rotated Zoom refresh token:', err.message);
+    }
+  }
+  return { accessToken: data.access_token };
 }
 
 function redirectAfterOAuth({ provider, ok, error }) {
@@ -483,14 +757,19 @@ module.exports = {
   completeGoogleOAuthCallback,
   buildMicrosoftAuthorizeUrl,
   completeMicrosoftOAuthCallback,
+  buildZoomAuthorizeUrl,
+  completeZoomOAuthCallback,
   disconnectProvider,
   listConnectionStatus,
   getConnection,
   getGoogleCalendarClient,
   getMicrosoftAccessToken,
+  getZoomAccessToken,
   graphRequest,
   isGoogleCalendarConfigured,
   isMicrosoftCalendarConfigured,
+  isZoomConfigured,
+  saveCalendarProviderConfig,
   redirectAfterOAuth,
   oauthClientBaseUrl
 };

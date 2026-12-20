@@ -331,32 +331,32 @@ onMounted(() => {
     <!-- Header -->
     <div class="space-y-1">
       <div class="flex items-center justify-between gap-3">
-        <h2 class="text-base font-semibold text-white">
+        <h2 class="text-base font-semibold text-[#1a1f36] dark:text-white">
           {{ t('auth.sessionLimitTitle', { deviceClass: deviceClassLabel }) }}
         </h2>
         <span
           class="shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold tabular-nums"
           :class="canContinueLogin
-            ? 'bg-emerald-500/15 text-emerald-300'
-            : 'bg-amber-500/15 text-amber-200'"
+            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+            : 'bg-amber-500/15 text-amber-800 dark:text-amber-200'"
         >
           {{ usage?.used ?? 0 }}/{{ usage?.max ?? 0 }}
         </span>
       </div>
-      <p class="text-sm text-gray-400">
+      <p class="text-sm text-[#1a1f36]/65 dark:text-white/60">
         {{ t('auth.sessionLimitVerifiedBody') }}
       </p>
     </div>
 
     <!-- Session list (blocking class only) -->
-    <ul class="overflow-hidden rounded-xl border border-white/10 bg-white/[0.03]">
+    <ul class="overflow-hidden rounded-xl border border-[#1a1f36]/10 bg-[#f6f7fc] dark:border-white/10 dark:bg-white/[0.03]">
       <li
         v-for="(session, index) in conflictingSessions"
         :key="session.id"
-        class="border-b border-white/5 last:border-b-0"
+        class="border-b border-[#1a1f36]/8 last:border-b-0 dark:border-white/5"
       >
         <div class="flex items-center gap-3 px-3.5 py-3">
-          <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/5 text-gray-300">
+          <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-[#1a1f36]/70 ring-1 ring-[#1a1f36]/10 dark:bg-white/5 dark:text-gray-300 dark:ring-white/10">
             <DevicePhoneMobileIcon
               v-if="session.deviceClass === 'mobile'"
               class="h-4 w-4"
@@ -366,15 +366,15 @@ onMounted(() => {
           </div>
 
           <div class="min-w-0 flex-1">
-            <p class="truncate text-sm font-medium text-white">
+            <p class="truncate text-sm font-medium text-[#1a1f36] dark:text-white">
               {{ sessionPrimaryLabel(session, index) }}
             </p>
-            <p class="mt-0.5 truncate text-xs text-gray-500">
+            <p class="mt-0.5 truncate text-xs text-[#6b6875] dark:text-gray-500">
               {{ sessionMetaLabel(session) }}
             </p>
             <p
               v-if="confirmSessionId === session.id"
-              class="mt-1.5 text-xs text-amber-300/90"
+              class="mt-1.5 text-xs text-amber-700 dark:text-amber-300/90"
             >
               {{ t('auth.sessionLimitConfirmRecent') }}
             </p>
@@ -384,8 +384,8 @@ onMounted(() => {
             type="button"
             class="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition"
             :class="session.recommended && !canContinueLogin
-              ? 'bg-white text-gray-900 hover:bg-gray-100'
-              : 'text-red-300 hover:bg-red-500/10'"
+              ? 'bg-[#1a1f36] text-white hover:bg-[#2a3150] dark:bg-white dark:text-gray-900 dark:hover:bg-gray-100'
+              : 'text-red-600 hover:bg-red-500/10 dark:text-red-300'"
             :disabled="authStore.loading"
             @click="handleRevokeSession(session)"
           >
@@ -399,13 +399,13 @@ onMounted(() => {
       </li>
     </ul>
 
-    <p v-if="authStore.error" class="error">{{ authStore.error }}</p>
+    <p v-if="authStore.error" class="text-sm text-red-600 dark:text-red-400">{{ authStore.error }}</p>
 
     <!-- Actions -->
     <div class="space-y-2 pt-1">
       <button
         type="button"
-        class="flex w-full justify-center rounded-lg bg-indigo-500 px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-35"
+        class="flex w-full justify-center rounded-lg bg-[#1a1f36] px-3 py-2.5 text-sm font-semibold text-white shadow-[0_1px_2px_rgba(26,31,54,0.2),0_8px_20px_-10px_rgba(26,31,54,0.45)] transition hover:bg-[#2a3150] disabled:cursor-not-allowed disabled:opacity-35 dark:bg-white dark:text-[#1a1f36] dark:hover:bg-white/90"
         :disabled="authStore.loading || !canContinueLogin"
         @click="handleContinueAfterRevoke"
       >
@@ -414,25 +414,25 @@ onMounted(() => {
 
       <p
         class="text-center text-xs"
-        :class="canContinueLogin ? 'text-emerald-400' : 'text-gray-500'"
+        :class="canContinueLogin ? 'text-emerald-700 dark:text-emerald-400' : 'text-[#6b6875] dark:text-gray-500'"
       >
         <template v-if="!canContinueLogin && recommendedSession">
           <button
             type="button"
-            class="font-medium text-gray-300 underline-offset-2 hover:text-white hover:underline disabled:opacity-50"
+            class="font-medium text-[#1a1f36] underline-offset-2 hover:underline disabled:opacity-50 dark:text-gray-300 dark:hover:text-white"
             :disabled="authStore.loading"
             @click="handleRevokeRecommended"
           >
             {{ t('auth.sessionLimitFreeSlot') }}
           </button>
-          <span class="mx-1.5 text-gray-600">·</span>
+          <span class="mx-1.5 text-[#1a1f36]/30 dark:text-gray-600">·</span>
         </template>
         {{ helperText }}
       </p>
 
       <button
         type="button"
-        class="flex w-full justify-center py-1.5 text-sm text-gray-500 transition hover:text-gray-300"
+        class="flex w-full justify-center py-1.5 text-sm text-[#6b6875] transition hover:text-[#1a1f36] dark:text-gray-500 dark:hover:text-gray-300"
         :disabled="authStore.loading"
         @click="handleBackToCredentials"
       >
@@ -452,7 +452,7 @@ onMounted(() => {
     <div v-if="googleEnabled" class="space-y-4">
       <button
         type="button"
-        class="flex w-full items-center justify-center gap-3 rounded-md bg-white px-3 py-2.5 text-sm font-semibold text-gray-900 outline outline-1 outline-gray-300 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-white dark:text-gray-900 dark:outline-white/20 dark:hover:bg-gray-100"
+        class="flex w-full items-center justify-center gap-3 rounded-lg bg-white px-3 py-2.5 text-sm font-semibold text-[#1a1f36] ring-1 ring-[#1a1f36]/12 transition hover:bg-[#f6f7fc] disabled:cursor-not-allowed disabled:opacity-60 dark:bg-white dark:text-[#1a1f36] dark:ring-white/20 dark:hover:bg-gray-100"
         :disabled="authStore.loading || googleStarting"
         @click="handleContinueWithGoogle"
       >
@@ -467,10 +467,10 @@ onMounted(() => {
 
       <div class="relative">
         <div class="absolute inset-0 flex items-center" aria-hidden="true">
-          <div class="w-full border-t border-gray-200 dark:border-white/10" />
+          <div class="w-full border-t border-[#1a1f36]/10 dark:border-white/10" />
         </div>
         <div class="relative flex justify-center text-xs">
-          <span class="bg-white px-2 text-gray-500 dark:bg-gray-900 dark:text-gray-400">
+          <span class="bg-white px-2 text-[#6b6875] dark:bg-[#15192b] dark:text-gray-400">
             {{ t('auth.orContinueWithEmail') }}
           </span>
         </div>
@@ -479,19 +479,19 @@ onMounted(() => {
 
     <form class="space-y-6" @submit.prevent="handleLogin">
       <div>
-        <label for="email" class="block text-sm/6 font-medium text-gray-900 dark:text-white">{{ t('auth.emailLabel') }}</label>
+        <label for="email" class="block text-sm/6 font-medium text-[#1a1f36] dark:text-white">{{ t('auth.emailLabel') }}</label>
         <div class="mt-2">
           <input type="email" id="email" v-model="email" autocomplete="email" required :placeholder="t('auth.emailPlaceholder')"
-            class="block w-full rounded-md bg-gray-100 px-3 py-1.5 text-gray-900 text-base outline-1 -outline-offset-1 outline-gray-300/20 placeholder:text-gray-500 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-500 sm:text-sm/6
-              dark:text-white dark:bg-gray-700 dark:focus:bg-gray-800 dark:outline-white/10 dark:placeholder:text-gray-500 dark:focus:outline-indigo-500"/>
+            class="block w-full rounded-lg border border-[#1a1f36]/12 bg-white px-3 py-2.5 text-base text-[#1a1f36] placeholder:text-[#1a1f36]/40 focus:border-[#4f46e5] focus:outline-none focus:ring-2 focus:ring-[#4f46e5]/20 sm:text-sm/6
+              dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-white/40 dark:focus:border-[#818cf8] dark:focus:ring-[#818cf8]/20"/>
         </div>
       </div>
 
       <div>
         <div class="flex items-center justify-between">
-          <label for="password" class="block text-sm/6 font-medium text-gray-900 dark:text-white">{{ t('auth.passwordLabel') }}</label>
+          <label for="password" class="block text-sm/6 font-medium text-[#1a1f36] dark:text-white">{{ t('auth.passwordLabel') }}</label>
           <div class="text-sm">
-            <router-link to="/forgot-password" class="font-semibold text-indigo-400 hover:text-indigo-300">{{ t('auth.forgotPassword') }}</router-link>
+            <router-link to="/forgot-password" class="font-semibold text-[#4f46e5] hover:text-[#4338ca] dark:text-[#a5b4fc] dark:hover:text-white">{{ t('auth.forgotPassword') }}</router-link>
           </div>
         </div>
         <div class="relative mt-2">
@@ -502,11 +502,11 @@ onMounted(() => {
             autocomplete="current-password"
             required
             :placeholder="t('auth.passwordPlaceholder')"
-            class="block w-full rounded-md bg-gray-100 px-3 py-1.5 pr-10 text-gray-900 text-base outline-1 -outline-offset-1 outline-gray-300/20 placeholder:text-gray-500 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-500 sm:text-sm/6 dark:text-white dark:bg-gray-700 dark:focus:bg-gray-800 dark:outline-white/10 dark:placeholder:text-gray-500 dark:focus:outline-indigo-500"
+            class="block w-full rounded-lg border border-[#1a1f36]/12 bg-white px-3 py-2.5 pr-10 text-base text-[#1a1f36] placeholder:text-[#1a1f36]/40 focus:border-[#4f46e5] focus:outline-none focus:ring-2 focus:ring-[#4f46e5]/20 sm:text-sm/6 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-white/40 dark:focus:border-[#818cf8] dark:focus:ring-[#818cf8]/20"
           />
           <button
             type="button"
-            class="absolute inset-y-0 right-0 px-3 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+            class="absolute inset-y-0 right-0 px-3 text-[#6b6875] hover:text-[#1a1f36] dark:text-gray-400 dark:hover:text-gray-200"
             @click="showPassword = !showPassword"
           >
             <EyeSlashIcon v-if="showPassword" class="h-4 w-4" aria-hidden="true" />
@@ -516,10 +516,10 @@ onMounted(() => {
       </div>
 
       <div>
-        <button type="submit" :disabled="authStore.loading" class="flex w-full justify-center rounded-md bg-indigo-500 px-3 py-2.5 text-md/0 font-semibold text-white hover:bg-indigo-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500">
+        <button type="submit" :disabled="authStore.loading" class="flex w-full justify-center rounded-lg bg-[#1a1f36] px-3 py-2.5 text-sm font-semibold text-white shadow-[0_1px_2px_rgba(26,31,54,0.2),0_8px_20px_-10px_rgba(26,31,54,0.45)] hover:bg-[#2a3150] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1a1f36] disabled:cursor-not-allowed disabled:opacity-60 dark:bg-white dark:text-[#1a1f36] dark:hover:bg-white/90">
           {{ authStore.loading ? t('auth.signingIn') : t('auth.signIn') }}
         </button>
-        <p v-if="authStore.error" class="error">{{ authStore.error }}</p>
+        <p v-if="authStore.error" class="mt-3 text-sm text-red-600 dark:text-red-400">{{ authStore.error }}</p>
       </div>
     </form>
   </div>

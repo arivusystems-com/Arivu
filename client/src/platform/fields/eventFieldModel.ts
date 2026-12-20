@@ -360,7 +360,7 @@ export const EVENT_FIELD_METADATA: Record<string, EventFieldMetadata> = {
     intent: 'scheduling',
     fieldScope: 'CORE',
     editable: true,
-    allowOnCreate: false,
+    allowOnCreate: true,
   },
   
   // Assignment field

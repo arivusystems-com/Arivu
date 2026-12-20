@@ -34,10 +34,16 @@
         {{ t('contentStudio.preview') }}
       </button>
       <button type="button" :class="ui.btnSecondary" :disabled="saveBusy" @click="emit('save')">
-        {{ t('contentStudio.saveDraft') }}
+        {{ saveActionLabel }}
       </button>
-      <button type="button" :class="ui.btnPrimary" :disabled="publishBusy" @click="emit('publish')">
-        {{ t('contentStudio.publish') }}
+      <button
+        type="button"
+        :class="ui.btnPrimary"
+        :disabled="publishDisabled"
+        :title="publishDisabledHint"
+        @click="emit('publish')"
+      >
+        {{ publishActionLabel }}
       </button>
     </div>
   </header>
@@ -55,6 +61,8 @@ import { useBuilderUi } from '@/composables/useBuilderUi';
 
 const props = defineProps({
   mode: { type: String, required: true },
+  documentStatus: { type: String, default: 'draft' },
+  hasUnpublishedChanges: { type: Boolean, default: false },
   saveStatus: { type: String, default: 'saved' },
   previewDevice: { type: String, default: 'desktop' },
   publishBusy: { type: Boolean, default: false },
@@ -72,18 +80,44 @@ const devices = [
   { id: 'mobile', labelKey: 'contentStudio.deviceMobile', icon: DevicePhoneMobileIcon },
 ];
 
+const isPublished = computed(() => String(props.documentStatus || '').toLowerCase() === 'published');
+
 const modeLabel = computed(() =>
   props.mode === 'articles' ? t('contentStudio.modeArticles') : t('contentStudio.modeBlog'),
 );
 
+const saveActionLabel = computed(() =>
+  isPublished.value ? t('actions.save') : t('contentStudio.saveDraft'),
+);
+
+const publishActionLabel = computed(() =>
+  isPublished.value ? t('actions.update') : t('contentStudio.publish'),
+);
+
+const publishDisabled = computed(() =>
+  props.publishBusy || (isPublished.value && !props.hasUnpublishedChanges),
+);
+
+const publishDisabledHint = computed(() =>
+  isPublished.value && !props.hasUnpublishedChanges && !props.publishBusy
+    ? t('contentStudio.updateDisabledHint')
+    : undefined,
+);
+
 const saveStatusLabel = computed(() => {
-  if (props.saveStatus === 'saving') return t('contentStudio.savedSecondsAgo');
+  if (props.saveStatus === 'saving') return t('contentStudio.statusSaving');
   if (props.saveStatus === 'dirty') return t('contentStudio.unsavedChanges');
   if (props.saveStatus === 'error') return t('contentStudio.saveFailed');
+  if (isPublished.value && props.hasUnpublishedChanges) {
+    return t('contentStudio.unpublishedChanges');
+  }
   return t('contentStudio.savedSecondsAgo');
 });
 
 const saveStatusClass = computed(() => {
+  if (props.saveStatus === 'saved' && isPublished.value && props.hasUnpublishedChanges) {
+    return ui.toolbarStatusDirty;
+  }
   if (props.saveStatus === 'saved') return ui.toolbarStatusSaved;
   if (props.saveStatus === 'saving') return ui.toolbarStatusSaving;
   if (props.saveStatus === 'error') return ui.toolbarStatusError;
@@ -91,6 +125,9 @@ const saveStatusClass = computed(() => {
 });
 
 const saveDotClass = computed(() => {
+  if (props.saveStatus === 'saved' && isPublished.value && props.hasUnpublishedChanges) {
+    return ui.saveDotDirty;
+  }
   if (props.saveStatus === 'saved') return ui.saveDotSaved;
   if (props.saveStatus === 'saving') return ui.saveDotSaving;
   if (props.saveStatus === 'error') return ui.saveDotError;

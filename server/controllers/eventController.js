@@ -18,6 +18,7 @@ const { fetchListMeta, sendListMetaResponse } = require('../utils/listMetaServic
 const { deriveEventActionPermission } = require('../domain/events/eventPermissions');
 const { assignResolvedSource } = require('../services/sourceResolver');
 const eventStatusService = require('../services/eventStatusService');
+const eventRecurrenceService = require('../services/eventRecurrenceService');
 const {
   isDoneStatus,
   isCancelledStatus,
@@ -901,7 +902,7 @@ exports.createEvent = async (req, res) => {
             } else if (mode === 'Virtual' || mode === 'Hybrid') {
                 ap.meetingType = 'online';
                 if (!isValidMeetingConferenceProvider(eventData.conferenceProvider)) {
-                    eventData.conferenceProvider = 'google_meet';
+                    eventData.conferenceProvider = null;
                 }
                 if (
                     eventData.meetingLink &&
@@ -1114,6 +1115,41 @@ exports.createEvent = async (req, res) => {
         if (geoValidationError) {
             return res.status(400).json(geoValidationError);
         }
+
+        eventRecurrenceService.stripSeriesSystemFields(eventData);
+        const recurrenceInput = eventRecurrenceService.normalizeRecurrenceInput(
+            eventData.recurrence,
+            eventData.recurrenceRule,
+            eventData.startDateTime
+        );
+        if (!recurrenceInput.ok) {
+            return res.status(400).json({
+                success: false,
+                message: recurrenceInput.message,
+                code: 'INVALID_RECURRENCE',
+                field: 'recurrence'
+            });
+        }
+        eventData.recurrence = recurrenceInput.recurrence;
+        eventData.recurrenceRule = recurrenceInput.recurrenceRule;
+        if (eventRecurrenceService.isRecurringFrequency(eventData.recurrence)) {
+            const aligned = eventRecurrenceService.alignStartToPattern(
+                eventData.startDateTime,
+                eventData.endDateTime,
+                eventData.recurrence,
+                eventData.recurrenceRule
+            );
+            if (!aligned.ok) {
+                return res.status(400).json({
+                    success: false,
+                    message: aligned.message,
+                    code: 'INVALID_RECURRENCE',
+                    field: 'recurrence'
+                });
+            }
+            eventData.startDateTime = aligned.startDateTime;
+            eventData.endDateTime = aligned.endDateTime;
+        }
         
         // Extract custom fields into customFields bucket for persistence
         const { extractCustomFields, flattenCustomFieldsForResponse } = require('../utils/customFieldsExtractor');
@@ -1150,12 +1186,46 @@ exports.createEvent = async (req, res) => {
         
         console.log('Event saved successfully with ID:', event._id, 'eventId:', event.eventId);
 
+        try {
+            const { appendRecordActivityLog } = require('../utils/recordActivityLogger');
+            await appendRecordActivityLog({
+                organizationId: req.user.organizationId,
+                moduleKey: 'events',
+                recordId: event._id,
+                authorId: req.user._id,
+                action: 'created',
+                message: 'created this event',
+                details: {}
+            });
+        } catch (logErr) {
+            console.warn('Record activity log (event create) failed:', logErr?.message || logErr);
+        }
+
         let calendarSyncResult = null;
         try {
             const { safeSyncOnCreate } = require('../services/userCalendarSyncService');
             calendarSyncResult = await safeSyncOnCreate(event, { sendInvites });
         } catch (syncErr) {
             console.warn('[createEvent] user calendar sync failed:', syncErr?.message || syncErr);
+        }
+
+        let recurrenceGenerated = 0;
+        if (eventRecurrenceService.isRecurringFrequency(event.recurrence)) {
+            try {
+                recurrenceGenerated = await eventRecurrenceService.startSeries(event);
+                const { appendRecordActivityLog } = require('../utils/recordActivityLogger');
+                await appendRecordActivityLog({
+                    organizationId: req.user.organizationId,
+                    moduleKey: 'events',
+                    recordId: event._id,
+                    authorId: req.user._id,
+                    action: 'recurrence_generated',
+                    message: `scheduled ${recurrenceGenerated} recurring occurrence(s)`,
+                    details: { recurrence: event.recurrence, count: recurrenceGenerated }
+                });
+            } catch (seriesErr) {
+                console.error('[createEvent] recurrence generation failed:', seriesErr?.message || seriesErr);
+            }
         }
 
         // Fire-and-forget domain event for audit assignment (non-blocking)
@@ -1177,6 +1247,7 @@ exports.createEvent = async (req, res) => {
             success: true,
             message: 'Event created successfully.',
             data: flattenCustomFieldsForResponse(populatedEvent),
+            recurrenceGenerated,
             conference: calendarSyncResult?.conference || null,
             invitedCount: calendarSyncResult?.invitedCount ?? 0,
             sentInvites: calendarSyncResult?.sentInvites === true
@@ -1224,6 +1295,9 @@ exports.updateEvent = async (req, res) => {
         delete req.body.sendInvites;
         delete req.body.notifyParticipants;
         const sendInvites = sendInvitesFlag;
+        // 'this' | 'following'; absent = legacy (anchor edits apply to the series, occurrence edits to itself)
+        const recurrenceScope = ['this', 'following'].includes(req.body.recurrenceScope) ? req.body.recurrenceScope : null;
+        delete req.body.recurrenceScope;
         
         // Build query (support both _id and eventId)
         const query = { organizationId: req.user.organizationId, deletedAt: null };
@@ -1234,7 +1308,7 @@ exports.updateEvent = async (req, res) => {
         }
         
         // Get current event to track changes for audit
-        const currentEvent = await Event.findOne(query);
+        let currentEvent = await Event.findOne(query);
         if (!currentEvent) {
             return res.status(404).json({ 
                 success: false,
@@ -1563,6 +1637,44 @@ exports.updateEvent = async (req, res) => {
         if (Object.prototype.hasOwnProperty.call(updateData, 'geoLocation')) {
             updateData.geoLocation = validationData.geoLocation;
         }
+
+        let splitFromAnchorId = null;
+        let detachedFromSeries = null;
+        let detachedAnchor = false;
+        if (recurrenceScope === 'following' && currentEvent.recurrenceSeriesId && currentEvent.recurrenceIndex > 0) {
+            const ruleCheck = eventRecurrenceService.normalizeRecurrenceInput(
+                updateData.recurrence ?? currentEvent.recurrence,
+                updateData.recurrenceRule ?? currentEvent.recurrenceRule?.toObject?.() ?? currentEvent.recurrenceRule,
+                updateData.startDateTime || currentEvent.startDateTime
+            );
+            if (!ruleCheck.ok) {
+                return res.status(400).json({ success: false, message: ruleCheck.message, code: 'INVALID_RECURRENCE', field: 'recurrence' });
+            }
+            splitFromAnchorId = await eventRecurrenceService.splitSeriesAt(currentEvent, updateData);
+            if (splitFromAnchorId) currentEvent = await Event.findOne(query);
+        } else if (
+            recurrenceScope === 'this' &&
+            eventRecurrenceService.isSeriesAnchor(currentEvent) &&
+            eventRecurrenceService.hasOccurrenceEdits(currentEvent.toObject(), updateData)
+        ) {
+            detachedFromSeries = await eventRecurrenceService.detachAnchor(currentEvent);
+            detachedAnchor = true;
+            delete updateData.recurrence;
+            delete updateData.recurrenceRule;
+            currentEvent = await Event.findOne(query);
+        }
+
+        const seriesPlan = eventRecurrenceService.prepareSeriesUpdate(currentEvent, updateData, {
+            forceRegenerate: !!splitFromAnchorId
+        });
+        if (!seriesPlan.ok) {
+            return res.status(400).json({
+                success: false,
+                message: seriesPlan.message,
+                code: 'INVALID_RECURRENCE',
+                field: 'recurrence'
+            });
+        }
         
         // Generic description versioning: store previous description before update.
         if (Object.prototype.hasOwnProperty.call(updateData, 'description')) {
@@ -1621,9 +1733,45 @@ exports.updateEvent = async (req, res) => {
             console.warn('Record activity log (event update) failed:', logErr?.message || logErr);
         }
 
+        try {
+            const seriesResult = await eventRecurrenceService.applySeriesUpdate(updatedEvent, seriesPlan);
+            if (seriesResult.removed || seriesResult.created || seriesResult.propagated || splitFromAnchorId || detachedAnchor) {
+                const { appendRecordActivityLog } = require('../utils/recordActivityLogger');
+                await appendRecordActivityLog({
+                    organizationId: req.user.organizationId,
+                    moduleKey: 'events',
+                    recordId: updatedEvent._id,
+                    authorId: req.user._id,
+                    action: 'recurrence_updated',
+                    message: splitFromAnchorId
+                        ? 'updated this and following events of the recurring series'
+                        : detachedAnchor
+                            ? 'detached this event from the recurring series'
+                            : 'updated the recurring series',
+                    details: {
+                        ...seriesResult,
+                        scope: recurrenceScope,
+                        splitFromSeriesId: splitFromAnchorId,
+                        newSeriesAnchorId: detachedFromSeries?.promotedId || null
+                    }
+                });
+            }
+        } catch (seriesErr) {
+            console.error('[updateEvent] recurrence series update failed:', seriesErr?.message || seriesErr);
+        }
+
         let calendarSyncResult = null;
         try {
-            const { safeSyncOnUpdate } = require('../services/userCalendarSyncService');
+            const { safeSyncOnUpdate, safeCancelSeriesInstance } = require('../services/userCalendarSyncService');
+            if (detachedFromSeries) {
+                const promoted = await Event.findOne({ _id: detachedFromSeries.promotedId, organizationId: req.user.organizationId })
+                    .select('organizationId assignedTo calendarSync')
+                    .lean();
+                await safeCancelSeriesInstance(promoted, detachedFromSeries.originalStart);
+            }
+            if (splitFromAnchorId) {
+                await safeSyncOnUpdate({ _id: splitFromAnchorId }, { sendInvites });
+            }
             calendarSyncResult = await safeSyncOnUpdate(updatedEvent, { sendInvites });
         } catch (syncErr) {
             console.warn('[updateEvent] user calendar sync failed:', syncErr?.message || syncErr);
@@ -1668,20 +1816,48 @@ exports.deleteEvent = async (req, res) => {
         }
 
         const event = await Event.findOne(query)
-            .select('_id assignedTo organizationId calendarSync appointment')
+            .select('_id assignedTo organizationId calendarSync appointment recurrence recurrenceSeriesId recurrenceIndex')
             .lean();
         if (!event) {
             return res.status(404).json({ success: false, message: 'Event not found.' });
         }
 
+        const recurrenceScope = (req.body?.recurrenceScope || req.query?.recurrenceScope) === 'following' ? 'following' : 'this';
+        const seriesDelete = await eventRecurrenceService.prepareSeriesDelete(event, recurrenceScope);
+
         try {
-            const { safeSyncOnDelete } = require('../services/userCalendarSyncService');
-            await safeSyncOnDelete(event);
+            const { safeSyncOnDelete, safeSyncOnUpdate, safeCancelSeriesInstance } = require('../services/userCalendarSyncService');
+            if (seriesDelete.promoted) {
+                const promoted = await Event.findOne({ _id: seriesDelete.promoted.promotedId, organizationId: req.user.organizationId })
+                    .select('organizationId assignedTo calendarSync')
+                    .lean();
+                await safeCancelSeriesInstance(promoted, seriesDelete.promoted.originalStart);
+            }
+            if (seriesDelete.resyncId) {
+                await safeSyncOnUpdate({ _id: seriesDelete.resyncId }, { sendInvites: true });
+            }
+            if (!seriesDelete.skipCalendarDelete) {
+                await safeSyncOnDelete(event);
+            }
         } catch (syncErr) {
             console.warn('[deleteEvent] user calendar sync failed:', syncErr?.message || syncErr);
         }
 
         const deletionService = require('../services/deletionService');
+        for (const followingId of seriesDelete.trashIds) {
+            const followingResult = await deletionService.moveToTrash({
+                moduleKey: 'events',
+                recordId: followingId,
+                organizationId: req.user.organizationId,
+                userId: req.user._id,
+                appKey: 'platform',
+                reason: req.body?.reason,
+                cascadeConfirmed: true
+            });
+            if (!followingResult.ok) {
+                console.warn('[deleteEvent] series occurrence trash failed:', followingId, followingResult.message);
+            }
+        }
         const result = await deletionService.moveToTrash({
             moduleKey: 'events',
             recordId: event._id,
@@ -1749,13 +1925,21 @@ exports.bulkDeleteEvents = async (req, res) => {
         }
         
         const events = await Event.find(query)
-            .select('_id assignedTo organizationId calendarSync appointment')
+            .select('_id assignedTo organizationId calendarSync appointment recurrence recurrenceSeriesId recurrenceIndex')
             .lean();
 
         try {
-            const { safeSyncOnDelete } = require('../services/userCalendarSyncService');
+            const { safeSyncOnDelete, safeCancelSeriesInstance } = require('../services/userCalendarSyncService');
             for (const ev of events) {
-                await safeSyncOnDelete(ev);
+                const seriesDelete = await eventRecurrenceService.prepareSeriesDelete(ev, 'this');
+                if (seriesDelete.promoted) {
+                    const promoted = await Event.findOne({ _id: seriesDelete.promoted.promotedId, organizationId: req.user.organizationId })
+                        .select('organizationId assignedTo calendarSync')
+                        .lean();
+                    await safeCancelSeriesInstance(promoted, seriesDelete.promoted.originalStart);
+                } else {
+                    await safeSyncOnDelete(ev);
+                }
             }
         } catch (syncErr) {
             console.warn('[bulkDeleteEvents] user calendar sync failed:', syncErr?.message || syncErr);
@@ -1839,6 +2023,7 @@ exports.updateEventStatus = async (req, res) => {
             });
         }
 
+        const previousStatus = currentEvent.status;
         eventStatusService.applyStatusTransition(currentEvent, {
             newStatus: resolved.value.label,
             category: resolved.category,
@@ -1848,6 +2033,25 @@ exports.updateEventStatus = async (req, res) => {
 
         currentEvent.modifiedBy = req.user._id;
         await currentEvent.save();
+
+        try {
+            const { appendRecordActivityLog } = require('../utils/recordActivityLogger');
+            await appendRecordActivityLog({
+                organizationId: req.user.organizationId,
+                moduleKey: 'events',
+                recordId: currentEvent._id,
+                authorId: req.user._id,
+                action: 'status_changed',
+                details: {
+                    field: 'status',
+                    fieldLabel: 'Status',
+                    from: previousStatus || 'Empty',
+                    to: resolved.value.label
+                }
+            });
+        } catch (logErr) {
+            console.warn('Record activity log (event status) failed:', logErr?.message || logErr);
+        }
 
         const updatedEvent = await Event.findById(currentEvent._id)
             .populate('assignedTo', 'firstName lastName email')
@@ -3393,6 +3597,7 @@ exports.completeEvent = async (req, res) => {
             'DONE'
         );
 
+        const previousStatus = event.status;
         eventStatusService.applyStatusTransition(event, {
             newStatus: terminal.label,
             category: 'DONE',
@@ -3402,6 +3607,25 @@ exports.completeEvent = async (req, res) => {
         
         event.modifiedBy = req.user._id;
         await event.save();
+
+        try {
+            const { appendRecordActivityLog } = require('../utils/recordActivityLogger');
+            await appendRecordActivityLog({
+                organizationId: req.user.organizationId,
+                moduleKey: 'events',
+                recordId: event._id,
+                authorId: req.user._id,
+                action: 'status_changed',
+                details: {
+                    field: 'status',
+                    fieldLabel: 'Status',
+                    from: previousStatus || 'Empty',
+                    to: terminal.label
+                }
+            });
+        } catch (logErr) {
+            console.warn('Record activity log (event complete) failed:', logErr?.message || logErr);
+        }
 
         try {
             const { syncDealPlaybookFromActivity } = require('../services/playbookExecutionService');
@@ -3498,6 +3722,7 @@ exports.cancelEvent = async (req, res) => {
             'CANCELLED'
         );
 
+        const previousStatus = event.status;
         eventStatusService.applyStatusTransition(event, {
             newStatus: terminal.label,
             category: 'CANCELLED',
@@ -3507,6 +3732,25 @@ exports.cancelEvent = async (req, res) => {
         
         event.modifiedBy = req.user._id;
         await event.save();
+
+        try {
+            const { appendRecordActivityLog } = require('../utils/recordActivityLogger');
+            await appendRecordActivityLog({
+                organizationId: req.user.organizationId,
+                moduleKey: 'events',
+                recordId: event._id,
+                authorId: req.user._id,
+                action: 'status_changed',
+                details: {
+                    field: 'status',
+                    fieldLabel: 'Status',
+                    from: previousStatus || 'Empty',
+                    to: terminal.label
+                }
+            });
+        } catch (logErr) {
+            console.warn('Record activity log (event cancel) failed:', logErr?.message || logErr);
+        }
         
         res.status(200).json({
             success: true,

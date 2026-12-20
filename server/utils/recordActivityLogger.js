@@ -334,6 +334,58 @@ async function appendRecordActivityLog({ organizationId, moduleKey, recordId, au
  * }} params
  * @returns {Promise<number>} Number of entries created
  */
+function readRecordFieldValue(record, fieldKey) {
+  if (!record || typeof record !== 'object') return undefined;
+  if (Object.prototype.hasOwnProperty.call(record, fieldKey) && record[fieldKey] !== undefined) {
+    return record[fieldKey];
+  }
+  const cf = record.customFields;
+  if (cf && typeof cf === 'object') {
+    if (cf instanceof Map) {
+      return cf.get(fieldKey);
+    }
+    if (Object.prototype.hasOwnProperty.call(cf, fieldKey)) {
+      return cf[fieldKey];
+    }
+  }
+  return undefined;
+}
+
+function collectCustomFieldKeys(record) {
+  const cf = record && typeof record === 'object' ? record.customFields : null;
+  if (!cf || typeof cf !== 'object') return [];
+  if (cf instanceof Map) return Array.from(cf.keys());
+  return Object.keys(cf);
+}
+
+function resolveChangeLogKeys(prev, updated, updateDataKeys) {
+  const rawKeys = Array.isArray(updateDataKeys) && updateDataKeys.length > 0
+    ? updateDataKeys
+    : [
+        ...Object.keys(updated || {}),
+        ...collectCustomFieldKeys(prev),
+        ...collectCustomFieldKeys(updated)
+      ];
+  const expanded = [];
+  const seen = new Set();
+  for (const key of rawKeys) {
+    if (key === 'customFields') {
+      for (const cfKey of [...collectCustomFieldKeys(prev), ...collectCustomFieldKeys(updated)]) {
+        if (!SYSTEM_KEYS.has(cfKey) && !seen.has(cfKey)) {
+          seen.add(cfKey);
+          expanded.push(cfKey);
+        }
+      }
+      continue;
+    }
+    if (!SYSTEM_KEYS.has(key) && !seen.has(key)) {
+      seen.add(key);
+      expanded.push(key);
+    }
+  }
+  return expanded;
+}
+
 async function appendFieldChangeLogs({
   organizationId,
   moduleKey,
@@ -345,10 +397,8 @@ async function appendFieldChangeLogs({
   fieldLabels,
   detailsExtras
 }) {
-  const keys = Array.isArray(updateDataKeys) && updateDataKeys.length > 0
-    ? updateDataKeys
-    : Object.keys(updated || {}).filter((k) => !SYSTEM_KEYS.has(k));
   const prev = previous || {};
+  const keys = resolveChangeLogKeys(prev, updated, updateDataKeys);
   const mod = String(moduleKey || '').toLowerCase();
 
   const orgIdsToResolve = new Set();
@@ -486,8 +536,8 @@ async function appendFieldChangeLogs({
 
   for (const fieldKey of keys) {
     if (SYSTEM_KEYS.has(fieldKey)) continue;
-    const fromVal = prev[fieldKey];
-    const toVal = updated[fieldKey];
+    const fromVal = readRecordFieldValue(prev, fieldKey);
+    const toVal = readRecordFieldValue(updated, fieldKey);
     let fromStr;
     let toStr;
     let fieldLabel;
@@ -593,16 +643,14 @@ function buildFieldChangeLogDetails({
   fieldLabels,
   detailsExtras
 }) {
-  const keys = Array.isArray(updateDataKeys) && updateDataKeys.length > 0
-    ? updateDataKeys
-    : Object.keys(updated || {}).filter((k) => !SYSTEM_KEYS.has(k));
   const prev = previous || {};
+  const keys = resolveChangeLogKeys(prev, updated, updateDataKeys);
   const rows = [];
 
   for (const fieldKey of keys) {
     if (SYSTEM_KEYS.has(fieldKey)) continue;
-    const fromStr = formatValueForLog(prev[fieldKey]);
-    const toStr = formatValueForLog(updated[fieldKey]);
+    const fromStr = formatValueForLog(readRecordFieldValue(prev, fieldKey));
+    const toStr = formatValueForLog(readRecordFieldValue(updated, fieldKey));
     if (fromStr === toStr) continue;
 
     const action = fieldKey === 'status' || fieldKey === 'stage' || fieldKey === 'lead_status' || fieldKey === 'contact_status'

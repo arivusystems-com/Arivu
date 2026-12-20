@@ -159,19 +159,28 @@
         :tab="activeDetailTab"
       />
 
-      <div v-else-if="selectedIntegration.key !== 'email-provider' && activeDetailTab === 'general'" class="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
-        <details v-if="selectedIntegration.dataSharedSummary" class="group">
-          <summary class="cursor-pointer text-sm font-medium text-gray-900 dark:text-white">
+      <div
+        v-else-if="selectedIntegration.key !== 'email-provider' && activeDetailTab === 'general' && selectedIntegration.dataSharedSummary"
+        role="note"
+        class="flex gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3.5 dark:border-sky-900/60 dark:bg-sky-950/30"
+      >
+        <svg class="mt-0.5 h-5 w-5 shrink-0 text-sky-600 dark:text-sky-400" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd" />
+        </svg>
+        <div class="min-w-0">
+          <p class="text-sm font-semibold text-sky-900 dark:text-sky-100">
             {{ t('settings.integrationsDataSharedTitle') }}
-          </summary>
-          <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
+          </p>
+          <p class="mt-1 text-sm text-sky-800 dark:text-sky-200/90">
             {{ selectedIntegration.dataSharedSummary }}
           </p>
-          <p v-if="selectedIntegration.dataSharedDetails" class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          <p v-if="selectedIntegration.dataSharedDetails" class="mt-1 text-xs text-sky-700/90 dark:text-sky-300/80">
             {{ selectedIntegration.dataSharedDetails }}
           </p>
-        </details>
-        <p v-else class="text-sm text-gray-500 dark:text-gray-400">
+        </div>
+      </div>
+      <div v-else-if="selectedIntegration.key !== 'email-provider' && activeDetailTab === 'general'" class="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
+        <p class="text-sm text-gray-500 dark:text-gray-400">
           {{ connectionStatusMessage(selectedIntegration.enabled) }}
         </p>
       </div>
@@ -1187,6 +1196,10 @@
           </div>
         </div>
       </template>
+
+      <CalendarProvidersPanel
+        v-if="selectedIntegration.key === 'calendar-sync' && selectedIntegration.enabled && activeDetailTab === 'general'"
+      />
     </div>
 
     <SettingsSaveBar
@@ -1204,6 +1217,7 @@ import SettingsSaveBar from '@/components/settings/SettingsSaveBar.vue';
 import EmailPolicyCreditsPanel from '@/components/settings/EmailPolicyCreditsPanel.vue';
 import PersonalSmtpSendersCard from '@/components/settings/PersonalSmtpSendersCard.vue';
 import CrmWebhooksPanel from '@/components/settings/CrmWebhooksPanel.vue';
+import CalendarProvidersPanel from '@/components/settings/CalendarProvidersPanel.vue';
 import { computed, ref, onBeforeUnmount, watch, nextTick, h } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';

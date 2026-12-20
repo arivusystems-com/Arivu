@@ -352,6 +352,20 @@ function normalizeEventTypeDependencies(dependencies) {
   });
 }
 
+function buildMeetingLinkVisibilityDependency() {
+  const { MANUAL_LINK_CONFERENCE_PROVIDERS } = require('../constants/meetingConferenceProviders');
+  return {
+    name: 'Show for Virtual or Hybrid meetings with a manual-link provider',
+    type: 'visibility',
+    logic: 'AND',
+    conditions: [
+      { fieldKey: 'eventType', operator: 'equals', value: 'Meeting' },
+      { fieldKey: 'meetingMode', operator: 'in', value: ['Virtual', 'Hybrid'] },
+      { fieldKey: 'conferenceProvider', operator: 'in', value: [...MANUAL_LINK_CONFERENCE_PROVIDERS] }
+    ]
+  };
+}
+
 function normalizeEventFieldConfig(field) {
   if (!field || typeof field !== 'object') return field;
   const next = { ...field };
@@ -1181,6 +1195,13 @@ function getBaseFieldsForKey(key) {
             'mergedAt',
             'mergedBy',
             'calendarSync',
+            // Event recurrence internals — configured through the `recurrence` field control
+            'recurrenceRule',
+            'recurrenceSeriesId',
+            'recurrenceIndex',
+            'recurrenceException',
+            'recurrenceGeneratedCount',
+            'recurrenceComplete',
             'playbookState',
             // Connector sync metadata — set by integrations only; never create/edit UI
             'externalReferenceId',
@@ -2156,22 +2177,7 @@ function getBaseFieldsForKey(key) {
                     ];
                 }
                 if (key === 'events' && name === 'meetingLink') {
-                    dependencies = [
-                        {
-                            name: 'Show for Virtual or Hybrid meetings with a provider',
-                            type: 'visibility',
-                            logic: 'AND',
-                            conditions: [
-                                { fieldKey: 'eventType', operator: 'equals', value: 'Meeting' },
-                                { fieldKey: 'meetingMode', operator: 'in', value: ['Virtual', 'Hybrid'] },
-                                {
-                                    fieldKey: 'conferenceProvider',
-                                    operator: 'in',
-                                    value: ['google_meet', 'ms_teams', 'zoom']
-                                }
-                            ]
-                        }
-                    ];
+                    dependencies = [buildMeetingLinkVisibilityDependency()];
                 }
                 if (key === 'events' && name === 'attendees') {
                     dataType = 'Multi-Picklist';
@@ -4092,6 +4098,14 @@ exports.listModules = async (req, res) => {
                                     ]
                                 }
                             );
+                            savedField.dependencies = cleaned;
+                        }
+
+                        // Join link: only manually entered for Zoom / Other (Meet/Teams are generated on save)
+                        if (sys.key === 'events' && String(savedField.key || '').toLowerCase() === 'meetinglink') {
+                            const deps = Array.isArray(savedField.dependencies) ? savedField.dependencies : [];
+                            const cleaned = deps.filter(d => !(d && String(d.type || '').toLowerCase() === 'visibility'));
+                            cleaned.push(buildMeetingLinkVisibilityDependency());
                             savedField.dependencies = cleaned;
                         }
 
@@ -6497,6 +6511,12 @@ exports.updateModule = async (req, res) => {
             sanitizedFields = dedupeFieldsByKey(sanitizedFields);
             // Tasks: expose only single "relatedTo" field; strip relatedToType/relatedToId from persisted config
             if (mod.key === 'tasks') sanitizedFields = normalizeTasksModuleFields(sanitizedFields);
+            if (mod.key === 'events') {
+                // Same lifecycle sync as updateSystemModule (see there).
+                const eventStatusService = require('../services/eventStatusService');
+                await eventStatusService.syncUnionStatusOptionsFromModuleFields(sanitizedFields, req.user.organizationId, req.user._id);
+                sanitizedFields = await enrichEventsModuleFields(sanitizedFields, req.user.organizationId);
+            }
             const { applyFieldLayoutOnSave, validateFieldLayoutPayload } = require('../utils/fieldLayout');
             const layoutValidation = validateFieldLayoutPayload(
                 mod.key,
@@ -7003,6 +7023,13 @@ exports.updateSystemModule = async (req, res) => {
                 await syncOrganizationStatusPicklistsFromModuleFields(fieldsOut, req.user.organizationId);
                 await syncOrganizationParticipationTypesFromModuleFields(fieldsOut, req.user.organizationId);
                 fieldsOut = await enrichOrganizationsModuleFields(fieldsOut, req.user.organizationId);
+            }
+            if (keyLower === 'events') {
+                // Field Config status edits must land in the lifecycle vocabulary before
+                // enrich, otherwise enrichEventsModuleFields discards the client's edits.
+                const eventStatusService = require('../services/eventStatusService');
+                await eventStatusService.syncUnionStatusOptionsFromModuleFields(fieldsOut, req.user.organizationId, req.user._id);
+                fieldsOut = await enrichEventsModuleFields(fieldsOut, req.user.organizationId);
             }
             const { applyFieldLayoutOnSave, validateFieldLayoutPayload } = require('../utils/fieldLayout');
             const layoutValidation = validateFieldLayoutPayload(keyLower, fieldLayout !== undefined ? fieldLayout : existingMod?.fieldLayout);

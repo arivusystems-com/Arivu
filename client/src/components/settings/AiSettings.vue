@@ -539,6 +539,7 @@
 import { formatUserDateTime, formatNumber } from '@/utils/localeFormat';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useRoute, useRouter } from 'vue-router';
 import SettingsScrollPanel from '@/components/settings/SettingsScrollPanel.vue';
 import AiAgentsWorkspace from '@/components/settings/AiAgentsWorkspace.vue';
 import AiKnowledgeSourcesSettings from '@/components/settings/AiKnowledgeSourcesSettings.vue';
@@ -550,6 +551,8 @@ import {
 } from '@/utils/analyticsDateRange';
 
 const { t } = useI18n();
+const route = useRoute();
+const router = useRouter();
 
 const aiTabs = [
   { id: 'general', labelKey: 'settings.aiTabGeneral' },
@@ -558,7 +561,18 @@ const aiTabs = [
   { id: 'pii', labelKey: 'settings.aiTabPii' },
   { id: 'usage', labelKey: 'settings.aiTabUsage' },
 ];
-const activeTab = ref('general');
+const activeTab = computed({
+  get: () => {
+    const v = route.query.aiView;
+    return typeof v === 'string' && aiTabs.some((tab) => tab.id === v) ? v : 'general';
+  },
+  set: (v) => {
+    const query = { ...route.query };
+    if (v === 'general') delete query.aiView;
+    else query.aiView = v;
+    router.replace({ path: route.path, query });
+  },
+});
 
 const loading = ref(true);
 const saving = ref(false);

@@ -177,27 +177,104 @@
             {{ t('common.dateTimePickerTime') }}
           </p>
           <div class="flex items-center gap-2">
-            <HeadlessSelect
-              v-model="draftHour12"
-              :options="hour12SelectOptions"
-              :searchable="false"
-              teleport
-              :truncate-button-label="false"
-              :button-class="TIME_SELECT_BUTTON_CLASS"
-              :options-class="TIME_SELECT_OPTIONS_CLASS"
-              wrapper-class="min-w-[4.5rem] flex-1"
-            />
+            <!-- Hour input + dropdown -->
+            <div class="relative min-w-[4.5rem] flex-1">
+              <div class="flex items-center rounded-lg border border-gray-200 bg-white focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20 dark:border-gray-600 dark:bg-gray-800 dark:focus-within:border-indigo-400">
+                <input
+                  v-model="hourInputText"
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="2"
+                  aria-label="Hour"
+                  class="w-full min-w-0 bg-transparent py-1.5 pl-2.5 pr-1 text-sm text-gray-900 focus:outline-none dark:text-white"
+                  @focus="onHourInputFocus($event)"
+                  @input="onHourInput"
+                  @blur="onHourBlur"
+                  @keydown.up.prevent="stepHour(1)"
+                  @keydown.down.prevent="stepHour(-1)"
+                  @keydown.enter.prevent="onHourBlur(); openTimeMenu = null"
+                  @keydown.esc.stop="openTimeMenu = null"
+                />
+                <button
+                  type="button"
+                  tabindex="-1"
+                  aria-label="Toggle hour options"
+                  class="flex shrink-0 items-center px-1.5 py-1.5 text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
+                  @mousedown.prevent
+                  @click="toggleTimeMenu('hour')"
+                >
+                  <ChevronUpDownIcon class="h-4 w-4" />
+                </button>
+              </div>
+              <div
+                v-if="openTimeMenu === 'hour'"
+                class="absolute bottom-full left-0 z-50 mb-1 max-h-48 w-full overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-800"
+              >
+                <button
+                  v-for="opt in hour12SelectOptions"
+                  :key="opt.value"
+                  type="button"
+                  class="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-indigo-50 dark:hover:bg-indigo-900/30"
+                  :class="opt.value === draftHour12 ? 'bg-indigo-50/70 font-semibold text-indigo-600 dark:bg-indigo-900/20 dark:text-indigo-400' : 'text-gray-900 dark:text-gray-100'"
+                  @mousedown.prevent
+                  @click="selectHourOption(opt.value)"
+                >
+                  <span>{{ opt.label }}</span>
+                  <CheckIcon v-if="opt.value === draftHour12" class="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                </button>
+              </div>
+            </div>
+
             <span class="shrink-0 text-gray-400">:</span>
-            <HeadlessSelect
-              v-model="draftMinute"
-              :options="minuteSelectOptions"
-              :searchable="false"
-              teleport
-              :truncate-button-label="false"
-              :button-class="TIME_SELECT_BUTTON_CLASS"
-              :options-class="TIME_SELECT_OPTIONS_CLASS"
-              wrapper-class="min-w-[4.5rem] flex-1"
-            />
+
+            <!-- Minute input + dropdown -->
+            <div class="relative min-w-[4.5rem] flex-1">
+              <div class="flex items-center rounded-lg border border-gray-200 bg-white focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20 dark:border-gray-600 dark:bg-gray-800 dark:focus-within:border-indigo-400">
+                <input
+                  v-model="minuteInputText"
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="2"
+                  aria-label="Minute"
+                  class="w-full min-w-0 bg-transparent py-1.5 pl-2.5 pr-1 text-sm text-gray-900 focus:outline-none dark:text-white"
+                  @focus="onMinuteInputFocus($event)"
+                  @input="onMinuteInput"
+                  @blur="onMinuteBlur"
+                  @keydown.up.prevent="stepMinute(1)"
+                  @keydown.down.prevent="stepMinute(-1)"
+                  @keydown.enter.prevent="onMinuteBlur(); openTimeMenu = null"
+                  @keydown.esc.stop="openTimeMenu = null"
+                />
+                <button
+                  type="button"
+                  tabindex="-1"
+                  aria-label="Toggle minute options"
+                  class="flex shrink-0 items-center px-1.5 py-1.5 text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
+                  @mousedown.prevent
+                  @click="toggleTimeMenu('minute')"
+                >
+                  <ChevronUpDownIcon class="h-4 w-4" />
+                </button>
+              </div>
+              <div
+                v-if="openTimeMenu === 'minute'"
+                class="absolute bottom-full left-0 z-50 mb-1 max-h-48 w-full overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-800"
+              >
+                <button
+                  v-for="opt in minuteSelectOptions"
+                  :key="opt.value"
+                  type="button"
+                  class="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-indigo-50 dark:hover:bg-indigo-900/30"
+                  :class="opt.value === draftMinute ? 'bg-indigo-50/70 font-semibold text-indigo-600 dark:bg-indigo-900/20 dark:text-indigo-400' : 'text-gray-900 dark:text-gray-100'"
+                  @mousedown.prevent
+                  @click="selectMinuteOption(opt.value)"
+                >
+                  <span>{{ opt.label }}</span>
+                  <CheckIcon v-if="opt.value === draftMinute" class="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                </button>
+              </div>
+            </div>
+
             <HeadlessSelect
               v-model="draftPeriod"
               :options="periodSelectOptions"
@@ -261,8 +338,10 @@ import {
   PopoverPanel,
 } from '@headlessui/vue';
 import {
+  CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  ChevronUpDownIcon,
   ClockIcon,
 } from '@heroicons/vue/24/outline';
 import {
@@ -416,6 +495,100 @@ const draftPeriod = computed({
     draftHour.value = toHour24(draftHour12.value, period);
   },
 });
+
+const openTimeMenu = ref(null);
+const hourInputText = ref(String(draftHour12.value));
+const minuteInputText = ref(pad2(draftMinute.value));
+
+watch(draftHour12, (val) => {
+  hourInputText.value = String(val);
+});
+
+watch(draftMinute, (val) => {
+  minuteInputText.value = pad2(val);
+});
+
+function toggleTimeMenu(menu) {
+  openTimeMenu.value = openTimeMenu.value === menu ? null : menu;
+}
+
+function onHourInputFocus(event) {
+  openTimeMenu.value = null;
+  event.target?.select?.();
+}
+
+function onHourInput() {
+  const digits = hourInputText.value.replace(/\D/g, '').slice(0, 2);
+  hourInputText.value = digits;
+  if (!digits) return;
+  const parsed = Number(digits);
+  if (parsed >= 1 && parsed <= 12 && isHour12Enabled(parsed)) {
+    draftHour12.value = parsed;
+  }
+}
+
+function onHourBlur() {
+  const parsed = Number(hourInputText.value);
+  if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 12 && isHour12Enabled(parsed)) {
+    draftHour12.value = parsed;
+    hourInputText.value = String(parsed);
+  } else {
+    hourInputText.value = String(draftHour12.value);
+  }
+}
+
+function selectHourOption(hour12) {
+  draftHour12.value = hour12;
+  hourInputText.value = String(hour12);
+  openTimeMenu.value = null;
+}
+
+function stepHour(delta) {
+  const options = hour12SelectOptions.value;
+  if (!options.length) return;
+  const idx = options.findIndex((o) => o.value === draftHour12.value);
+  const nextIdx = idx === -1 ? 0 : (idx + delta + options.length) % options.length;
+  selectHourOption(options[nextIdx].value);
+}
+
+function onMinuteInputFocus(event) {
+  openTimeMenu.value = null;
+  event.target?.select?.();
+}
+
+function onMinuteInput() {
+  const digits = minuteInputText.value.replace(/\D/g, '').slice(0, 2);
+  minuteInputText.value = digits;
+  if (!digits) return;
+  const parsed = Number(digits);
+  if (parsed >= 0 && parsed <= 59 && isMinuteEnabled(parsed)) {
+    draftMinute.value = parsed;
+  }
+}
+
+function onMinuteBlur() {
+  const parsed = Number(minuteInputText.value);
+  if (minuteInputText.value !== '' && Number.isInteger(parsed) && parsed >= 0 && parsed <= 59 && isMinuteEnabled(parsed)) {
+    draftMinute.value = parsed;
+    minuteInputText.value = pad2(parsed);
+  } else {
+    minuteInputText.value = pad2(draftMinute.value);
+  }
+}
+
+function selectMinuteOption(minute) {
+  draftMinute.value = minute;
+  minuteInputText.value = pad2(minute);
+  openTimeMenu.value = null;
+}
+
+function stepMinute(delta) {
+  const options = minuteSelectOptions.value;
+  if (!options.length) return;
+  const idx = options.findIndex((o) => o.value === draftMinute.value);
+  const nextIdx = idx === -1 ? 0 : (idx + delta + options.length) % options.length;
+  selectMinuteOption(options[nextIdx].value);
+}
 
 const draftDateTime = computed(() =>
   `${draftDate.value}T${pad2(draftHour.value)}:${pad2(draftMinute.value)}`
@@ -589,6 +762,7 @@ function selectNow() {
 }
 
 function applyDateTime(close) {
+  openTimeMenu.value = null;
   if (!canApply.value) return;
   const iso = wallDateTimeLocalToUtcIso(draftDateTime.value, userTimeZone.value);
   emit('update:modelValue', iso || '');
@@ -597,6 +771,7 @@ function applyDateTime(close) {
 }
 
 function clearDateTime(close) {
+  openTimeMenu.value = null;
   emit('update:modelValue', '');
   close();
   emit('blur');

@@ -1,6 +1,6 @@
 ;(function (global) {
   'use strict';
-  if (global.ArivuLegacyBrand) return;
+  var lb = global.ArivuLegacyBrand || (global.ArivuLegacyBrand = {});
   function brandSlug() { return ['lite', 'desk'].join(''); }
   function embedSelector(feature) {
     var legacy = brandSlug();
@@ -11,7 +11,9 @@
     return el.dataset.arivuMounted === '1' || el.dataset[mountedDatasetKey()] === '1';
   }
   function embedEventType(feature, action) { return brandSlug() + '-' + feature + '-' + action; }
-  global.ArivuLegacyBrand = { embedSelector: embedSelector, isEmbedMounted: isEmbedMounted, embedEventType: embedEventType };
+  if (!lb.embedSelector) lb.embedSelector = embedSelector;
+  if (!lb.isEmbedMounted) lb.isEmbedMounted = isEmbedMounted;
+  if (!lb.embedEventType) lb.embedEventType = embedEventType;
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /**

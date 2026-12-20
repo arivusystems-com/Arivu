@@ -2794,5 +2794,13 @@
   "blogDeleteCategoryConfirm": {
     "message": "Delete \"{name}\"? Posts in this category will keep their assignment until you change it.",
     "description": "Confirm delete blog category dialog"
+  },
+  "unpublishedChanges": {
+    "message": "Unpublished changes",
+    "description": "Published document has saved edits not yet live"
+  },
+  "updateDisabledHint": {
+    "message": "No changes to publish",
+    "description": "Tooltip when Update is disabled because live version is current"
   }
 }

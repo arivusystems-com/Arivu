@@ -41,6 +41,28 @@ const CommunicationConfigSchema = new Schema(
       clientId: { type: String, trim: true, default: '' },
       clientSecretEnc: { type: String, default: '' },
       redirectUri: { type: String, trim: true, default: '' }
+    },
+    /**
+     * Workspace OAuth app credentials for Calendar & Conference Sync (Google, Microsoft 365, Zoom).
+     * Per-user refresh tokens stay on UserCalendarConnection.
+     */
+    calendarProviders: {
+      google: {
+        clientId: { type: String, trim: true, default: '' },
+        clientSecretEnc: { type: String, default: '' },
+        redirectUri: { type: String, trim: true, default: '' }
+      },
+      microsoft: {
+        clientId: { type: String, trim: true, default: '' },
+        clientSecretEnc: { type: String, default: '' },
+        tenantId: { type: String, trim: true, default: '' },
+        redirectUri: { type: String, trim: true, default: '' }
+      },
+      zoom: {
+        clientId: { type: String, trim: true, default: '' },
+        clientSecretEnc: { type: String, default: '' },
+        redirectUri: { type: String, trim: true, default: '' }
+      }
     }
   },
   { timestamps: true }

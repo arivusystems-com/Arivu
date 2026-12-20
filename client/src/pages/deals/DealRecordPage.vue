@@ -65,6 +65,7 @@
               <EnvelopeIcon class="w-5 h-5" />
             </button>
             <button
+              v-if="canEditDeal"
               type="button"
               class="p-1.5 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
               :aria-label="t('records.dealEditAria')"
@@ -74,6 +75,7 @@
               <PencilSquareIcon class="w-5 h-5" />
             </button>
             <button
+              v-if="canEditDeal"
               type="button"
               ref="tagHeaderButtonRef"
               @click="handleTagIconClick($event)"
@@ -211,6 +213,13 @@
             </Menu>
           </template>
         </RecordHeader>
+        <RecordClosedBanner
+          v-if="isRecordClosed"
+          module-key="deals"
+          :can-reopen="canReopenDeal"
+          :reopening="reopeningDeal"
+          @reopen="handleReopenDeal"
+        />
       </template>
 
       <template v-if="deal" #left>
@@ -858,6 +867,7 @@
               <EnvelopeIcon class="w-5 h-5" />
             </button>
             <button
+              v-if="canEditDeal"
               type="button"
               class="p-1.5 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
               :aria-label="t('records.dealEditAria')"
@@ -867,6 +877,7 @@
               <PencilSquareIcon class="w-5 h-5" />
             </button>
             <button
+              v-if="canEditDeal"
               type="button"
               ref="tagHeaderButtonRef"
               @click="handleTagIconClick($event)"
@@ -1290,6 +1301,8 @@ import {
   RecordTagPopover
 } from '@/components/record-page';
 import RecordPrintButton from '@/components/record-page/RecordPrintButton.vue';
+import RecordClosedBanner from '@/components/record-page/RecordClosedBanner.vue';
+import { useClosedRecordState } from '@/composables/useClosedRecordState';
 import ActivitySection from '@/components/activity/ActivitySection.vue';
 import DatePicker from '@/components/common/DatePicker.vue';
 import 'emoji-picker-element';
@@ -1534,7 +1547,27 @@ const tagStorageKey = computed(() => {
   return `arivu-deal-tag-definitions-${organizationId}`;
 });
 const hasDealTags = computed(() => Array.isArray(deal.value?.tags) && deal.value.tags.length > 0);
-const canEditDeal = computed(() => authStore.can('deals', 'edit'));
+const hasDealEditPermission = computed(() => authStore.can('deals', 'edit'));
+const {
+  isRecordClosed,
+  reopenEnabled: isDealReopenEnabled,
+  reopening: reopeningDeal,
+  reopenRecord: executeReopenDeal
+} = useClosedRecordState('deals', deal, {
+  onReopened: async () => {
+    await fetchDeal();
+  }
+});
+const canEditDeal = computed(() => !isRecordClosed.value && hasDealEditPermission.value);
+const canReopenDeal = computed(() => isDealReopenEnabled.value && hasDealEditPermission.value);
+
+async function handleReopenDeal() {
+  try {
+    await executeReopenDeal();
+  } catch (err) {
+    console.error('[DealRecordPage] reopen failed', err);
+  }
+}
 
 const persistRecordTagsForDeal = async (cleaned) => {
   if (!deal.value || !canEditDeal.value) return;
@@ -1557,7 +1590,7 @@ const { getTagChipClass: getDealTagChipClass } = useRecordTags(deal, {
 const ACTIVITY_FILTER_STORAGE_KEY = 'arivu-deal-activity-filter';
 
 const linkRecordDrawerContext = computed(() => (deal.value?._id ? { dealId: deal.value._id } : {}));
-const canLinkRecords = computed(() => authStore.can('deals', 'edit'));
+const canLinkRecords = computed(() => canEditDeal.value);
 
 const { context: dealRecordContext, contextRevision: dealContextRevision, load: loadDealRecordContext } = useRecordContext(
   'SALES',
@@ -1614,7 +1647,7 @@ const dealRelatedGroupsFromContext = computed(() => {
 
 const canViewDocuments = computed(() => authStore.can?.('documents', 'view') ?? false);
 const canCreateDocuments = computed(() => authStore.can?.('documents', 'create') ?? false);
-const canEditDocuments = computed(() => authStore.can?.('documents', 'edit') ?? false);
+const canEditDocuments = computed(() => !isRecordClosed.value && (authStore.can?.('documents', 'edit') ?? false));
 const showRecordDocumentsTab = computed(
   () => supportsDocumentAttachments('deals') && canViewDocuments.value && !!deal.value?._id
 );
@@ -1956,8 +1989,8 @@ const dealSectionContext = computed(() => ({
   openLeftSection,
   closeExpandedLeftSection,
   openTab,
-  canEditPlaybook: authStore.can('deals', 'edit'),
-  canEditDetails: () => authStore.can('deals', 'edit'),
+  canEditPlaybook: canEditDeal.value,
+  canEditDetails: () => canEditDeal.value,
   onSectionUpdated: ({ sectionKey, payload }) => {
     if (sectionKey !== 'lines' || !payload?.deal || !deal.value) return;
     deal.value = {
@@ -2210,7 +2243,7 @@ const dealRecordAdapter = computed(() => createDealRecordAdapter({
   participantRoleLabel,
   allPeople,
   allOrgs,
-  canEditDetails: () => authStore.can('deals', 'edit'),
+  canEditDetails: () => canEditDeal.value,
   saveDetailField: handleDealDetailFieldSave,
   openDetailFieldEditor: openDealDetailFieldEditor,
   openCreateEvent,
@@ -2222,7 +2255,7 @@ const dealRecordAdapter = computed(() => createDealRecordAdapter({
   openLinkRecordDrawer,
   openAddRecordDrawer,
   handleDescriptionSave: handleDealDescriptionSave,
-  canEditDescription: true,
+  canEditDescription: canEditDeal.value,
   canViewDescriptionHistory: () => true,
   openDescriptionHistory,
   expandedLeftSection,
@@ -2289,8 +2322,8 @@ const dealStageOptions = computed(() => {
   }).filter(Boolean);
 });
 
-const canEditDealStage = computed(() => authStore.can('deals', 'edit') && dealStageOptions.value.length > 0);
-const canEditDealKeyFields = computed(() => authStore.can('deals', 'edit'));
+const canEditDealStage = computed(() => canEditDeal.value && dealStageOptions.value.length > 0);
+const canEditDealKeyFields = computed(() => canEditDeal.value);
 const canInlineEditDealOwner = computed(() => canEditDealKeyFields.value);
 const dealOrganizationOptions = computed(() => {
   const merged = [];
