@@ -3030,5 +3030,9 @@
   "columnEmail": {
     "message": "Email",
     "description": "Generic table column label"
+  },
+  "moduleFieldsAndLayout": {
+    "message": "Module Fields & Layout",
+    "description": "Module header action to navigate directly to module fields and layout settings"
   }
 }

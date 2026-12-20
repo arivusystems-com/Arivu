@@ -237,13 +237,16 @@ watch(
 // Build sidebar from registry
 const SIDEBAR_BUILD_TIMEOUT_MS = 25000;
 
+let sidebarBuildGeneration = 0;
+
 const buildSidebar = async () => {
   if (!authStore.user || !authStore.isAuthenticated) {
     sidebarStructure.value = null;
     loadingSidebar.value = false;
     return;
   }
-  
+
+  const buildId = ++sidebarBuildGeneration;
   loadingSidebar.value = true;
   try {
     if (!authStore.user || !authStore.isAuthenticated) {
@@ -264,18 +267,28 @@ const buildSidebar = async () => {
       timeoutPromise,
     ]);
 
+    // Drop stale results when a newer rebuild started (e.g. enable → invalidate → rebuild).
+    if (buildId !== sidebarBuildGeneration) {
+      return;
+    }
+
     appRegistry.value = entitlementScopedRegistry;
 
     if (authStore.user && authStore.isAuthenticated) {
       sidebarStructure.value = structure;
     }
   } catch (error) {
+    if (buildId !== sidebarBuildGeneration) {
+      return;
+    }
     console.error('[Nav] Error building sidebar:', error);
     if (authStore.isAuthenticated) {
       sidebarStructure.value = null;
     }
   } finally {
-    loadingSidebar.value = false;
+    if (buildId === sidebarBuildGeneration) {
+      loadingSidebar.value = false;
+    }
   }
 };
 

@@ -1482,5 +1482,245 @@
   "meetingInviteSilentToast": {
     "message": "Meeting saved without notifying participants.",
     "description": "Toast when user chose silent save"
+  },
+  "recurrenceOneTime": {
+    "message": "One Time",
+    "description": "Recurrence frequency option"
+  },
+  "recurrenceDaily": {
+    "message": "Daily",
+    "description": "Recurrence frequency option"
+  },
+  "recurrenceWeekly": {
+    "message": "Weekly",
+    "description": "Recurrence frequency option"
+  },
+  "recurrenceMonthly": {
+    "message": "Monthly",
+    "description": "Recurrence frequency option"
+  },
+  "recurrenceYearly": {
+    "message": "Yearly",
+    "description": "Recurrence frequency option"
+  },
+  "recurrenceEvery": {
+    "message": "Repeat every",
+    "description": "Recurrence interval prefix"
+  },
+  "recurrenceEveryHelpDaily": {
+    "message": "The gap in days between each repeat. For example, 1 = every day, 2 = every 2 days, 3 = every 3 days.",
+    "description": "Tooltip explaining daily recurrence interval"
+  },
+  "recurrenceEveryHelpWeekly": {
+    "message": "The gap in weeks between each repeat. For example, 1 = every week, 2 = every 2 weeks.",
+    "description": "Tooltip explaining weekly recurrence interval"
+  },
+  "recurrenceEveryHelpMonthly": {
+    "message": "The gap in months between each repeat. For example, 1 = every month, 2 = every 2 months.",
+    "description": "Tooltip explaining monthly recurrence interval"
+  },
+  "recurrenceEveryHelpYearly": {
+    "message": "The gap in years between each repeat. For example, 1 = every year, 2 = every 2 years.",
+    "description": "Tooltip explaining yearly recurrence interval"
+  },
+  "recurrenceUnitDays": {
+    "message": "day(s)",
+    "description": "Recurrence interval unit"
+  },
+  "recurrenceUnitWeeks": {
+    "message": "week(s)",
+    "description": "Recurrence interval unit"
+  },
+  "recurrenceUnitMonths": {
+    "message": "month(s)",
+    "description": "Recurrence interval unit"
+  },
+  "recurrenceUnitYears": {
+    "message": "year(s)",
+    "description": "Recurrence interval unit"
+  },
+  "recurrenceOnDays": {
+    "message": "Repeat on",
+    "description": "Weekly recurrence day picker label"
+  },
+  "recurrenceMonthlyByDate": {
+    "message": "By date",
+    "description": "Monthly recurrence by date of month"
+  },
+  "recurrenceMonthlyByDay": {
+    "message": "By weekday",
+    "description": "Monthly recurrence by weekday occurrence"
+  },
+  "recurrenceOrdinalFirst": {
+    "message": "First",
+    "description": "Weekday occurrence in month"
+  },
+  "recurrenceOrdinalSecond": {
+    "message": "Second",
+    "description": "Weekday occurrence in month"
+  },
+  "recurrenceOrdinalThird": {
+    "message": "Third",
+    "description": "Weekday occurrence in month"
+  },
+  "recurrenceOrdinalFourth": {
+    "message": "Fourth",
+    "description": "Weekday occurrence in month"
+  },
+  "recurrenceOrdinalLast": {
+    "message": "Last",
+    "description": "Weekday occurrence in month"
+  },
+  "recurrenceOn": {
+    "message": "On",
+    "description": "Yearly recurrence month/day label"
+  },
+  "recurrenceEnds": {
+    "message": "Ends",
+    "description": "Recurrence end condition label"
+  },
+  "recurrenceEndNever": {
+    "message": "Never",
+    "description": "Recurrence end option"
+  },
+  "recurrenceEndOn": {
+    "message": "On date",
+    "description": "Recurrence end option: specific date"
+  },
+  "recurrenceEndAfter": {
+    "message": "After",
+    "description": "Recurrence end option: occurrence count"
+  },
+  "recurrenceOccurrences": {
+    "message": "occurrences",
+    "description": "Recurrence end count unit"
+  },
+  "recurrenceFieldLabel": {
+    "message": "Repeat",
+    "description": "Recurrence field label (quick create)"
+  },
+  "recurrenceScopeEditTitle": {
+    "message": "Edit recurring event",
+    "description": "Scope prompt title (edit)"
+  },
+  "recurrenceScopeDeleteTitle": {
+    "message": "Delete recurring event",
+    "description": "Scope prompt title (delete)"
+  },
+  "recurrenceScopeMessage": {
+    "message": "This event is part of a recurring series. Apply the change to:",
+    "description": "Scope prompt message"
+  },
+  "recurrenceScopeThis": {
+    "message": "Only this event",
+    "description": "Scope option"
+  },
+  "recurrenceScopeFollowing": {
+    "message": "This and following events",
+    "description": "Scope option"
+  },
+  "recurrenceScopeScheduleTitle": {
+    "message": "Change recurrence schedule",
+    "description": "Forced scope prompt title"
+  },
+  "recurrenceScopeScheduleMessage": {
+    "message": "Changing the repeat schedule applies to this and all following events in the series.",
+    "description": "Forced scope prompt message"
+  },
+  "recurrenceSummaryDaily": {
+    "message": "Repeats every {n} day(s)",
+    "description": "Recurrence summary"
+  },
+  "recurrenceSummaryWeekly": {
+    "message": "Repeats every {n} week(s) on {days}",
+    "description": "Recurrence summary"
+  },
+  "recurrenceSummaryMonthlyDate": {
+    "message": "Repeats every {n} month(s) on day {day}",
+    "description": "Recurrence summary"
+  },
+  "recurrenceSummaryMonthlyDay": {
+    "message": "Repeats every {n} month(s) on the {ordinal} {weekday}",
+    "description": "Recurrence summary"
+  },
+  "recurrenceSummaryYearly": {
+    "message": "Repeats every {n} year(s) on {month} {day}",
+    "description": "Recurrence summary"
+  },
+  "recurrenceSummaryUntil": {
+    "message": ", until {date}",
+    "description": "Recurrence summary suffix"
+  },
+  "recurrenceSummaryCount": {
+    "message": ", {count} times",
+    "description": "Recurrence summary suffix"
+  },
+  "eventsLoadingBoard": {
+    "message": "Loading board...",
+    "description": "Loading state for Events Kanban board"
+  },
+  "eventsBoard": {
+    "message": "Board",
+    "description": "Kanban board view toggle label for Events"
+  },
+  "eventsNoEventsInThisStatus": {
+    "message": "No events in this status",
+    "description": "Empty column message on Events Kanban board"
+  },
+  "eventsAddEvent": {
+    "message": "Add event",
+    "description": "Add event button in Events Kanban column"
+  },
+  "eventsToastFailedToUpdateStatus": {
+    "message": "Failed to update event status",
+    "description": "Error toast when Kanban status update fails"
+  },
+  "meetingConferenceGateManualLinkHint": {
+    "message": "Paste a join link, then save again.",
+    "description": "Field error on join link for Zoom / Other after dismissing confirm"
+  },
+  "meetingConferenceGateOtherPaste": {
+    "message": "Paste the join link for this meeting, or save without a room for now.",
+    "description": "Pre-save when Other selected without link"
+  },
+  "meetingConferenceGateNotConfiguredZoom": {
+    "message": "Zoom is not configured on this workspace, so a Zoom room cannot be created automatically. Choose Other to paste a link, or save without a room.",
+    "description": "Pre-save when Zoom OAuth env is missing"
+  },
+  "meetingConferenceGateNotConnectedZoom": {
+    "message": "Connect Zoom for the meeting host to auto-create a Zoom meeting. You can choose Other to paste a link, or save without a room for now.",
+    "description": "Pre-save when current host has no Zoom connection"
+  },
+  "meetingConferenceGateHostOtherZoom": {
+    "message": "Zoom meetings are created on the host’s Zoom account. Confirm the meeting owner has Zoom connected, choose Other to paste a link, or save without a room.",
+    "description": "Pre-save when host is another user and Zoom selected without link"
+  },
+  "conferenceProviderOther": {
+    "message": "Other",
+    "description": "Conference provider option for any other meeting tool (manual join link)"
+  },
+  "meetingLinkPlaceholderOther": {
+    "message": "Paste join link",
+    "description": "Join link input placeholder for Other provider"
+  },
+  "meetingLinkHelperOther": {
+    "message": "Paste the join link from any meeting tool.",
+    "description": "Helper under join link for Other provider"
+  },
+  "conferenceSetupTitle": {
+    "message": "Connect {provider} calendar",
+    "description": "Confirm title when selected conference provider needs calendar connection"
+  },
+  "conferenceSetupMessage": {
+    "message": "Your {provider} calendar is not connected. Connect it now so the meeting room and join link are created automatically when you save.",
+    "description": "Confirm message when selected conference provider needs calendar connection"
+  },
+  "conferenceSetupConnect": {
+    "message": "Connect",
+    "description": "Confirm button to start calendar OAuth from conference provider selection"
+  },
+  "conferenceSetupProviderNotConfigured": {
+    "message": "{provider} calendar integration is not configured for this workspace. Ask an admin to enable it, or paste a join link.",
+    "description": "Warning when conference provider OAuth is not configured server-side"
   }
 }

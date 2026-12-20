@@ -48,7 +48,8 @@ export default function ArivuBlogEmbed({
     if (!api) return;
 
     mountedPathRef.current = pathname;
-    containerRef.current.innerHTML = '';
+    containerRef.current.innerHTML =
+      '<div class="ld-help-site ld-help-skeleton" aria-busy="true" aria-label="Loading"></div>';
 
     void api.mount({
       org,

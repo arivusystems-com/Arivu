@@ -34,6 +34,8 @@ export const useAppShellStore = defineStore('appShell', {
     cachedAppRegistry: null,
     appRegistrySessionKey: null,
     _appRegistryPromise: null,
+    /** After invalidate, next network load must bypass HTTP/apiClient metadata cache */
+    _appRegistryForceNetwork: false,
     _loadUIMetadataPromise: null
   }),
 
@@ -176,8 +178,14 @@ export const useAppShellStore = defineStore('appShell', {
         return this._appRegistryPromise;
       }
 
-      this._appRegistryPromise = (async () => {
-        const registry = await fetchAppRegistryFromNetwork();
+      const forceNetwork = this._appRegistryForceNetwork === true;
+      const loadPromise = (async () => {
+        const registry = await fetchAppRegistryFromNetwork({ forceNetwork });
+        // Ignore stale completions after a newer invalidate/load started.
+        if (this._appRegistryPromise !== loadPromise) {
+          return registry;
+        }
+        this._appRegistryForceNetwork = false;
         indexRegistryModuleLabels(registry);
         this.cachedAppRegistry = registry;
         this.appRegistrySessionKey = sessionKey;
@@ -201,10 +209,13 @@ export const useAppShellStore = defineStore('appShell', {
 
         return registry;
       })().finally(() => {
-        this._appRegistryPromise = null;
+        if (this._appRegistryPromise === loadPromise) {
+          this._appRegistryPromise = null;
+        }
       });
+      this._appRegistryPromise = loadPromise;
 
-      return this._appRegistryPromise;
+      return loadPromise;
     },
 
     invalidateAppRegistryCache() {
@@ -212,6 +223,7 @@ export const useAppShellStore = defineStore('appShell', {
       this.cachedAppRegistry = null;
       this.appRegistrySessionKey = null;
       this._appRegistryPromise = null;
+      this._appRegistryForceNetwork = true;
       
       // Also clear UI metadata cache when invalidating app registry
       const authStore = useAuthStore();
@@ -283,6 +295,7 @@ export const useAppShellStore = defineStore('appShell', {
       this.cachedAppRegistry = null;
       this.appRegistrySessionKey = null;
       this._appRegistryPromise = null;
+      this._appRegistryForceNetwork = false;
       this._loadUIMetadataPromise = null;
 
       // sessionStorage entries persist across logout when the tab stays open.

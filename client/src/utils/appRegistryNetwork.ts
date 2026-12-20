@@ -755,14 +755,22 @@ function buildRegistryFromPayload(payload: {
 }
 
 // Prefer short server TTL (Cache-Control: private, max-age=60) over no-store so
-// cold reloads can reuse a fresh registry. Mid-session entitlement changes still
-// go through invalidateAppRegistryCache() / force refetch.
+// cold reloads can reuse a fresh registry. After invalidateAppRegistryCache(),
+// pass forceNetwork so browser/apiClient caches cannot revive a pre-enable registry.
 const REGISTRY_FETCH_INIT: RequestInit = { cache: 'default' };
+const REGISTRY_FORCE_NETWORK_INIT: RequestInit = { cache: 'no-store' };
 
-export async function fetchAppRegistryFromNetwork(): Promise<AppRegistry> {
+export type FetchAppRegistryOptions = {
+  forceNetwork?: boolean;
+};
+
+export async function fetchAppRegistryFromNetwork(
+  options: FetchAppRegistryOptions = {},
+): Promise<AppRegistry> {
+  const fetchInit = options.forceNetwork ? REGISTRY_FORCE_NETWORK_INIT : REGISTRY_FETCH_INIT;
   try {
     try {
-      const registryResponse = await apiClient('/ui/registry', REGISTRY_FETCH_INIT);
+      const registryResponse = await apiClient('/ui/registry', fetchInit);
       if (registryResponse.success && registryResponse.data?.apps) {
         return buildRegistryFromPayload(registryResponse.data);
       }
@@ -770,7 +778,7 @@ export async function fetchAppRegistryFromNetwork(): Promise<AppRegistry> {
       console.debug('[appRegistryNetwork] Aggregated registry endpoint not available, falling back:', error);
     }
 
-    const appsResponse = await apiClient('/ui/apps', REGISTRY_FETCH_INIT);
+    const appsResponse = await apiClient('/ui/apps', fetchInit);
 
     if (!appsResponse.success || !appsResponse.data) {
       console.warn('[appRegistryNetwork] Failed to fetch apps, returning empty registry');
@@ -787,7 +795,7 @@ export async function fetchAppRegistryFromNetwork(): Promise<AppRegistry> {
     await Promise.all(
       apps.map(async (app) => {
         try {
-          const modulesResponse = await apiClient(`/ui/apps/${app.appKey}/modules`, REGISTRY_FETCH_INIT);
+          const modulesResponse = await apiClient(`/ui/apps/${app.appKey}/modules`, fetchInit);
           if (modulesResponse.success && modulesResponse.data) {
             modulesByAppKey[app.appKey] = mapRawModulesToRegistryModules(app, modulesResponse.data);
           } else {
@@ -803,7 +811,7 @@ export async function fetchAppRegistryFromNetwork(): Promise<AppRegistry> {
     const registry = buildRegistryFromPayload({ apps, modulesByAppKey });
 
     try {
-      const entityModulesResponse = await apiClient('/ui/entities', REGISTRY_FETCH_INIT);
+      const entityModulesResponse = await apiClient('/ui/entities', fetchInit);
       if (entityModulesResponse.success && entityModulesResponse.data) {
         addPlatformModulesToRegistry(registry, entityModulesResponse.data);
       }

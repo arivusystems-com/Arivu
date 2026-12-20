@@ -41,6 +41,8 @@ const INVALIDATING_PATHS = [
     /^\/communications(?:$|\/|\?)/,
     /^\/relationships(?:$|\/|\?)/,
     /^\/organizations(?:$|\/|\?)/,
+    // Singular /organization/* (apps enable/disable) must bust /ui/registry cache
+    /^\/organization(?:$|\/|\?)/,
     /^\/v2\/organization(?:$|\/|\?)/,
     /^\/users(?:$|\/|\?)/,
     /^\/groups(?:$|\/|\?)/,

@@ -4325,6 +4325,7 @@ import {
   filterToVisibleInConfig,
   getFallbackMetadataForVisibleInConfig
 } from '@/platform/fields/fieldMerge';
+import { mergePeopleVirtualFieldDefinitions } from '@/platform/fields/peopleFieldRegistry';
 import {
   getFieldMetadataMap,
   getFieldMetadataFromRegistry,
@@ -4459,8 +4460,11 @@ function ensureFieldVisibilityDefaults(fields) {
 
 function normalizeFieldsForConfig(moduleKey, fields) {
   if (!Array.isArray(fields)) return fields;
-  const backendFields = fields.filter((f) => f?.key).map(stripLegacyDefaultPhoneValidations);
+  let backendFields = fields.filter((f) => f?.key).map(stripLegacyDefaultPhoneValidations);
   const mk = String(moduleKey || '').toLowerCase().trim();
+  if (mk === 'people') {
+    backendFields = mergePeopleVirtualFieldDefinitions(backendFields);
+  }
 
   if (isModuleRegistered(moduleKey)) {
     const metadataMap = getFieldMetadataMap(moduleKey);

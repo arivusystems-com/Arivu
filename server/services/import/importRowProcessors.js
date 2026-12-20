@@ -25,15 +25,25 @@ function createResultsAccumulator(total = 0) {
     skipped: 0,
     failed: 0,
     errors: [],
+    errorBuffer: [],
     createdIds: [],
     updatedIds: [],
     recordIdsTruncated: false,
   };
 }
 
+/** Buffer every error for out-of-document persistence; keep a capped preview on the history doc. */
 function pushError(results, rowNumber, errorMessage) {
+  const entry = { row: rowNumber, error: errorMessage };
+  if (!Array.isArray(results.errorBuffer)) {
+    results.errorBuffer = [];
+  }
+  results.errorBuffer.push(entry);
+  if (!Array.isArray(results.errors)) {
+    results.errors = [];
+  }
   if (results.errors.length < IMPORT_MAX_STORED_ERRORS) {
-    results.errors.push({ row: rowNumber, error: errorMessage });
+    results.errors.push(entry);
   }
 }
 
@@ -664,6 +674,7 @@ function getRowProcessor(module) {
 
 module.exports = {
   createResultsAccumulator,
+  pushError,
   getRowProcessor,
   buildCrmOrganizationQuery,
   buildOrganizationImportContext,

@@ -13,7 +13,8 @@ const {
   getImportById,
   getImportStats,
   deleteImportHistory,
-  getImportedRecords
+  getImportedRecords,
+  getImportErrors,
 } = require('../controllers/importHistoryController');
 const {
   listImportMappingTemplates,
@@ -46,6 +47,7 @@ router.get('/meta', checkPermission('imports', 'view'), getImportHistoryListMeta
 router.get('/', checkPermission('imports', 'view'), getImportHistory);
 router.get('/stats/summary', checkPermission('imports', 'view'), getImportStats);
 router.get('/:id', checkPermission('imports', 'view'), getImportById);
+router.get('/:id/errors', checkPermission('imports', 'view'), getImportErrors);
 router.get('/:id/records/:type', checkPermission('imports', 'view'), getImportedRecords);
 router.delete('/:id', checkPermission('imports', 'delete'), deleteImportHistory);
 

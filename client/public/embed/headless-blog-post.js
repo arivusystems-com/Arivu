@@ -1298,11 +1298,21 @@
   }
 
   function resolveEmbedOrigin(apiOrigin) {
-    // /embed/* is served by the client/static host, not the API.
+    // Sibling /embed/* assets live next to this script (app host), not the
+    // marketing/blog page origin — that host often SPA-fallbacks to index.html.
+    var scriptEl = typeof document !== 'undefined'
+      ? (document.currentScript
+        || document.querySelector('script[src*="/embed/headless-blog-post.js"]'))
+      : null;
+    var src = scriptEl && scriptEl.src ? String(scriptEl.src) : '';
+    var idx = src.indexOf('/embed/headless-blog-post.js');
+    if (idx > 0) return src.slice(0, idx);
+    var fromApi = String(apiOrigin || '').replace(/\/$/, '');
+    if (fromApi) return fromApi;
     if (typeof window !== 'undefined' && window.location && window.location.origin) {
       return window.location.origin.replace(/\/$/, '');
     }
-    return String(apiOrigin || '').replace(/\/$/, '');
+    return '';
   }
 
   function ensureStylesheet(apiOrigin) {
@@ -1329,49 +1339,82 @@
     document.head.appendChild(link);
   }
 
-  function ensureBlocksScript(apiOrigin) {
-    return new Promise(function (resolve, reject) {
-      if (window.ArivuHeadlessBlocks) {
-        resolve(window.ArivuHeadlessBlocks);
-        return;
+  var embedScriptPromises = Object.create(null);
+
+  function ensureEmbedScript(apiOrigin, path, markerAttr, globalName) {
+    if (window[globalName]) {
+      return Promise.resolve(window[globalName]);
+    }
+    if (embedScriptPromises[markerAttr]) {
+      return embedScriptPromises[markerAttr];
+    }
+
+    var promise = new Promise(function (resolve, reject) {
+      function fail(err) {
+        var tag = document.querySelector('script[' + markerAttr + ']');
+        if (tag && tag.parentNode) tag.parentNode.removeChild(tag);
+        delete embedScriptPromises[markerAttr];
+        reject(err instanceof Error ? err : new Error(String(err || ('Failed to load ' + path))));
       }
-      var existing = document.querySelector('script[data-ld-headless-blocks-js]');
+
+      function succeed(api) {
+        resolve(api);
+      }
+
+      function settleFromGlobal(scriptEl) {
+        if (window[globalName]) {
+          if (scriptEl) scriptEl.setAttribute('data-loaded', 'true');
+          succeed(window[globalName]);
+          return;
+        }
+        fail(new Error(globalName + ' failed to load'));
+      }
+
+      var existing = document.querySelector('script[' + markerAttr + ']');
       if (existing) {
-        existing.addEventListener('load', function () { resolve(window.ArivuHeadlessBlocks); });
-        existing.addEventListener('error', reject);
-        return;
+        if (existing.getAttribute('data-loaded') === 'true') {
+          settleFromGlobal(existing);
+          return;
+        }
+        if (existing.getAttribute('data-loaded') === 'pending') {
+          existing.addEventListener('load', function () { settleFromGlobal(existing); });
+          existing.addEventListener('error', function () { fail(new Error('Failed to load ' + path)); });
+          return;
+        }
+        // Stale marker: load already fired (e.g. SPA HTML fallback) or pre-fix inject.
+        if (existing.parentNode) existing.parentNode.removeChild(existing);
       }
-      var origin = resolveEmbedOrigin(apiOrigin);
+
       var script = document.createElement('script');
-      script.src = origin + '/embed/headless-blocks.js';
+      script.src = resolveEmbedOrigin(apiOrigin) + path;
       script.async = true;
-      script.setAttribute('data-ld-headless-blocks-js', 'true');
-      script.onload = function () { resolve(window.ArivuHeadlessBlocks); };
-      script.onerror = reject;
+      script.setAttribute(markerAttr, 'true');
+      script.setAttribute('data-loaded', 'pending');
+      script.onload = function () { settleFromGlobal(script); };
+      script.onerror = function () { fail(new Error('Failed to load ' + path)); };
       document.head.appendChild(script);
     });
+
+    embedScriptPromises[markerAttr] = promise;
+    return promise;
+  }
+
+  function ensureBlocksScript(apiOrigin) {
+    return ensureEmbedScript(
+      apiOrigin,
+      '/embed/headless-blocks.js',
+      'data-ld-headless-blocks-js',
+      'ArivuHeadlessBlocks'
+    );
   }
 
   function ensureHelpCommonScript(apiOrigin) {
-    return new Promise(function (resolve, reject) {
-      if (window.ArivuHeadlessHelpCommon) {
-        resolve(window.ArivuHeadlessHelpCommon);
-        return;
-      }
-      var existing = document.querySelector('script[data-ld-headless-help-common-js]');
-      if (existing) {
-        existing.addEventListener('load', function () { resolve(window.ArivuHeadlessHelpCommon); });
-        existing.addEventListener('error', reject);
-        return;
-      }
-      var script = document.createElement('script');
-      script.src = resolveEmbedOrigin(apiOrigin) + '/embed/headless-help-common.js';
-      script.async = true;
-      script.setAttribute('data-ld-headless-help-common-js', 'true');
-      script.onload = function () { resolve(window.ArivuHeadlessHelpCommon); };
-      script.onerror = reject;
-      document.head.appendChild(script);
-    });
+    return ensureEmbedScript(
+      apiOrigin,
+      '/embed/headless-help-common.js',
+      'data-ld-headless-help-common-js',
+      'ArivuHeadlessHelpCommon'
+    );
   }
 
   function normalizeLinkPrefix(value) {
@@ -1661,7 +1704,16 @@
       });
   }
 
+  function revealMount(mountEl) {
+    var root = mountEl && mountEl.firstElementChild;
+    if (!root || !root.classList) return;
+    root.classList.remove('ld-blog-embed-enter');
+    void root.offsetWidth;
+    root.classList.add('ld-blog-embed-enter');
+  }
+
   function finishMount(article, mountEl, apiOrigin, org, slug, chrome) {
+    revealMount(mountEl);
     var engagement = article && article.engagement ? article.engagement : {};
     bindBlogToolbar(mountEl, {
       apiOrigin: apiOrigin,
@@ -1674,16 +1726,20 @@
       shares: engagement.shares,
       comments: engagement.comments,
     });
-    return ensureBlocksScript(apiOrigin).then(function (blocks) {
-      blocks.init(mountEl);
-      var common = window.ArivuLegacyBrand.headlessHelpCommon();
-      var chromeRoot = mountEl.querySelector('[data-ld-help-article]');
-      if (chromeRoot && common) {
-        if (common.bindArticleTocRail) common.bindArticleTocRail(chromeRoot);
-        if (common.bindTocSmoothScroll) common.bindTocSmoothScroll(chromeRoot);
-      }
-      return article;
-    });
+    return ensureBlocksScript(apiOrigin)
+      .then(function (blocks) {
+        if (blocks && typeof blocks.init === 'function') blocks.init(mountEl);
+      })
+      .catch(function () { /* galleries/lightbox optional */ })
+      .then(function () {
+        var common = window.ArivuLegacyBrand.headlessHelpCommon();
+        var chromeRoot = mountEl.querySelector('[data-ld-help-article]');
+        if (chromeRoot && common) {
+          if (common.bindArticleTocRail) common.bindArticleTocRail(chromeRoot);
+          if (common.bindTocSmoothScroll) common.bindTocSmoothScroll(chromeRoot);
+        }
+        return article;
+      });
   }
 
   var script = document.currentScript;

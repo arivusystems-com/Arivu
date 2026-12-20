@@ -770,6 +770,57 @@ async function runOrchestratorTurn(request = {}, deps = {}) {
       : null)
     || null;
 
+  // Process Designer surface: propose draft graph (confirm-gated apply).
+  if (String(request.surface || '') === 'process-designer' && query && request.organizationId) {
+    const designTool = registry.getTool('process.design.apply');
+    if (designTool) {
+      const flags = request.flags && typeof request.flags === 'object' ? request.flags : {};
+      const toolResult = await designTool.run(
+        {
+          prompt: query,
+          processId: request.processId || flags.processId || null,
+          appKey: flags.appKey || request.appKey || null,
+          entityType: flags.entityType || request.entityType || null,
+          coreTrigger: flags.coreTrigger || null,
+          name: flags.name || null,
+        },
+        {
+          organizationId: request.organizationId,
+          userId: request.userId,
+          user: request.user || null,
+          query,
+          flags,
+          surface: 'process-designer',
+        },
+      );
+      const proposal = toolResult?.type === 'confirm_action' || toolResult?.needsConfirmation
+        ? confirmationToProposal(toolResult, 'process.design.apply', {
+          label: toolResult.summary || 'Create draft process',
+          rationale: 'Review the AI process design, then confirm to save as a draft. Nothing activates automatically.',
+        })
+        : null;
+      const answer = proposal
+        ? `${toolResult.summary || 'I designed a draft process.'} Confirm to save it as a draft — you can edit it in Process Designer before activating.`
+        : (toolResult?.guidance || 'I could not design that process. Try adding the trigger, module, and actions.');
+      return {
+        intent: 'workflow',
+        agentKey: 'process-intelligence',
+        agentName: 'Process Intelligence Agent',
+        confidence: 0.9,
+        conversationId,
+        grounded: Boolean(proposal || toolResult?.ok),
+        answer,
+        claims: toolResult?.claims || [],
+        blocks: [],
+        suggestions: [],
+        proposals: proposal ? [proposal] : [],
+        actions: proposal ? [proposal] : [],
+        tool: 'process.design.apply',
+        toolResult,
+      };
+    }
+  }
+
   // Astra Studio surface: generate/mutate Living Canvas first, then narrate.
   if (String(request.surface || '') === 'astra-studio' && query && request.organizationId) {
     const canvasToolName = request.canvasId || request.flags?.canvasId

@@ -13,6 +13,24 @@ const t = (key: string) => {
     'settings.tabUsersAccess': 'Users & Access',
     'settings.tabUsersAccessDesc': 'Control who can use the platform',
     'settings.usersTabRoles': 'Roles & Permissions',
+    'settings.tabApplications': 'Applications',
+    'settings.tabApplicationsDesc': 'Configure installed applications',
+    'settings.appsNameSales': 'Sales',
+    'settings.appsDescSales': 'Sales CRM settings',
+    'settings.appsSalesModules': 'Sales Modules',
+    'settings.appsSalesModulesDesc': 'Configure sales modules',
+    'settings.appsPipelines': 'Pipelines',
+    'settings.appsPipelinesDesc': 'Configure pipelines',
+    'settings.appsPlaybooks': 'Playbooks',
+    'settings.appsPlaybooksDesc': 'Configure playbooks',
+    'settings.appsSalesAssignment': 'Sales Assignment',
+    'settings.appsSalesAssignmentDesc': 'Sales assignment rules',
+    'settings.appsNameHelpdesk': 'Helpdesk',
+    'settings.appsDescHelpdesk': 'Helpdesk settings',
+    'settings.appsHelpdeskCases': 'Cases',
+    'settings.appsHelpdeskCasesDesc': 'Configure cases',
+    'settings.appsHelpdeskAnalytics': 'Analytics',
+    'settings.appsHelpdeskAnalyticsDesc': 'Helpdesk analytics',
     'settings.tabInventory': 'Inventory',
     'settings.tabInventoryDesc': 'Stock and warehouses',
     'settings.inventoryTaxes': 'Taxes',
@@ -46,6 +64,27 @@ describe('searchSettingsCatalog', () => {
   it('deep-links roles leaf', () => {
     const hits = searchSettingsCatalog('roles', catalog, t);
     expect(hits[0]?.id).toBe('users-access.roles');
+  });
+
+  it('nests sales config leaves under applications', () => {
+    const hits = searchSettingsCatalog('sales', catalog, t);
+    const leafIds = hits.filter((h) => h.parentId === 'applications').map((h) => h.id);
+    expect(leafIds).toEqual(expect.arrayContaining([
+      'applications.sales',
+      'applications.sales.schema',
+      'applications.sales.pipelines',
+      'applications.sales.playbooks',
+      'applications.sales.assignment-rules',
+    ]));
+    expect(hits.find((h) => h.id === 'applications.sales.pipelines')?.parentLabel).toBe('Applications');
+    expect(hits.find((h) => h.id === 'applications.sales.pipelines')?.route).toContain('config=pipelines');
+  });
+
+  it('deep-links helpdesk cases leaf', () => {
+    const hits = searchSettingsCatalog('helpdesk cases', catalog, t);
+    expect(hits[0]?.id).toBe('applications.helpdesk.schema');
+    expect(hits[0]?.parentLabel).toBe('Applications');
+    expect(hits[0]?.route).toContain('module=cases');
   });
 
   it('keeps hubs for overview grid', () => {

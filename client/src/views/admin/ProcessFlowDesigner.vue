@@ -62,6 +62,14 @@
 
       <div class="flex items-center gap-2 shrink-0">
         <button
+          v-if="editable && designerMode === 'design' && aiSuiteEntitled"
+          type="button"
+          class="px-3 py-1.5 text-sm font-medium rounded-lg border border-indigo-300 text-indigo-700 dark:border-indigo-600 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-900/30"
+          @click="showAiPanel = true"
+        >
+          {{ t('process.setupModeAstra') }}
+        </button>
+        <button
           v-if="process.status === 'active' && canRunNow"
           type="button"
           :disabled="runningNow"
@@ -172,7 +180,7 @@
         @add="addNode"
       />
       <div class="flex-1 min-w-0 relative">
-        <div
+          <div
           v-if="needsTriggerSetup && !flowNodes.length"
           class="absolute inset-0 z-10 flex items-center justify-center pointer-events-none px-8"
         >
@@ -182,13 +190,23 @@
               <li>{{ t('process.designerEmptyCanvasStep1') }}</li>
               <li>{{ t('process.designerEmptyCanvasStep2') }}</li>
             </ol>
-            <button
-              type="button"
-              class="mt-5 px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg"
-              @click="focusTriggerSetup"
-            >
-              {{ t('process.designerChooseTrigger') }}
-            </button>
+            <div class="mt-5 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                class="px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg"
+                @click="focusTriggerSetup"
+              >
+                {{ t('process.designerChooseTrigger') }}
+              </button>
+              <button
+                v-if="aiSuiteEntitled"
+                type="button"
+                class="px-4 py-2 text-sm font-medium rounded-lg border border-indigo-300 text-indigo-700 dark:border-indigo-600 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-900/30"
+                @click="showAiPanel = true"
+              >
+                {{ t('process.setupModeAstra') }}
+              </button>
+            </div>
           </div>
         </div>
         <ProcessFlowCanvas
@@ -242,6 +260,35 @@
       @close="showTestModal = false"
       @run="runTestSimulation"
     />
+
+    <div
+      v-if="showAiPanel && editable && aiSuiteEntitled"
+      class="fixed inset-0 z-40 flex justify-end bg-black/30"
+      @click.self="showAiPanel = false"
+    >
+      <aside class="h-full w-full max-w-md overflow-y-auto bg-white p-5 shadow-xl dark:bg-gray-900">
+        <div class="mb-4 flex items-center justify-between gap-2">
+          <h2 class="text-sm font-semibold text-gray-900 dark:text-white">
+            {{ t('process.setupAstraAgentTitle') }}
+          </h2>
+          <button
+            type="button"
+            class="rounded-lg px-2 py-1 text-xs font-medium text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
+            @click="showAiPanel = false"
+          >
+            {{ t('actions.close') }}
+          </button>
+        </div>
+        <ProcessDescribeWithAi
+          :process-id="String(processId || '')"
+          :app-key="process.appKey"
+          :entity-type="process.entityType"
+          :name="process.name"
+          @applied="onAiApplied"
+          @cancelled="showAiPanel = false"
+        />
+      </aside>
+    </div>
   </div>
 </template>
 
@@ -272,7 +319,10 @@ import { useProcessModuleFields } from '@/composables/useProcessModuleFields';
 import { useProcessNodeDrafts } from '@/composables/useProcessNodeDrafts';
 import { useNotifications } from '@/composables/useNotifications';
 import { useTabs } from '@/composables/useTabs';
+import { useAuthStore } from '@/stores/auth';
+import { isAiSuiteEntitled } from '@/utils/aiSuiteEntitlement';
 import { isProcessDesignerTabPath } from '@/utils/navigationLabels';
+import ProcessDescribeWithAi from '@/components/process-flow/ProcessDescribeWithAi.vue';
 import {
   isTriggerSelectionPending,
   PROCESS_TITLE_INPUT_CLASS
@@ -281,10 +331,13 @@ import {
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
+const authStore = useAuthStore();
 const { success: notifySuccess, error: notifyError, info: notifyInfo } = useNotifications();
 const { activeTabId, updateTabTitle, findTabById } = useTabs();
 
 const processId = computed(() => route.params.id);
+const aiSuiteEntitled = computed(() => isAiSuiteEntitled(authStore.user));
+const showAiPanel = ref(false);
 
 const loading = ref(true);
 const loadError = ref(null);
@@ -703,6 +756,19 @@ async function loadProcess() {
   syncFlowFromProcess();
   ensureTriggerNodeOnCanvas();
   resetSavedSnapshot();
+}
+
+async function onAiApplied({ processId: appliedId, message }) {
+  showAiPanel.value = false;
+  try {
+    if (appliedId && String(appliedId) !== String(processId.value || '')) {
+      await router.replace({ name: 'process-designer', params: { id: appliedId } });
+    }
+    await loadProcess();
+    notifySuccess(message || t('process.designerSaved'));
+  } catch (e) {
+    notifyError(e.message || t('process.designerLoadFailed'));
+  }
 }
 
 function reapplyNodeDrafts() {

@@ -5,9 +5,11 @@ import { pushToast } from '@/composables/useNotifications';
 import { buildToastPresentation } from '@/utils/toastPresentation';
 import { dispatchImportListRefresh } from '@/utils/importListModuleMatch';
 import { i18n } from '@/i18n';
+import { useAuthStore } from './authRegistry';
 
 const STORAGE_KEY = 'arivu:activeImports';
 const POLL_INTERVAL_MS = 800;
+const HYDRATE_FINISHED_AWAY_LIMIT = 10;
 
 const t = i18n.global.t.bind(i18n.global);
 
@@ -212,8 +214,67 @@ export const useActiveImportsStore = defineStore('activeImports', () => {
     pollTimer = null;
   }
 
+  function mapRecordToTracked(record) {
+    return {
+      importId: String(record._id),
+      fileName: record.fileName || 'import.csv',
+      module: record.module || '',
+      total: record.stats?.total ?? 0,
+      processed: record.stats?.processed ?? 0,
+      created: record.stats?.created ?? 0,
+      updated: record.stats?.updated ?? 0,
+      skipped: record.stats?.skipped ?? 0,
+      failed: record.stats?.failed ?? 0,
+      status: 'processing',
+    };
+  }
+
+  async function notifyFinishedWhileAway(cachedItems, activeServerIds) {
+    const candidates = cachedItems
+      .filter((item) => item?.importId && !activeServerIds.has(String(item.importId)))
+      .slice(0, HYDRATE_FINISHED_AWAY_LIMIT);
+
+    await Promise.all(candidates.map(async (item) => {
+      try {
+        const response = await apiClient.get(`/imports/${item.importId}`);
+        if (!response.success || !response.data) return;
+        const record = response.data;
+        if (record.status === 'processing') return;
+        notifyImportComplete(record);
+        dispatchImportListRefresh(record);
+      } catch {
+        /* ignore missing / unauthorized */
+      }
+    }));
+  }
+
+  async function hydrateFromServer(cachedItems) {
+    const authStore = useAuthStore();
+    const userId = authStore.user?._id || authStore.user?.id;
+    if (!userId) return false;
+
+    const response = await apiClient.get('/imports', {
+      params: {
+        status: 'processing',
+        importedBy: String(userId),
+        limit: 50,
+        sortBy: 'createdAt',
+        sortOrder: 'desc',
+      },
+    });
+    if (!response.success || !Array.isArray(response.data)) return false;
+
+    const serverIds = new Set(response.data.map((record) => String(record._id)));
+    await notifyFinishedWhileAway(cachedItems, serverIds);
+
+    imports.value = response.data.map(mapRecordToTracked);
+    persistProcessingImports();
+    return true;
+  }
+
   async function init() {
-    imports.value = readStorage().map((item) => ({
+    const cachedItems = readStorage();
+    imports.value = cachedItems.map((item) => ({
       importId: String(item.importId),
       fileName: item.fileName || 'import.csv',
       module: item.module || '',
@@ -225,6 +286,13 @@ export const useActiveImportsStore = defineStore('activeImports', () => {
       failed: item.failed ?? 0,
       status: 'processing',
     }));
+
+    try {
+      await hydrateFromServer(cachedItems);
+    } catch (error) {
+      console.error('[activeImports] hydrate error:', error);
+    }
+
     if (hasProcessing.value) {
       await pollOnce();
       if (hasProcessing.value) ensurePolling();

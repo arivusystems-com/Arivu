@@ -147,15 +147,49 @@ function moduleFieldShapeFromRegistry(registryKey: string): Record<string, unkno
   };
 }
 
+type ModuleFieldWithDataType = {
+  key?: string;
+  dataType?: string;
+  options?: unknown[];
+  isVirtual?: boolean;
+  appKey?: string;
+};
+
+/**
+ * Heal virtual role fields that arrived without dataType (legacy API / saved defs).
+ */
+function patchMissingVirtualRoleDataTypes<T extends ModuleFieldWithDataType>(fields: T[]): T[] {
+  return fields.map((f) => {
+    const item = getPeopleRegistryItem(String(f?.key || ''));
+    if (!item?.isVirtual) return f;
+    if (f.dataType) return f;
+    const shape = moduleFieldShapeFromRegistry(item.key);
+    const options =
+      Array.isArray(f.options) && f.options.length > 0
+        ? f.options
+        : (shape.options as unknown[]);
+    return {
+      ...shape,
+      ...f,
+      dataType: 'Picklist',
+      isVirtual: true,
+      appKey: f.appKey || (shape.appKey as string | undefined),
+      options,
+    } as T;
+  });
+}
+
 /**
  * Append virtual People fields from the registry when missing (SALES role: prefer sales_type).
+ * Also backfills Picklist dataType on existing virtual role fields.
  */
 export function mergePeopleVirtualFieldDefinitions<T extends { key?: string }>(fields: T[]): T[] {
   if (!Array.isArray(fields)) return fields;
-  const norms = new Set(fields.map((f) => normalizeModuleFieldKey(f?.key)));
+  const patched = patchMissingVirtualRoleDataTypes(fields as ModuleFieldWithDataType[]) as T[];
+  const norms = new Set(patched.map((f) => normalizeModuleFieldKey(f?.key)));
   const extras: Record<string, unknown>[] = [];
 
-  const hasSalesRole = fields.some((f) => isPeopleSalesRoleFieldKey(f?.key));
+  const hasSalesRole = patched.some((f) => isPeopleSalesRoleFieldKey(f?.key));
   if (!hasSalesRole) {
     extras.push(moduleFieldShapeFromRegistry('sales_type'));
   }
@@ -165,5 +199,5 @@ export function mergePeopleVirtualFieldDefinitions<T extends { key?: string }>(f
     extras.push(moduleFieldShapeFromRegistry('helpdesk_role'));
   }
 
-  return extras.length ? [...fields, ...(extras as T[])] : fields;
+  return extras.length ? [...patched, ...(extras as T[])] : patched;
 }

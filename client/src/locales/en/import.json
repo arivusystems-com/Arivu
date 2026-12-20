@@ -627,6 +627,24 @@
   "importDetailRecordIdsTruncated": {
     "message": "Only a subset of record IDs was stored for this import. Totals reflect the full import."
   },
+  "importDetailErrorsSearchPlaceholder": {
+    "message": "Search by row number or error message"
+  },
+  "importDetailErrorsPagination": {
+    "message": "Showing {from}–{to} of {total} errors"
+  },
+  "importDetailErrorsIncomplete": {
+    "message": "Showing {stored} stored error detail(s) of {failed} failed record(s). Older imports may not retain every row-level error."
+  },
+  "importDetailErrorsNoMatch": {
+    "message": "No errors match your search."
+  },
+  "importDetailViewAllErrors": {
+    "message": "View all errors in import detail"
+  },
+  "cSVImportModalErrorsShowing": {
+    "message": "Showing {shown} of {failed} failed record(s)"
+  },
   "cSVImportModalImportEntity": {
     "message": "Import {entityType}"
   },

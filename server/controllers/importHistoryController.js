@@ -1,5 +1,9 @@
 const ImportHistory = require('../models/ImportHistory');
 const { getImportedRecordsPaginated } = require('../services/import/importRecordsService');
+const {
+  getImportErrorsPaginated,
+  deleteImportErrors,
+} = require('../services/import/importErrorStore');
 
 // @desc    Get all import history for an organization
 // @route   GET /api/imports
@@ -171,6 +175,11 @@ const deleteImportHistory = async (req, res) => {
         message: 'Import record not found'
       });
     }
+
+    await deleteImportErrors({
+      importHistoryId: req.params.id,
+      organizationId: req.user.organizationId,
+    });
     
     res.status(200).json({
       success: true,
@@ -191,6 +200,39 @@ const deleteImportHistory = async (req, res) => {
 // @access  Private
 const getImportedRecords = getImportedRecordsPaginated;
 
+// @desc    Get import errors, paginated + searchable
+// @route   GET /api/imports/:id/errors?page=1&limit=50&q=
+// @access  Private
+const getImportErrors = async (req, res) => {
+  try {
+    const result = await getImportErrorsPaginated({
+      importHistoryId: req.params.id,
+      organizationId: req.user.organizationId,
+      page: req.query.page,
+      limit: req.query.limit,
+      q: req.query.q,
+    });
+
+    if (result.notFound) {
+      return res.status(404).json({ success: false, message: 'Import record not found' });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: result.errors,
+      pagination: result.pagination,
+      meta: result.meta,
+    });
+  } catch (error) {
+    console.error('Get import errors error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Error fetching import errors',
+      error: error.message,
+    });
+  }
+};
+
 const getImportHistoryListMeta = async (req, res) => {
   try {
     const { buildImportsListQuery } = require('../utils/listQueryBuilders/importsListQuery');
@@ -210,6 +252,7 @@ module.exports = {
   getImportById,
   getImportStats,
   deleteImportHistory,
-  getImportedRecords
+  getImportedRecords,
+  getImportErrors,
 };
 

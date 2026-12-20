@@ -563,6 +563,11 @@
       );
 
       var root = mountEl.querySelector('[data-ld-blog-home]');
+      if (root && root.classList) {
+        root.classList.remove('ld-blog-embed-enter');
+        void root.offsetWidth;
+        root.classList.add('ld-blog-embed-enter');
+      }
       var state = {
         org: org,
         apiOrigin: apiOrigin,

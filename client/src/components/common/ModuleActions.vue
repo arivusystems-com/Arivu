@@ -123,6 +123,7 @@ const NON_SCHEMA_MODULES = new Set([
   'audiences',
   'users',
   'roles',
+  'processes',
 ]);
 
 const props = defineProps({

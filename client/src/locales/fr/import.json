@@ -1120,5 +1120,23 @@
   },
   "importCloseRunsInBackground": {
     "message": "You can close this window. The import continues in the background."
+  },
+  "importDetailErrorsSearchPlaceholder": {
+    "message": "Search by row number or error message"
+  },
+  "importDetailErrorsPagination": {
+    "message": "Showing {from}–{to} of {total} errors"
+  },
+  "importDetailErrorsIncomplete": {
+    "message": "Showing {stored} stored error detail(s) of {failed} failed record(s). Older imports may not retain every row-level error."
+  },
+  "importDetailErrorsNoMatch": {
+    "message": "No errors match your search."
+  },
+  "importDetailViewAllErrors": {
+    "message": "View all errors in import detail"
+  },
+  "cSVImportModalErrorsShowing": {
+    "message": "Showing {shown} of {failed} failed record(s)"
   }
 }

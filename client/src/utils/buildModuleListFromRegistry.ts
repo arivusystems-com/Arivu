@@ -249,7 +249,7 @@ function getCreateRoute(moduleKey: string, appKey?: string): string {
   return `/${key}/new`;
 }
 
-const CSV_IMPORT_MODULE_KEYS = new Set(['people', 'contacts', 'deals', 'tasks', 'organizations']);
+const CSV_IMPORT_MODULE_KEYS = new Set(['people', 'contacts', 'deals', 'tasks', 'organizations', 'items']);
 
 /**
  * Check if user has a specific permission (using snapshot)

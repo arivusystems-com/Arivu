@@ -146,8 +146,11 @@
       </div>
 
       <!-- Records View Modal -->
-      <div v-if="showRecordsView" class="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-4 mb-4 border-2 border-indigo-500">
-        <div class="flex items-center justify-between mb-3">
+      <div
+        v-if="showRecordsView"
+        class="mb-4 flex max-h-[min(55vh,560px)] flex-col overflow-hidden rounded-xl border-2 border-indigo-500 bg-white p-4 shadow-lg dark:bg-gray-800"
+      >
+        <div class="mb-3 flex shrink-0 items-center justify-between">
           <h3 class="text-base font-bold text-gray-900 dark:text-white">{{ recordsViewTitle }}</h3>
           <button @click="closeRecordsView" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -157,8 +160,11 @@
         </div>
 
         <!-- Created/Updated Records -->
-        <div v-if="selectedRecordType === 'created' || selectedRecordType === 'updated'" class="space-y-3">
-          <p class="text-sm text-gray-600 dark:text-gray-400">
+        <div
+          v-if="selectedRecordType === 'created' || selectedRecordType === 'updated'"
+          class="flex min-h-0 flex-1 flex-col gap-3"
+        >
+          <p class="shrink-0 text-sm text-gray-600 dark:text-gray-400">
             {{ t('import.importDetailRecordsWereDuring', { count: importRecord.stats[selectedRecordType], action: selectedRecordType }) }}
           </p>
           
@@ -168,9 +174,9 @@
           </div>
           
           <!-- Records Table -->
-          <div v-else-if="displayRecords.length > 0" class="overflow-x-auto">
+          <div v-else-if="displayRecords.length > 0" class="min-h-0 flex-1 overflow-auto">
             <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-              <thead class="bg-gray-50 dark:bg-gray-700">
+              <thead class="sticky top-0 bg-gray-50 dark:bg-gray-700">
                 <tr>
                   <th v-for="header in tableHeaders" :key="header" class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">
                     {{ header }}
@@ -193,7 +199,7 @@
           <!-- Pagination -->
           <div
             v-if="!loadingRecords && recordsPagination.totalPages > 1"
-            class="flex items-center justify-between pt-3 border-t border-gray-200 dark:border-gray-700"
+            class="flex shrink-0 items-center justify-between border-t border-gray-200 pt-3 dark:border-gray-700"
           >
             <p class="text-xs text-gray-500 dark:text-gray-400">
               {{ t('import.importDetailRecordsPagination', {
@@ -227,14 +233,14 @@
 
           <p
             v-if="recordsIdsTruncated"
-            class="text-xs text-amber-600 dark:text-amber-400"
+            class="shrink-0 text-xs text-amber-600 dark:text-amber-400"
           >
             {{ t('import.importDetailRecordIdsTruncated') }}
           </p>
         </div>
 
         <!-- Skipped Records -->
-        <div v-if="selectedRecordType === 'skipped'" class="space-y-3">
+        <div v-if="selectedRecordType === 'skipped'" class="min-h-0 flex-1 space-y-3 overflow-y-auto">
           <p class="text-sm text-gray-600 dark:text-gray-400">
             {{ t('import.importDetailRecordsWereDuring', { count: importRecord.stats.skipped, action: t('process.execSkipped').toLowerCase() }) }}
           </p>
@@ -254,28 +260,25 @@
         </div>
 
         <!-- Failed Records -->
-        <div v-if="selectedRecordType === 'failed'" class="space-y-3">
-          <p class="text-sm text-gray-600 dark:text-gray-400">
-            {{ t('import.importDetailRecordsFailedDuring', { count: importRecord.stats.failed }) }}
+        <div v-if="selectedRecordType === 'failed'" class="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+          <p class="shrink-0 text-sm text-gray-600 dark:text-gray-400">
+            {{ t('import.importDetailRecordsFailedDuring', { count: failedCount }) }}
           </p>
-          <div v-if="importErrors.length > 0" class="space-y-2 max-h-80 overflow-y-auto">
-            <div 
-              v-for="(error, index) in importErrors"
-              :key="index"
-              class="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-3"
-            >
-              <div class="flex items-start gap-2">
-                <svg class="w-4 h-4 text-red-600 dark:text-red-400 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
-                  <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd" />
-                </svg>
-                <div class="flex-1">
-                  <div class="text-xs font-medium text-red-800 dark:text-red-200">{{ t('import.importDetailRowLabel', { row: error.row }) }}</div>
-                  <div class="text-xs text-red-700 dark:text-red-300 mt-0.5">{{ error.error }}</div>
-                </div>
-              </div>
-            </div>
+          <div class="min-h-0 flex-1 overflow-y-auto">
+            <ImportErrorsPanel
+              :errors="paginatedErrors"
+              :loading="loadingErrors"
+              :search="errorsSearch"
+              :pagination="errorsPagination"
+              :page-from="errorsPageFrom"
+              :page-to="errorsPageTo"
+              :incomplete="errorsIncomplete"
+              :failed-total="failedCount"
+              :stored-total="errorsStoredTotal"
+              @update:search="onErrorsSearchInput"
+              @page="goToErrorsPage"
+            />
           </div>
-          <div v-else class="text-center py-6 text-sm text-gray-500 dark:text-gray-400">{{ t('import.importDetailNoErrorDetailsAvailable') }}</div>
         </div>
       </div>
 
@@ -375,29 +378,24 @@
 
           <!-- Errors Tab -->
           <div v-if="activeTab === 'errors'" class="h-full min-h-0">
-            <div v-if="importErrors.length === 0" class="text-center py-8">
-              <svg class="mx-auto h-12 w-12 text-green-500 dark:text-green-400 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
+            <div v-if="failedCount === 0 && !loadingErrors" class="text-center py-8">
+              <CheckCircleIcon class="mx-auto mb-3 h-12 w-12 text-green-500 dark:text-green-400" />
               <p class="text-sm text-gray-600 dark:text-gray-400">{{ t('import.importDetailNoErrorsDuringImport') }}</p>
             </div>
-            <div v-else class="space-y-2">
-              <div 
-                v-for="(error, index) in importErrors"
-                :key="index"
-                class="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-3"
-              >
-                <div class="flex items-start gap-2">
-                  <svg class="w-4 h-4 text-red-600 dark:text-red-400 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
-                    <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd" />
-                  </svg>
-                  <div class="flex-1">
-                    <div class="text-xs font-medium text-red-800 dark:text-red-200">{{ t('import.importDetailRowLabel', { row: error.row }) }}</div>
-                    <div class="text-xs text-red-700 dark:text-red-300 mt-0.5">{{ error.error }}</div>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <ImportErrorsPanel
+              v-else
+              :errors="paginatedErrors"
+              :loading="loadingErrors"
+              :search="errorsSearch"
+              :pagination="errorsPagination"
+              :page-from="errorsPageFrom"
+              :page-to="errorsPageTo"
+              :incomplete="errorsIncomplete"
+              :failed-total="failedCount"
+              :stored-total="errorsStoredTotal"
+              @update:search="onErrorsSearchInput"
+              @page="goToErrorsPage"
+            />
           </div>
         </div>
       </div>
@@ -410,7 +408,7 @@ import { useI18n } from 'vue-i18n';
 
 const { t } = useI18n();
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
-import { ArrowRightIcon } from '@heroicons/vue/24/outline';
+import { ArrowRightIcon, CheckCircleIcon } from '@heroicons/vue/24/outline';
 import { useRoute } from 'vue-router';
 import { useTabs } from '@/composables/useTabs';
 import { useActiveImportsStore } from '@/stores/activeImports';
@@ -418,6 +416,7 @@ import apiClient from '@/utils/apiClient';
 import { formatUserDate, formatNumber, formatTime as formatLocaleTime } from '@/utils/localeFormat';
 import { formatCurrencyValue, resolveOrgCurrencyCode } from '@/utils/currencyOptions';
 import { getImportModuleConfigByImportModule, importModuleLabelKey } from '@/utils/importMappingTemplate';
+import ImportErrorsPanel from '@/components/import/ImportErrorsPanel.vue';
 
 const route = useRoute();
 const activeImportsStore = useActiveImportsStore();
@@ -438,6 +437,14 @@ const displayRecords = ref([]);
 const recordsPagination = ref({ currentPage: 1, totalPages: 1, total: 0, limit: 50 });
 const recordsIdsTruncated = ref(false);
 
+const paginatedErrors = ref([]);
+const loadingErrors = ref(false);
+const errorsSearch = ref('');
+const errorsPagination = ref({ currentPage: 1, totalPages: 1, total: 0, limit: 50 });
+const errorsIncomplete = ref(false);
+const errorsStoredTotal = ref(0);
+let errorsSearchTimer = null;
+
 const recordsPageFrom = computed(() => {
   const { currentPage, limit, total } = recordsPagination.value;
   if (!total) return 0;
@@ -449,16 +456,23 @@ const recordsPageTo = computed(() => {
   return Math.min(currentPage * limit, total);
 });
 
-const importErrors = computed(() => {
-  const record = importRecord.value;
-  if (!record) return [];
-  return record.importErrors || record.errors || [];
+const failedCount = computed(() => importRecord.value?.stats?.failed || 0);
+
+const errorsPageFrom = computed(() => {
+  const { currentPage, limit, total } = errorsPagination.value;
+  if (!total) return 0;
+  return (currentPage - 1) * limit + 1;
+});
+
+const errorsPageTo = computed(() => {
+  const { currentPage, limit, total } = errorsPagination.value;
+  return Math.min(currentPage * limit, total);
 });
 
 const tabs = computed(() => [
   { id: 'overview', name: t('import.importDetailTabOverview') },
   { id: 'mapping', name: t('import.importDetailTabFieldMapping'), count: Object.keys(importRecord.value?.metadata?.fieldMapping || {}).length },
-  { id: 'errors', name: t('import.importDetailTabErrors'), count: importErrors.value.length }
+  { id: 'errors', name: t('import.importDetailTabErrors'), count: failedCount.value }
 ]);
 
 const successRate = computed(() => {
@@ -636,6 +650,57 @@ const goToRecordsPage = (page) => {
   fetchRecords(selectedRecordType.value, page);
 };
 
+const fetchImportErrors = async (page = 1) => {
+  if (!importRecord.value?._id || failedCount.value === 0) {
+    paginatedErrors.value = [];
+    errorsPagination.value = { currentPage: 1, totalPages: 1, total: 0, limit: 50 };
+    errorsIncomplete.value = false;
+    errorsStoredTotal.value = 0;
+    return;
+  }
+
+  loadingErrors.value = true;
+  try {
+    const limit = errorsPagination.value.limit || 50;
+    const q = encodeURIComponent(errorsSearch.value.trim());
+    const response = await apiClient.get(
+      `/imports/${importRecord.value._id}/errors?page=${page}&limit=${limit}&q=${q}`
+    );
+    if (response.success) {
+      paginatedErrors.value = response.data || [];
+      if (response.pagination) {
+        errorsPagination.value = {
+          currentPage: response.pagination.currentPage,
+          totalPages: response.pagination.totalPages,
+          total: response.pagination.total,
+          limit: response.pagination.limit,
+        };
+      }
+      errorsStoredTotal.value = Number(response.meta?.storedTotal || 0);
+      errorsIncomplete.value = response.meta?.complete === false;
+    }
+  } catch (err) {
+    console.error('Error fetching import errors:', err);
+    paginatedErrors.value = [];
+  } finally {
+    loadingErrors.value = false;
+  }
+};
+
+const goToErrorsPage = (page) => {
+  if (page < 1 || page > errorsPagination.value.totalPages) return;
+  fetchImportErrors(page);
+};
+
+const onErrorsSearchInput = (value) => {
+  errorsSearch.value = value;
+  if (errorsSearchTimer) clearTimeout(errorsSearchTimer);
+  errorsSearchTimer = setTimeout(() => {
+    errorsPagination.value = { ...errorsPagination.value, currentPage: 1 };
+    fetchImportErrors(1);
+  }, 300);
+};
+
 const getRecordValue = (record, header) => {
   const module = importRecord.value.module;
   
@@ -703,6 +768,10 @@ const viewRecords = (type) => {
   
   if (type === 'created' || type === 'updated') {
     fetchRecords(type, 1);
+  } else if (type === 'failed') {
+    errorsSearch.value = '';
+    errorsPagination.value = { currentPage: 1, totalPages: 1, total: 0, limit: 50 };
+    fetchImportErrors(1);
   }
   
   setTimeout(() => {
@@ -755,6 +824,18 @@ const navigateToModule = () => {
   });
 };
 
+watch(activeTab, (tab) => {
+  if (tab === 'errors' && failedCount.value > 0) {
+    fetchImportErrors(errorsPagination.value.currentPage || 1);
+  }
+});
+
+watch(failedCount, (count, prev) => {
+  if (count > 0 && (activeTab.value === 'errors' || selectedRecordType.value === 'failed') && count !== prev) {
+    fetchImportErrors(1);
+  }
+});
+
 onMounted(() => {
   fetchImportDetails();
 });
@@ -763,6 +844,10 @@ onBeforeUnmount(() => {
   if (detailRefreshTimer) {
     clearInterval(detailRefreshTimer);
     detailRefreshTimer = null;
+  }
+  if (errorsSearchTimer) {
+    clearTimeout(errorsSearchTimer);
+    errorsSearchTimer = null;
   }
 });
 </script>
