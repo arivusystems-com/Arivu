@@ -253,13 +253,13 @@ watch(() => props.events, async (events, previousEvents = []) => {
   if (current.length <= previous.length) return;
 
   const newestEvent = current[current.length - 1];
-  if (newestEvent?.type !== 'comment') return;
+  if (!newestEvent) return;
 
   const newestKey = getEventKey(newestEvent);
   if (previous.some((event) => getEventKey(event) === newestKey)) return;
 
   await nextTick();
-  requestAnimationFrame(() => scrollToBottom({ behavior: 'smooth' }));
+  requestAnimationFrame(() => scrollToBottom({ behavior: previous.length > 0 ? 'smooth' : 'auto' }));
 });
 
 const handleSubmitComment = (payload) => {

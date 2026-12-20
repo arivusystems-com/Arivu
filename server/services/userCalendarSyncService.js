@@ -6,13 +6,24 @@
  */
 
 const { randomUUID } = require('crypto');
+const { DateTime } = require('luxon');
 const UserCalendarConnection = require('../models/UserCalendarConnection');
 const {
   getConnection,
   getGoogleCalendarClient,
   getMicrosoftAccessToken,
+  getZoomAccessToken,
   graphRequest
 } = require('./userCalendarOAuthService');
+const {
+  isRecurringFrequency,
+  isOccurrence,
+  originalOccurrenceStart
+} = require('./eventRecurrenceService');
+
+const RRULE_DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+const GRAPH_DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const GRAPH_WEEK_INDEX = { 1: 'first', 2: 'second', 3: 'third', 4: 'fourth', [-1]: 'last' };
 
 function shouldSyncEvent(event) {
   if (!event) return false;
@@ -25,7 +36,180 @@ function shouldSyncEvent(event) {
 }
 
 function timezoneForEvent(event) {
-  return event.appointment?.customerTimezone || 'UTC';
+  return event.appointment?.customerTimezone || event.recurrenceRule?.timezone || 'UTC';
+}
+
+/** Wall-clock time in `tz` (Graph interprets dateTime in the given timeZone). */
+function localDateTime(value, tz) {
+  return DateTime.fromJSDate(new Date(value), { zone: tz }).toFormat("yyyy-MM-dd'T'HH:mm:ss");
+}
+
+/** Recurrence rule when `event` is the master of a series; otherwise null. */
+function seriesRuleFor(event) {
+  if (!isRecurringFrequency(event?.recurrence) || !event.recurrenceRule || isOccurrence(event)) return null;
+  return event.recurrenceRule.toObject ? event.recurrenceRule.toObject() : event.recurrenceRule;
+}
+
+function buildGoogleRecurrence(event) {
+  const rule = seriesRuleFor(event);
+  if (!rule) return null;
+  const tz = timezoneForEvent(event);
+  const parts = [`FREQ=${String(event.recurrence).toUpperCase()}`, `INTERVAL=${rule.interval || 1}`];
+  const monthDay = (day) =>
+    day > 28
+      ? [`BYMONTHDAY=${Array.from({ length: day - 27 }, (_, i) => 28 + i).join(',')}`, 'BYSETPOS=-1']
+      : [`BYMONTHDAY=${day}`];
+
+  if (event.recurrence === 'Weekly') {
+    parts.push(`BYDAY=${rule.daysOfWeek.map((d) => RRULE_DAYS[d]).join(',')}`, 'WKST=MO');
+  } else if (event.recurrence === 'Monthly') {
+    parts.push(
+      ...(rule.monthlyMode === 'day' ? [`BYDAY=${rule.weekOfMonth}${RRULE_DAYS[rule.weekday]}`] : monthDay(rule.dayOfMonth))
+    );
+  } else if (event.recurrence === 'Yearly') {
+    parts.push(`BYMONTH=${rule.month}`, ...monthDay(rule.dayOfMonth));
+  }
+
+  if (rule.endType === 'on' && rule.endDate) {
+    const until = DateTime.fromISO(rule.endDate, { zone: tz }).endOf('day').toUTC();
+    parts.push(`UNTIL=${until.toFormat("yyyyMMdd'T'HHmmss'Z'")}`);
+  } else if (rule.endType === 'after' && rule.occurrences) {
+    parts.push(`COUNT=${rule.occurrences}`);
+  }
+  return [`RRULE:${parts.join(';')}`];
+}
+
+function buildMicrosoftRecurrence(event) {
+  const rule = seriesRuleFor(event);
+  if (!rule) return null;
+  const tz = timezoneForEvent(event);
+  const pattern = { interval: rule.interval || 1, firstDayOfWeek: 'monday' };
+
+  if (event.recurrence === 'Daily') {
+    pattern.type = 'daily';
+  } else if (event.recurrence === 'Weekly') {
+    pattern.type = 'weekly';
+    pattern.daysOfWeek = rule.daysOfWeek.map((d) => GRAPH_DAYS[d]);
+  } else if (event.recurrence === 'Monthly' && rule.monthlyMode === 'day') {
+    pattern.type = 'relativeMonthly';
+    pattern.daysOfWeek = [GRAPH_DAYS[rule.weekday]];
+    pattern.index = GRAPH_WEEK_INDEX[rule.weekOfMonth];
+  } else if (event.recurrence === 'Monthly') {
+    pattern.type = 'absoluteMonthly';
+    pattern.dayOfMonth = rule.dayOfMonth;
+  } else {
+    pattern.type = 'absoluteYearly';
+    pattern.month = rule.month;
+    pattern.dayOfMonth = rule.dayOfMonth;
+  }
+
+  const range = {
+    startDate: DateTime.fromJSDate(new Date(event.startDateTime), { zone: tz }).toISODate(),
+    recurrenceTimeZone: tz
+  };
+  if (rule.endType === 'on' && rule.endDate) {
+    range.type = 'endDate';
+    range.endDate = rule.endDate;
+  } else if (rule.endType === 'after' && rule.occurrences) {
+    range.type = 'numbered';
+    range.numberOfOccurrences = rule.occurrences;
+  } else {
+    range.type = 'noEnd';
+  }
+  return { pattern, range };
+}
+
+async function findConnection(organizationId, userId, provider) {
+  const conn =
+    (await getConnection(organizationId, userId, provider)) ||
+    (await UserCalendarConnection.findOne({ organizationId, userId, provider }));
+  return conn?.encryptedRefreshToken ? conn : null;
+}
+
+async function findGoogleInstanceId(connection, masterId, originalStart) {
+  const client = await getGoogleCalendarClient(connection);
+  if (client.error) return null;
+  try {
+    const res = await client.calendar.events.instances({
+      calendarId: 'primary',
+      eventId: masterId,
+      originalStart: new Date(originalStart).toISOString(),
+      showDeleted: false
+    });
+    return res.data.items?.[0]?.id || null;
+  } catch (err) {
+    console.warn('[userCalendarSync] Google instance lookup failed:', err.message);
+    return null;
+  }
+}
+
+async function findMicrosoftInstanceId(connection, masterId, originalStart) {
+  const tokenResult = await getMicrosoftAccessToken(connection);
+  if (tokenResult.error) return null;
+  const target = new Date(originalStart).getTime();
+  const windowMs = 7 * 24 * 60 * 60 * 1000;
+  const query = new URLSearchParams({
+    startDateTime: new Date(target - windowMs).toISOString(),
+    endDateTime: new Date(target + windowMs).toISOString(),
+    $select: 'id,originalStart',
+    $top: '100'
+  });
+  try {
+    const data = await graphRequest(
+      tokenResult.accessToken,
+      `/me/events/${encodeURIComponent(masterId)}/instances?${query.toString()}`
+    );
+    const match = (data.value || []).find(
+      (i) => i.originalStart && Math.abs(new Date(i.originalStart).getTime() - target) < 60 * 1000
+    );
+    return match?.id || null;
+  } catch (err) {
+    console.warn('[userCalendarSync] Microsoft instance lookup failed:', err.message);
+    return null;
+  }
+}
+
+/**
+ * Patch (`event` given) or cancel (`event` null) one instance of the external series owned by `anchor`.
+ * @param {{ organizationId: unknown, assignedTo: unknown, calendarSync?: { googleEventId?: string, microsoftEventId?: string } }} anchor
+ */
+async function syncSeriesInstance(anchor, originalStart, event, options = {}) {
+  const sync = anchor?.calendarSync;
+  if (!originalStart || (!sync?.googleEventId && !sync?.microsoftEventId)) return { skipped: true };
+  const patchOpts = { ...options, instance: true };
+
+  if (sync.googleEventId) {
+    const conn = await findConnection(anchor.organizationId, anchor.assignedTo, 'google');
+    const instanceId = conn && (await findGoogleInstanceId(conn, sync.googleEventId, originalStart));
+    if (instanceId) {
+      if (event) await patchGoogleEvent(conn, event, instanceId, patchOpts);
+      else await deleteGoogleEvent(conn, instanceId);
+    }
+  }
+  if (sync.microsoftEventId) {
+    const conn = await findConnection(anchor.organizationId, anchor.assignedTo, 'microsoft');
+    const instanceId = conn && (await findMicrosoftInstanceId(conn, sync.microsoftEventId, originalStart));
+    if (instanceId) {
+      if (event) await patchMicrosoftEvent(conn, event, instanceId, patchOpts);
+      else await deleteMicrosoftEvent(conn, instanceId);
+    }
+  }
+  return { ok: true };
+}
+
+/** Route a generated occurrence to its instance in the anchor's external series. */
+async function syncOccurrence(occurrence, event, options = {}) {
+  if (!(occurrence.recurrenceIndex > 0)) return { skipped: true };
+  const Event = require('../models/Event');
+  const anchor = await Event.findOne({
+    _id: occurrence.recurrenceSeriesId,
+    organizationId: occurrence.organizationId
+  })
+    .select('organizationId assignedTo calendarSync startDateTime recurrence recurrenceRule recurrenceSeriesId recurrenceIndex')
+    .lean();
+  if (!anchor) return { skipped: true };
+  const originalStart = originalOccurrenceStart(anchor, occurrence.recurrenceIndex);
+  return syncSeriesInstance(anchor, originalStart, event, options);
 }
 
 function isMeetingEvent(event) {
@@ -167,6 +351,8 @@ async function createGoogleEvent(connection, event, options = {}) {
         displayName: a.displayName || undefined
       }))
     };
+    const recurrence = buildGoogleRecurrence(event);
+    if (recurrence) requestBody.recurrence = recurrence;
     if (createConference) {
       requestBody.conferenceData = {
         createRequest: {
@@ -208,6 +394,7 @@ async function patchGoogleEvent(connection, event, externalEventId, options = {}
       start: { dateTime: new Date(event.startDateTime).toISOString(), timeZone: tz },
       end: { dateTime: new Date(event.endDateTime).toISOString(), timeZone: tz }
     };
+    if (!options.instance) requestBody.recurrence = buildGoogleRecurrence(event) || [];
     if (attendees) {
       requestBody.attendees = attendees.map((a) => ({
         email: a.email,
@@ -250,8 +437,8 @@ async function createMicrosoftEvent(connection, event, options = {}) {
   if (tokenResult.error) return { error: tokenResult.error };
 
   const tz = timezoneForEvent(event);
-  const startLocal = new Date(event.startDateTime).toISOString().slice(0, 19);
-  const endLocal = new Date(event.endDateTime).toISOString().slice(0, 19);
+  const startLocal = localDateTime(event.startDateTime, tz);
+  const endLocal = localDateTime(event.endDateTime, tz);
   const sendInvites = options.sendInvites !== false;
   const attendees =
     sendInvites && Array.isArray(options.attendees) ? options.attendees : [];
@@ -279,6 +466,8 @@ async function createMicrosoftEvent(connection, event, options = {}) {
         type: 'required'
       }))
     };
+    const recurrence = buildMicrosoftRecurrence(event);
+    if (recurrence) body.recurrence = recurrence;
     if (createConference) {
       body.isOnlineMeeting = true;
       body.onlineMeetingProvider = 'teamsForBusiness';
@@ -303,8 +492,8 @@ async function patchMicrosoftEvent(connection, event, externalEventId, options =
   if (tokenResult.error) return { error: tokenResult.error };
 
   const tz = timezoneForEvent(event);
-  const startLocal = new Date(event.startDateTime).toISOString().slice(0, 19);
-  const endLocal = new Date(event.endDateTime).toISOString().slice(0, 19);
+  const startLocal = localDateTime(event.startDateTime, tz);
+  const endLocal = localDateTime(event.endDateTime, tz);
   const description = buildEventDescription(event);
   const sendInvites = options.sendInvites !== false;
   const attendees = Array.isArray(options.attendees) ? options.attendees : null;
@@ -321,6 +510,7 @@ async function patchMicrosoftEvent(connection, event, externalEventId, options =
       start: { dateTime: startLocal, timeZone: tz },
       end: { dateTime: endLocal, timeZone: tz }
     };
+    if (!options.instance) body.recurrence = buildMicrosoftRecurrence(event);
     // Include attendees only when notifying; dropping list silently may strip guests if Graph replaces.
     if (sendInvites && attendees) {
       body.attendees = attendees.map((a) => ({
@@ -388,8 +578,50 @@ function applyMeetingLinkToEvent(event, meetLink, autoGenerated) {
  * @param {object} event
  * @param {{ sendInvites?: boolean }} [syncOptions]
  */
+async function createZoomMeeting(connection, event) {
+  const token = await getZoomAccessToken(connection);
+  if (token.error) return { error: token.error };
+
+  const start = event.startDateTime ? new Date(event.startDateTime) : new Date();
+  const end = event.endDateTime ? new Date(event.endDateTime) : new Date(start.getTime() + 30 * 60000);
+  const durationMinutes = Math.max(15, Math.round((end.getTime() - start.getTime()) / 60000) || 30);
+  const tz = timezoneForEvent(event);
+
+  const payload = {
+    topic: event.eventName || 'Meeting',
+    type: 2,
+    start_time: DateTime.fromJSDate(start, { zone: tz }).toISO({ suppressMilliseconds: true }),
+    duration: durationMinutes,
+    timezone: tz,
+    agenda: String(event.agendaNotes || '').slice(0, 2000)
+  };
+
+  try {
+    const res = await fetch('https://api.zoom.us/v2/users/me/meetings', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token.accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { error: data.message || `Zoom API ${res.status}` };
+    }
+    return {
+      meetingId: data.id ? String(data.id) : null,
+      joinUrl: data.join_url || null
+    };
+  } catch (err) {
+    return { error: err.message };
+  }
+}
+
 async function syncEventOnCreate(event, syncOptions = {}) {
   if (!shouldSyncEvent(event)) return { skipped: true };
+  // Occurrences live inside the anchor's external series.
+  if (isOccurrence(event)) return { skipped: true, reason: 'series_occurrence' };
 
   const sendInvites = syncOptions.sendInvites !== false;
 
@@ -426,6 +658,35 @@ async function syncEventOnCreate(event, syncOptions = {}) {
     ? { status: 'manual_link', provider }
     : { status: 'pending', provider };
   let primaryConferenceCreated = false;
+
+  if (online && provider === 'zoom' && !hasManualLink) {
+    const zoomConn = connections.find((c) => c.provider === 'zoom');
+    if (zoomConn) {
+      const zRes = await createZoomMeeting(zoomConn, event);
+      if (zRes.joinUrl) {
+        conferenceLink = zRes.joinUrl;
+        conferenceGenerated = true;
+        primaryConferenceCreated = true;
+        conferenceStatus = {
+          status: 'generated',
+          provider: 'zoom',
+          invites: attendees.length
+        };
+      } else {
+        conferenceStatus = {
+          status: 'generate_failed',
+          provider: 'zoom',
+          error: zRes.error || 'Zoom join link was not returned'
+        };
+      }
+    } else {
+      conferenceStatus = {
+        status: 'connect_required',
+        provider: 'zoom',
+        message: 'Connect Zoom for the meeting host to auto-create a Zoom meeting.'
+      };
+    }
+  }
 
   for (const conn of ordered) {
     if (conn.provider === 'google' && !sync.googleEventId) {
@@ -532,14 +793,6 @@ async function syncEventOnCreate(event, syncOptions = {}) {
     }
   }
 
-  if (online && provider === 'zoom' && !hasManualLink) {
-    conferenceStatus = {
-      status: 'paste_required',
-      provider: 'zoom',
-      message: 'Zoom room generation is not available yet. Paste a Zoom join link on the meeting.'
-    };
-  }
-
   if (online && provider === 'google_meet' && !hasManualLink && !conferenceGenerated) {
     const hasGoogle = connections.some((c) => c.provider === 'google');
     if (!hasGoogle) {
@@ -595,6 +848,12 @@ async function syncEventOnUpdate(event, syncOptions = {}) {
 
   const sendInvites = syncOptions.sendInvites !== false;
 
+  if (isOccurrence(event)) {
+    const attendees = await resolveAttendeeEmails(event);
+    await syncOccurrence(event, event, { sendInvites, attendees });
+    return { ok: true, changed: false, invitedCount: sendInvites ? attendees.length : 0, sentInvites: sendInvites && attendees.length > 0 };
+  }
+
   const userId = event.assignedTo;
   const organizationId = event.organizationId;
   const connections = await loadConnectedProviders(organizationId, userId);
@@ -610,7 +869,7 @@ async function syncEventOnUpdate(event, syncOptions = {}) {
   const needsConference =
     online &&
     !hasLink &&
-    (provider === 'google_meet' || provider === 'ms_teams');
+    (provider === 'google_meet' || provider === 'ms_teams' || provider === 'zoom');
 
   if (needsConference) {
     const createResult = await syncEventOnCreate(event, { sendInvites });
@@ -703,6 +962,7 @@ async function syncEventOnUpdate(event, syncOptions = {}) {
  * Delete external calendar events when CRM event is removed/trashed.
  */
 async function syncEventOnDelete(event) {
+  if (event && isOccurrence(event)) return syncOccurrence(event, null);
   if (!event?.calendarSync) return { skipped: true };
   if (!event.assignedTo || !event.organizationId) return { skipped: true };
 
@@ -791,6 +1051,16 @@ async function safeSyncOnDelete(eventLike) {
   }
 }
 
+/** Best-effort cancel of one instance of `anchor`'s external series. */
+async function safeCancelSeriesInstance(anchor, originalStart) {
+  try {
+    return await syncSeriesInstance(anchor, originalStart, null);
+  } catch (err) {
+    console.warn('[userCalendarSync] instance cancel failed:', err.message);
+    return { error: err.message };
+  }
+}
+
 module.exports = {
   shouldSyncEvent,
   syncEventOnCreate,
@@ -799,5 +1069,6 @@ module.exports = {
   safeSyncOnCreate,
   safeSyncOnUpdate,
   safeSyncOnDelete,
+  safeCancelSeriesInstance,
   resolveAttendeeEmails
 };

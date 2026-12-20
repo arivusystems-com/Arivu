@@ -5,14 +5,44 @@ const {
   completeGoogleOAuthCallback,
   buildMicrosoftAuthorizeUrl,
   completeMicrosoftOAuthCallback,
+  buildZoomAuthorizeUrl,
+  completeZoomOAuthCallback,
   disconnectProvider,
   listConnectionStatus,
   isGoogleCalendarConfigured,
   isMicrosoftCalendarConfigured,
+  isZoomConfigured,
+  saveCalendarProviderConfig,
   redirectAfterOAuth
 } = require('../services/userCalendarOAuthService');
 
-const OAUTH_PROVIDERS = new Set(['google', 'microsoft']);
+const OAUTH_PROVIDERS = new Set(['google', 'microsoft', 'zoom']);
+
+function isWorkspaceAdmin(user) {
+  if (!user) return false;
+  if (user.isOwner || user.isAdmin || user.isPlatformAdmin) return true;
+  const role = String(user.role || '').toLowerCase();
+  return role === 'owner' || role === 'admin' || role === 'super_admin' || role === 'superadmin';
+}
+
+exports.saveProviderConfig = async (req, res) => {
+  try {
+    const provider = String(req.params.provider || '').toLowerCase();
+    if (!OAUTH_PROVIDERS.has(provider)) {
+      return res.status(400).json({ success: false, message: 'Unsupported provider' });
+    }
+    if (!isWorkspaceAdmin(req.user)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only workspace administrators can configure calendar & conference providers.'
+      });
+    }
+    const saved = await saveCalendarProviderConfig(req.user.organizationId, provider, req.body || {});
+    res.status(200).json({ success: true, data: saved });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
 
 exports.listConnections = async (req, res) => {
   try {
@@ -44,11 +74,19 @@ exports.oauthStart = async (req, res) => {
       }
     }
 
-    if (provider === 'microsoft' && !isMicrosoftCalendarConfigured()) {
+    if (provider === 'microsoft' && !(await isMicrosoftCalendarConfigured(req.user.organizationId))) {
       return res.status(400).json({
         success: false,
         message:
-          'Microsoft Calendar is not configured. Set MICROSOFT_CALENDAR_CLIENT_ID and MICROSOFT_CALENDAR_CLIENT_SECRET on the API server.'
+          'Microsoft 365 Calendar is not configured. Configure it in Calendar Sync settings.'
+      });
+    }
+
+    if (provider === 'zoom' && !(await isZoomConfigured(req.user.organizationId))) {
+      return res.status(400).json({
+        success: false,
+        message:
+          'Zoom is not configured. Configure it in Calendar Sync settings.'
       });
     }
 
@@ -60,7 +98,9 @@ exports.oauthStart = async (req, res) => {
     const result =
       provider === 'google'
         ? await buildGoogleAuthorizeUrl(args)
-        : await buildMicrosoftAuthorizeUrl(args);
+        : provider === 'microsoft'
+          ? await buildMicrosoftAuthorizeUrl(args)
+          : await buildZoomAuthorizeUrl(args);
 
     if (result.error) {
       return res.status(400).json({ success: false, message: result.error });
@@ -122,6 +162,31 @@ exports.microsoftOAuthCallback = async (req, res) => {
     return res.redirect(
       redirectAfterOAuth({
         provider: 'microsoft',
+        ok: false,
+        error: err.message || 'oauth_failed'
+      })
+    );
+  }
+};
+
+exports.zoomOAuthCallback = async (req, res) => {
+  try {
+    const result = await completeZoomOAuthCallback({
+      code: req.query.code,
+      state: req.query.state
+    });
+    return res.redirect(
+      redirectAfterOAuth({
+        provider: 'zoom',
+        ok: result.ok,
+        error: result.error
+      })
+    );
+  } catch (err) {
+    console.error('[userCalendar] zoom callback:', err);
+    return res.redirect(
+      redirectAfterOAuth({
+        provider: 'zoom',
         ok: false,
         error: err.message || 'oauth_failed'
       })

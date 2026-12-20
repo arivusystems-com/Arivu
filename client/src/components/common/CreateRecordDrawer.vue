@@ -321,8 +321,9 @@ import { getFieldDisplayLabel } from '@/utils/fieldDisplay';
 import { getFieldDependencyState } from '@/utils/dependencyEvaluation';
 import { useAuthStore } from '@/stores/authRegistry';
 import { resolveOrgCurrencyCode } from '@/utils/currencyOptions';
-import { isAuditEventType, isEventLocationGeoValid, resolveEventGeoRequired, evaluateMeetingConferenceSaveGate } from '@/utils/eventUtils';
+import { isAuditEventType, isEventLocationGeoValid, resolveEventGeoRequired, evaluateMeetingConferenceSaveGate, getDefaultEventDateTimes } from '@/utils/eventUtils';
 import { resolveMeetingInvitePrompt } from '@/platform/events/meetingInvitePrompt';
+import { promptRecurrenceScope } from '@/platform/events/recurrenceScopePrompt';
 import { confirmAction, confirmActionChoice } from '@/composables/useConfirmAction';
 import { getEventTypeByKey, getEventTypeByLabel, getEventTypeDefinitionByKey, EVENT_TYPE_DEFINITIONS } from '@/metadata/eventTypes';
 import { useTabs } from '@/composables/useTabs';
@@ -867,6 +868,13 @@ const EVENT_FORM_EXCLUDED_KEYS = [
   'eventNumber',
   'appointment',
   'calendarSync',
+  // Recurrence series internals (rule is edited through the recurrence field)
+  'recurrenceRule',
+  'recurrenceSeriesId',
+  'recurrenceIndex',
+  'recurrenceException',
+  'recurrenceGeneratedCount',
+  'recurrenceComplete',
   // Legacy module-definition keys not on Event schema (stale tenant defs)
   'linkedTaskId',
   'reminderAt',
@@ -2598,16 +2606,13 @@ const initializeForm = (module) => {
       if (fd.meetingMode == null || String(fd.meetingMode).trim() === '') {
         fd.meetingMode = 'Virtual';
       }
-      const mode = String(fd.meetingMode || '');
-      if (
-        (mode === 'Virtual' || mode === 'Hybrid') &&
-        (fd.conferenceProvider == null || String(fd.conferenceProvider).trim() === '')
-      ) {
-        fd.conferenceProvider = 'google_meet';
-      }
     }
     if (!Array.isArray(fd.attendees)) {
       fd.attendees = [];
+    }
+    if (fd.recurrence == null || String(fd.recurrence).trim() === '') {
+      fd.recurrence = 'One Time';
+      fd.recurrenceRule = null;
     }
     // Seed status from event-type lifecycle defaults (Meeting → Scheduled)
     if (fd.status == null || String(fd.status).trim() === '') {
@@ -2617,6 +2622,16 @@ const initializeForm = (module) => {
           (d) => d.label.toLowerCase() === String(fd.eventType || '').toLowerCase()
         );
       fd.status = def?.statusConfig?.defaultStatus || (isMeeting ? 'Scheduled' : 'Planned');
+    }
+    const defaultTimes = getDefaultEventDateTimes();
+    if (fd.startDateTime == null || String(fd.startDateTime).trim() === '') {
+      fd.startDateTime = defaultTimes.startDateTime;
+    }
+    if (fd.endDateTime == null || String(fd.endDateTime).trim() === '') {
+      const startMs = new Date(fd.startDateTime).getTime();
+      fd.endDateTime = Number.isFinite(startMs)
+        ? new Date(startMs + 30 * 60 * 1000).toISOString()
+        : defaultTimes.endDateTime;
     }
     formData.value = fd;
   }
@@ -2682,12 +2697,6 @@ function applyInitialDataOverlay() {
     if (String(fd.eventType) === 'Meeting' || String(fd.eventType).toUpperCase() === 'MEETING') {
       fd.eventType = 'Meeting';
       if (!fd.meetingMode) fd.meetingMode = 'Virtual';
-      if (
-        (fd.meetingMode === 'Virtual' || fd.meetingMode === 'Hybrid') &&
-        !fd.conferenceProvider
-      ) {
-        fd.conferenceProvider = 'google_meet';
-      }
     }
     formData.value = fd;
   }
@@ -3038,20 +3047,27 @@ const handleSubmit = async () => {
         });
 
         if (gate.status === 'confirm') {
+          const isManualLinkGate = gate.reason === 'other_paste';
           const msgKey =
-            gate.reason === 'zoom_paste'
-              ? 'events.meetingConferenceGateZoomPaste'
+            gate.reason === 'other_paste'
+              ? 'events.meetingConferenceGateOtherPaste'
               : gate.reason === 'not_configured'
                 ? gate.calendarProvider === 'microsoft'
                   ? 'events.meetingConferenceGateNotConfiguredMsTeams'
-                  : 'events.meetingConferenceGateNotConfiguredGoogle'
+                  : gate.calendarProvider === 'zoom'
+                    ? 'events.meetingConferenceGateNotConfiguredZoom'
+                    : 'events.meetingConferenceGateNotConfiguredGoogle'
                 : gate.reason === 'host_other'
                   ? gate.calendarProvider === 'microsoft'
                     ? 'events.meetingConferenceGateHostOtherMsTeams'
-                    : 'events.meetingConferenceGateHostOtherGoogle'
+                    : gate.calendarProvider === 'zoom'
+                      ? 'events.meetingConferenceGateHostOtherZoom'
+                      : 'events.meetingConferenceGateHostOtherGoogle'
                   : gate.calendarProvider === 'microsoft'
                     ? 'events.meetingConferenceGateNotConnectedMsTeams'
-                    : 'events.meetingConferenceGateNotConnectedGoogle';
+                    : gate.calendarProvider === 'zoom'
+                      ? 'events.meetingConferenceGateNotConnectedZoom'
+                      : 'events.meetingConferenceGateNotConnectedGoogle';
 
           const confirmed = await confirmAction({
             title: t('events.meetingConferenceGateTitle'),
@@ -3060,13 +3076,32 @@ const handleSubmit = async () => {
             tone: 'warning'
           });
           if (!confirmed) {
-            errors.value.meetingLink = t('events.meetingConferenceGateJoinLinkHint');
+            if (isManualLinkGate) {
+              errors.value.meetingLink = t('events.meetingConferenceGateManualLinkHint');
+            } else {
+              errors.value.conferenceProvider = t('events.meetingConferenceGateJoinLinkHint');
+            }
             scrollToFirstErrorField();
             saving.value = false;
             return;
           }
         }
       }
+    }
+
+    let eventRecurrenceScope = null;
+    if (props.moduleKey === 'events' && isEditing.value) {
+      const scope = await promptRecurrenceScope({
+        action: 'edit',
+        record: props.record,
+        form: formData.value,
+        t
+      });
+      if (scope === 'cancel') {
+        saving.value = false;
+        return;
+      }
+      eventRecurrenceScope = scope;
     }
 
     // Meeting invites: ask send vs silent save when participants are in play
@@ -3281,6 +3316,12 @@ const handleSubmit = async () => {
       Object.keys(submitData).forEach((key) => {
         if (eventSystemKeys.has(key.toLowerCase())) delete submitData[key];
       });
+      if ('recurrence' in submitData) {
+        submitData.recurrenceRule = formData.value?.recurrenceRule || null;
+      }
+      if (eventRecurrenceScope) {
+        submitData.recurrenceScope = eventRecurrenceScope;
+      }
       // Keep status for non-audit; backend validates type vocabulary + OPEN default.
       // (Old strip forced model default Planned — broke Meeting → Scheduled.)
     }

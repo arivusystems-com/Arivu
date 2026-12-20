@@ -123,6 +123,19 @@
                 @update:geo-location="() => {}"
               />
             </div>
+
+            <!-- Recurrence -->
+            <div>
+              <label for="quick-create-recurrence" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ t('events.recurrenceFieldLabel') }}</label>
+              <EventRecurrenceField
+                input-id="quick-create-recurrence"
+                :frequency="form.recurrence"
+                :rule="form.recurrenceRule"
+                :start-date-time="form.startDateTime"
+                @update:frequency="form.recurrence = $event"
+                @update:rule="form.recurrenceRule = $event"
+              />
+            </div>
           </form>
         </div>
       </div>
@@ -172,13 +185,13 @@ import { useI18n } from 'vue-i18n';
  * - startDateTime (required)
  * - endDateTime (required)
  * - location (optional)
+ * - recurrence + recurrenceRule (optional, defaults to One Time)
  * 
  * Explicitly excluded:
  * - Audit roles (auditorId, reviewerId, correctiveOwnerId)
  * - auditState
  * - Forms (linkedFormId)
  * - Geo enforcement (geoRequired, geoLocation)
- * - Recurrence
  * - Org routes (orgList, routeSequence)
  * - Notes
  * - Related records
@@ -193,9 +206,11 @@ import { useRouter } from 'vue-router';
 import apiClient from '@/utils/apiClient';
 import DateTimePicker from '@/components/common/DateTimePicker.vue';
 import EventLocationField from '@/components/events/EventLocationField.vue';
+import EventRecurrenceField, { type EventRecurrenceRule, type Frequency } from '@/components/events/EventRecurrenceField.vue';
 import { useAuthStore } from '@/stores/authRegistry';
 import { useTabs } from '@/composables/useTabs';
 import { getEventTypesForApp, EVENT_TYPES, getEventTypeByKey, getEventTypeDefinitionByKey } from '@/metadata/eventTypes';
+import { getDefaultEventDateTimes } from '@/utils/eventUtils';
 import type { EventTypeDefinition } from '@/types/eventSettings.types';
 
 const router = useRouter();
@@ -232,14 +247,26 @@ const defaultEventType = computed(() => {
   return null;
 });
 
+const defaultEventDateTimes = getDefaultEventDateTimes();
+const initialStartDateTime = props.initialData.startDateTime || defaultEventDateTimes.startDateTime;
+const initialEndDateTime = (() => {
+  if (props.initialData.endDateTime) return props.initialData.endDateTime;
+  const startMs = new Date(initialStartDateTime).getTime();
+  return Number.isFinite(startMs)
+    ? new Date(startMs + 30 * 60 * 1000).toISOString()
+    : defaultEventDateTimes.endDateTime;
+})();
+
 // Form state - stores the event type KEY (e.g., 'MEETING'), not the label
 const form = ref({
   eventName: props.initialData.eventName || '',
   eventType: props.initialData.eventType || '', // Will be set to key (MEETING)
-  startDateTime: props.initialData.startDateTime || '',
-  endDateTime: props.initialData.endDateTime || '',
+  startDateTime: initialStartDateTime,
+  endDateTime: initialEndDateTime,
   location: props.initialData.location || '',
-  status: props.initialData.status || null
+  status: props.initialData.status || null,
+  recurrence: 'One Time' as Frequency,
+  recurrenceRule: null as EventRecurrenceRule | null
 });
 
 // ============================================================================
@@ -451,6 +478,8 @@ const handleSubmit = async () => {
       location: string | null;
       assignedTo: string | null;
       status?: string;
+      recurrence: Frequency;
+      recurrenceRule: EventRecurrenceRule | null;
     } = {
       eventName: form.value.eventName.trim(),
       eventType: selectedEventType.key, // Send key (MEETING) - backend will map to label (Meeting)
@@ -458,7 +487,9 @@ const handleSubmit = async () => {
       endDateTime: new Date(form.value.endDateTime).toISOString(),
       location: form.value.location?.trim() || null,
       // Set assignedTo to current user (system will handle this if not provided)
-      assignedTo: authStore.user?._id || null
+      assignedTo: authStore.user?._id || null,
+      recurrence: form.value.recurrence,
+      recurrenceRule: form.value.recurrence === 'One Time' ? null : form.value.recurrenceRule
     };
     
     // ARCHITECTURE NOTE: Status is included for UI guidance, but backend may override it.
@@ -474,7 +505,6 @@ const handleSubmit = async () => {
     // - auditState
     // - linkedFormId (forms)
     // - geoRequired, geoLocation (geo enforcement)
-    // - recurrence
     // - orgList, routeSequence (org routes)
     // - notes, relatedToId (advanced features)
 

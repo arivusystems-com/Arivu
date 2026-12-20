@@ -3353,8 +3353,8 @@
                   ARCHITECTURE NOTE: Events Settings configure structure, constraints, and eligibility only.
                   Quick Create is for fast event scheduling. Only minimal scheduling-safe fields appear.
                   eventName field MUST always be present, required, and non-removable (locked position).
-                  Eligible fields: eventName (required, locked), eventType, startDateTime, endDateTime, location
-                  Excluded: audit roles, geo, forms, recurrence, multi-org routing, notes, metadata
+                  Eligible fields: eventName (required, locked), eventType, startDateTime, endDateTime, location, recurrence
+                  Excluded: audit roles, geo, forms, multi-org routing, notes, metadata
                   Rationale: Audit events require complex configuration (roles, forms, geo) and should not be created via Quick Create.
                   Quick Create is for simple scheduling (Meeting, Field Sales Beat), not audit workflows.
                   See: docs/architecture/event-settings.md Section 7

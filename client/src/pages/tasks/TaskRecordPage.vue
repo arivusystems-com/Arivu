@@ -57,6 +57,7 @@
             :sessions="recordPresenceOthers"
           />
           <button
+            v-if="canEditTask"
             type="button"
             @click="showEditDrawer = true"
             class="p-1.5 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
@@ -66,6 +67,7 @@
             <PencilSquareIcon class="w-5 h-5" />
           </button>
           <button
+            v-if="canEditTask"
             type="button"
             ref="tagHeaderButtonRef"
             @click="handleTagIconClick($event)"
@@ -216,6 +218,13 @@
           </Menu>
         </template>
       </RecordHeader>
+      <RecordClosedBanner
+        v-if="isRecordClosed"
+        module-key="tasks"
+        :can-reopen="canReopenTask"
+        :reopening="reopeningTask"
+        @reopen="handleReopenTask"
+      />
     </template>
 
     <template #left>
@@ -841,6 +850,7 @@
             <ArrowTopRightOnSquareIcon class="w-5 h-5" />
           </button>
           <button
+            v-if="canEditTask"
             type="button"
             @click="showEditDrawer = true"
             class="p-1.5 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
@@ -850,6 +860,7 @@
             <PencilSquareIcon class="w-5 h-5" />
           </button>
           <button
+            v-if="canEditTask"
             type="button"
             ref="tagHeaderButtonRef"
             @click="handleTagIconClick($event)"
@@ -1717,6 +1728,8 @@ import RecordDetailsTabPanel from '@/components/record-page/RecordDetailsTabPane
 import { resolveFieldContext } from '@/utils/fieldContextFilter';
 import { useRecordLoading } from '@/components/record-page/composables/useRecordLoading';
 import { useRecordHeaderActions } from '@/components/record-page/composables/useRecordHeaderActions';
+import RecordClosedBanner from '@/components/record-page/RecordClosedBanner.vue';
+import { useClosedRecordState } from '@/composables/useClosedRecordState';
 import { useRecordModuleBack } from '@/components/record-page/composables/useRecordModuleBack';
 import { useRecordPageLifecycle } from '@/components/record-page/composables/useRecordPageLifecycle';
 import {
@@ -2737,9 +2750,27 @@ const keyFieldDisplayValues = computed(() => {
 });
 
 // Check if user can edit tasks
-const canEditTask = computed(() => {
-  return authStore.can('tasks', 'edit');
+const hasTaskEditPermission = computed(() => authStore.can('tasks', 'edit'));
+const {
+  isRecordClosed,
+  reopenEnabled: isTaskReopenEnabled,
+  reopening: reopeningTask,
+  reopenRecord: executeReopenTask
+} = useClosedRecordState('tasks', task, {
+  onReopened: async () => {
+    await fetchTask();
+  }
 });
+const canEditTask = computed(() => !isRecordClosed.value && hasTaskEditPermission.value);
+const canReopenTask = computed(() => isTaskReopenEnabled.value && hasTaskEditPermission.value);
+
+async function handleReopenTask() {
+  try {
+    await executeReopenTask();
+  } catch (err) {
+    console.error('[TaskRecordPage] reopen failed', err);
+  }
+}
 
 const { getTagChipClass, instanceTagDefinitions } = useRecordTags(task, {
   tagStorageKey,
@@ -2762,7 +2793,7 @@ const detailTagChips = computed(() => {
 
 // Check if user can link records (same as edit for now, can be refined)
 const canLinkRecords = computed(() => {
-  return authStore.can('tasks', 'edit');
+  return canEditTask.value;
 });
 
 const {
@@ -3341,8 +3372,8 @@ watch(activeThreadRootComment, (threadRoot) => {
 });
 
 const canViewDocuments = computed(() => authStore.can?.('documents', 'view') ?? false);
-const canCreateDocuments = computed(() => authStore.can?.('documents', 'create') ?? false);
-const canEditDocuments = computed(() => authStore.can?.('documents', 'edit') ?? false);
+const canCreateDocuments = computed(() => !isRecordClosed.value && (authStore.can?.('documents', 'create') ?? false));
+const canEditDocuments = computed(() => !isRecordClosed.value && (authStore.can?.('documents', 'edit') ?? false));
 const showRecordDocumentsTab = computed(
   () => supportsDocumentAttachments('tasks') && canViewDocuments.value && !!task.value?._id
 );

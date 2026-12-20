@@ -50,7 +50,7 @@
 </template>
 
 <script setup>
-import { ref, watch, computed } from 'vue';
+import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
@@ -66,9 +66,6 @@ const { t } = useI18n();
 const authStore = useAuthStore();
 const route = useRoute();
 const router = useRouter();
-
-const USERS_ACCESS_TAB_KEY = 'arivu-users-access-tab';
-const activeTab = ref(localStorage.getItem(USERS_ACCESS_TAB_KEY) || 'users');
 
 const rbacV2 = computed(() => isRbacV2Enabled(authStore.organization));
 const sharingV1 = computed(() => isSharingV1Enabled(authStore.organization));
@@ -88,18 +85,12 @@ const tabs = computed(() => {
   return items;
 });
 
-const validTabIds = computed(() => new Set(tabs.value.map((tab) => tab.id)));
-
-function resolveTabFromQuery() {
+const activeTab = computed(() => {
   const view = route.query.usersAccessView;
-  if (typeof view === 'string' && validTabIds.value.has(view)) {
-    return view;
-  }
-  return null;
-}
+  return typeof view === 'string' && tabs.value.some((tab) => tab.id === view) ? view : 'users';
+});
 
 function setActiveTab(tabId) {
-  activeTab.value = tabId;
   const query = { ...route.query, tab: 'users-access' };
   if (tabId === 'users') {
     delete query.usersAccessView;
@@ -108,26 +99,4 @@ function setActiveTab(tabId) {
   }
   router.replace({ path: '/settings', query });
 }
-
-watch(tabs, (items) => {
-  if (!items.some((tab) => tab.id === activeTab.value)) {
-    activeTab.value = 'users';
-  }
-}, { immediate: true });
-
-watch(
-  () => [route.query.usersAccessView, validTabIds.value],
-  () => {
-    const fromQuery = resolveTabFromQuery();
-    if (fromQuery) {
-      if (fromQuery !== activeTab.value) activeTab.value = fromQuery;
-      return;
-    }
-  },
-  { immediate: true }
-);
-
-watch(activeTab, (v) => {
-  localStorage.setItem(USERS_ACCESS_TAB_KEY, v);
-});
 </script>

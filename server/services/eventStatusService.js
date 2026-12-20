@@ -20,6 +20,7 @@ const {
   findDefaultForCategory,
   resolveStatusCategory,
   validateConfigurableValues,
+  buildSyncedStatusValues,
   cloneSystemValues,
 } = require('../domain/events/eventStatus');
 
@@ -286,6 +287,84 @@ function allowsManualStatusChange(eventTypeOrKey) {
   return isStatusConfigurableType(eventTypeOrKey);
 }
 
+/**
+ * Persist Field Config edits to the Events `status` picklist (union across types)
+ * into each configurable type's lifecycle vocabulary, so module saves are not
+ * discarded by enrichEventsModuleFields on the next load.
+ */
+async function syncUnionStatusOptionsFromModuleFields(fields, organizationId, userId) {
+  if (!Array.isArray(fields) || !organizationId) return { ok: true, skipped: true };
+  const statusField = fields.find(
+    (f) => String(f?.key || '').trim().toLowerCase() === 'status'
+  );
+  const rawOptions = Array.isArray(statusField?.options) ? statusField.options : [];
+
+  const incoming = [];
+  const seen = new Set();
+  for (const opt of rawOptions) {
+    const isObj = opt && typeof opt === 'object';
+    const label = String(isObj ? (opt.label ?? opt.value ?? '') : (opt || '')).trim();
+    if (!label) continue;
+    const lower = label.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    incoming.push({
+      label,
+      color:
+        isObj && typeof opt.color === 'string' && opt.color.trim()
+          ? opt.color.trim()
+          : null,
+    });
+  }
+  if (!incoming.length) return { ok: true, skipped: true };
+
+  const configs = await getAllResolvedStatusConfigs(organizationId);
+  const knownLabels = new Set();
+  for (const cfg of configs) {
+    for (const v of cfg.values || []) {
+      const lower = String(v.label || '').trim().toLowerCase();
+      if (lower) knownLabels.add(lower);
+    }
+  }
+
+  const updated = [];
+  for (const cfg of configs) {
+    if (!cfg.configurable) continue;
+    let inUseLabels = [];
+    try {
+      inUseLabels = await Event.distinct('status', {
+        organizationId,
+        eventType: cfg.label,
+        deletedAt: null,
+      });
+    } catch (err) {
+      console.warn('[syncUnionStatusOptionsFromModuleFields] in-use lookup:', err?.message || err);
+    }
+    const nextValues = buildSyncedStatusValues(cfg.values, incoming, {
+      knownLabels,
+      inUseLabels,
+    });
+    if (JSON.stringify(nextValues) === JSON.stringify(cfg.values)) continue;
+    const result = await updateStatusConfig(
+      organizationId,
+      cfg.eventTypeKey,
+      nextValues,
+      userId
+    );
+    if (!result.ok) {
+      console.warn(
+        '[syncUnionStatusOptionsFromModuleFields]',
+        cfg.eventTypeKey,
+        result.message
+      );
+      continue;
+    }
+    updated.push(cfg.eventTypeKey);
+  }
+
+  return { ok: true, updated };
+}
+
 module.exports = {
   getResolvedStatusConfig,
   getAllResolvedStatusConfigs,
@@ -297,4 +376,5 @@ module.exports = {
   applyStatusTransition,
   allowsManualStatusChange,
   resolveStatusCategory,
+  syncUnionStatusOptionsFromModuleFields,
 };

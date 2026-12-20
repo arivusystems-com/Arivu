@@ -422,6 +422,10 @@ app.get(
   '/api/user/calendar-connections/microsoft/callback',
   require('./controllers/userCalendarConnectionController').microsoftOAuthCallback
 );
+app.get(
+  '/api/user/calendar-connections/zoom/callback',
+  require('./controllers/userCalendarConnectionController').zoomOAuthCallback
+);
 // Google Calendar push (events.watch) — must stay public; verified via channel token
 app.post(
   '/api/user/calendar-connections/google/push',

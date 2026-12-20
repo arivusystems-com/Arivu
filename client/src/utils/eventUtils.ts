@@ -255,8 +255,9 @@ export type MeetingConferenceSaveGate =
         | 'not_configured'
         | 'not_connected'
         | 'host_other'
-        | 'zoom_paste';
-      calendarProvider: 'google' | 'microsoft' | 'zoom';
+        | 'zoom_paste'
+        | 'other_paste';
+      calendarProvider: 'google' | 'microsoft' | 'zoom' | 'other';
     };
 
 function isMeetingEventType(eventType: string | null | undefined): boolean {
@@ -299,12 +300,18 @@ export function evaluateMeetingConferenceSaveGate(args: {
   const provider = String(args.conferenceProvider || '').trim().toLowerCase();
   if (!provider) return { status: 'ready' };
 
-  if (provider === 'zoom') {
-    return { status: 'confirm', reason: 'zoom_paste', calendarProvider: 'zoom' };
+  if (provider === 'other') {
+    return { status: 'confirm', reason: 'other_paste', calendarProvider: 'other' };
   }
 
-  const calendarProvider: 'google' | 'microsoft' | null =
-    provider === 'google_meet' ? 'google' : provider === 'ms_teams' ? 'microsoft' : null;
+  const calendarProvider: 'google' | 'microsoft' | 'zoom' | null =
+    provider === 'google_meet'
+      ? 'google'
+      : provider === 'ms_teams'
+        ? 'microsoft'
+        : provider === 'zoom'
+          ? 'zoom'
+          : null;
   if (!calendarProvider) return { status: 'ready' };
 
   const connectors = Array.isArray(args.connectors) ? args.connectors : [];
@@ -326,4 +333,28 @@ export function evaluateMeetingConferenceSaveGate(args: {
   // Room is minted on the host’s calendar; when host ≠ creator we cannot inspect their OAuth.
   return { status: 'confirm', reason: 'host_other', calendarProvider };
 }
+
+/**
+ * Default Start / End DateTime for new Event creation:
+ * - Start: today's date, rounded up to the nearest upcoming half-hour interval
+ * - End: 30 minutes after Start
+ */
+export function getDefaultEventDateTimes(now: Date = new Date()): {
+  startDateTime: string;
+  endDateTime: string;
+} {
+  const start = new Date(now.getTime());
+  start.setSeconds(0, 0);
+  const minutes = start.getMinutes();
+  const remainder = minutes % 30;
+  if (remainder !== 0 || now.getSeconds() > 0 || now.getMilliseconds() > 0) {
+    start.setMinutes(minutes + (30 - remainder));
+  }
+  const end = new Date(start.getTime() + 30 * 60 * 1000);
+  return {
+    startDateTime: start.toISOString(),
+    endDateTime: end.toISOString(),
+  };
+}
+
 

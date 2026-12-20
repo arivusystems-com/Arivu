@@ -166,10 +166,10 @@ const eventSchema = new Schema({
     maxlength: 2048,
     default: null
   },
-  // Virtual/Hybrid only: google_meet | ms_teams | zoom (no custom provider)
+  // Virtual/Hybrid only: google_meet | ms_teams | zoom | other
   conferenceProvider: {
     type: String,
-    enum: ['google_meet', 'ms_teams', 'zoom'],
+    enum: ['google_meet', 'ms_teams', 'zoom', 'other'],
     required: false
   },
   // Internal participants (User ids). Owner remains assignedTo.
@@ -401,11 +401,35 @@ const eventSchema = new Schema({
     }
   },
   
-  // Recurrence - Universal field (Optional)
+  // Recurrence - Universal field (Optional): 'One Time' | 'Daily' | 'Weekly' | 'Monthly' | 'Yearly'
   recurrence: {
     type: String,
     default: null
   },
+  recurrenceRule: {
+    type: new Schema({
+      interval: { type: Number, min: 1, max: 99, default: 1 },
+      daysOfWeek: { type: [Number], default: undefined },
+      monthlyMode: { type: String, enum: ['date', 'day'], default: undefined },
+      dayOfMonth: { type: Number, min: 1, max: 31, default: undefined },
+      weekOfMonth: { type: Number, enum: [1, 2, 3, 4, -1], default: undefined },
+      weekday: { type: Number, min: 0, max: 6, default: undefined },
+      month: { type: Number, min: 1, max: 12, default: undefined },
+      endType: { type: String, enum: ['never', 'on', 'after'], default: 'never' },
+      endDate: { type: String, match: /^\d{4}-\d{2}-\d{2}$/, default: undefined },
+      occurrences: { type: Number, min: 1, default: undefined },
+      timezone: { type: String, default: 'UTC' }
+    }, { _id: false }),
+    default: null
+  },
+  // Series linkage: every occurrence (incl. the first) points to the first occurrence.
+  recurrenceSeriesId: { type: Schema.Types.ObjectId, ref: 'Event', default: null },
+  recurrenceIndex: { type: Number, default: null },
+  // Occurrence edited individually — excluded from series propagation/regeneration.
+  recurrenceException: { type: Boolean, default: false },
+  // First occurrence only: generation progress.
+  recurrenceGeneratedCount: { type: Number, default: null },
+  recurrenceComplete: { type: Boolean, default: null },
   
   // Notes - Universal field (Optional)
   notes: { 
@@ -553,6 +577,8 @@ eventSchema.index({ executionStartTime: 1 });
 eventSchema.index({ organizationId: 1, deletedAt: 1 });
 eventSchema.index({ organizationId: 1, 'appointment.isAppointment': 1, startDateTime: 1 });
 eventSchema.index({ organizationId: 1, eventNumber: 1 }, { unique: true, sparse: true });
+eventSchema.index({ organizationId: 1, recurrenceSeriesId: 1, startDateTime: 1 }, { sparse: true });
+eventSchema.index({ recurrenceIndex: 1, recurrenceComplete: 1 }, { sparse: true });
 eventSchema.index(
   { organizationId: 1, 'calendarSync.googleEventId': 1 },
   { sparse: true, name: 'idx_events_org_google_event' }

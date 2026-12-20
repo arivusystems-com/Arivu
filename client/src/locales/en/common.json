@@ -59,6 +59,10 @@
     "message": "Export",
     "description": "Module header export action"
   },
+  "moduleFieldsAndLayout": {
+    "message": "Module Fields & Layout",
+    "description": "Module header action to navigate directly to module fields and layout settings"
+  },
   "listSaveView": {
     "message": "Save view",
     "description": "List view: save current filters/columns"

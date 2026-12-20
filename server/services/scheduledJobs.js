@@ -24,6 +24,7 @@ const { isGmailIntegrationEnabled } = require('../config/emailFeatureFlags');
 const { tickScheduledGmailInboxSync } = require('./gmailInboxSyncSchedulerService');
 const { tickSnoozeWakeNotifications } = require('./snoozeWakeNotificationSchedulerService');
 const { tickAppointmentReminders } = require('./appointmentReminderSchedulerService');
+const { tickRecurringEventSeries } = require('./eventRecurrenceService');
 const { processDueDeferredAutomationActions } = require('./deferredAutomationSchedulerService');
 const { tickBusinessHoursKpiAggregation } = require('./businessHoursKpiSchedulerService');
 const { tickProcessWaitResume } = require('./processWaitResumeSchedulerService');
@@ -53,6 +54,8 @@ const ENABLE_SNOOZE_WAKE_NOTIFICATION_SCHEDULER =
   process.env.ENABLE_SNOOZE_WAKE_NOTIFICATION_SCHEDULER !== 'false'; // Default: enabled (Phase 6)
 const ENABLE_APPOINTMENT_REMINDER_SCHEDULER =
   process.env.ENABLE_APPOINTMENT_REMINDER_SCHEDULER !== 'false'; // Default: enabled
+const ENABLE_EVENT_RECURRENCE_SCHEDULER =
+  process.env.ENABLE_EVENT_RECURRENCE_SCHEDULER !== 'false';
 const ENABLE_DEFERRED_AUTOMATION_SCHEDULER =
   process.env.ENABLE_DEFERRED_AUTOMATION_SCHEDULER !== 'false';
 const ENABLE_BUSINESS_HOURS_KPI_SCHEDULER =
@@ -115,6 +118,7 @@ let slaPolicyJob = null;
 let gmailInboxSyncJob = null;
 let snoozeWakeNotificationJob = null;
 let appointmentReminderJob = null;
+let eventRecurrenceJob = null;
 let deferredAutomationJob = null;
 let businessHoursKpiJob = null;
 let processWaitResumeJob = null;
@@ -572,6 +576,33 @@ function startScheduledJobs() {
     );
   }
 
+  if (ENABLE_EVENT_RECURRENCE_SCHEDULER) {
+    const recurrenceCron = String(process.env.EVENT_RECURRENCE_CRON || '45 2 * * *').trim();
+    if (!cron.validate(recurrenceCron)) {
+      console.error(`[scheduledJobs] Invalid EVENT_RECURRENCE_CRON="${recurrenceCron}" — event recurrence scheduler not started`);
+    } else {
+      eventRecurrenceJob = scheduleLocked(
+        recurrenceCron,
+        async () => {
+          try {
+            const result = await tickRecurringEventSeries();
+            if (result.created > 0 || result.errors > 0) {
+              console.log(
+                `[scheduledJobs] Event recurrence: tenants=${result.tenantsProcessed} series=${result.series} created=${result.created} errors=${result.errors}`
+              );
+            }
+          } catch (err) {
+            console.error('[scheduledJobs] Event recurrence tick failed:', err.message);
+          }
+        },
+        { scheduled: true, timezone: process.env.DIGEST_TIMEZONE || 'UTC' }
+      );
+      console.log(`[scheduledJobs]   - Event recurrence top-up: cron "${recurrenceCron}"`);
+    }
+  } else {
+    console.log('[scheduledJobs] Event recurrence scheduler disabled (ENABLE_EVENT_RECURRENCE_SCHEDULER=false)');
+  }
+
   if (ENABLE_QUOTE_EXPIRY_SCHEDULER) {
     const quoteExpiryCron = String(process.env.QUOTE_EXPIRY_CRON || '15 * * * *').trim();
     if (!cron.validate(quoteExpiryCron)) {
@@ -955,6 +986,12 @@ function stopScheduledJobs() {
     appointmentReminderJob.stop();
     appointmentReminderJob = null;
     console.log('[scheduledJobs] Appointment reminder job stopped');
+  }
+
+  if (eventRecurrenceJob) {
+    eventRecurrenceJob.stop();
+    eventRecurrenceJob = null;
+    console.log('[scheduledJobs] Event recurrence job stopped');
   }
 
   if (deferredAutomationJob) {

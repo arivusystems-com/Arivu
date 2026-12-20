@@ -1174,6 +1174,25 @@ exports.updateDeal = async (req, res) => {
             if (entry) fieldChangeLogs.push(entry);
         });
 
+        const customKeysInBody = Object.keys(req.body || {}).filter((k) => !requestedFields.includes(k));
+        if (customKeysInBody.length > 0) {
+            const { buildFieldChangeLogDetails } = require('../utils/recordActivityLogger');
+            const customChangeRows = buildFieldChangeLogDetails({
+                previous: previousForPicklist || {},
+                updated: updatedDeal.toObject ? updatedDeal.toObject() : updatedDeal,
+                updateDataKeys: customKeysInBody
+            });
+            customChangeRows.forEach((row) => {
+                fieldChangeLogs.push({
+                    user: actorName,
+                    userId: req.user._id,
+                    action: row.action,
+                    details: row.details,
+                    timestamp: new Date()
+                });
+            });
+        }
+
         if (fieldChangeLogs.length > 0) {
             if (!Array.isArray(updatedDeal.activityLogs)) updatedDeal.activityLogs = [];
             updatedDeal.activityLogs.push(...fieldChangeLogs);

@@ -929,21 +929,10 @@ function handleTabClick(tab) {
   // Route first. The section component stays mounted until navigation is confirmed,
   // so the leave guard can still see unsaved changes.
   if (tab.id === 'notifications') {
-    router.replace({ path: '/settings', query: { ...route.query, tab: 'notifications', notificationPage: 'preferences' } });
+    router.replace({ path: '/settings', query: { tab: 'notifications', notificationPage: 'preferences' } });
     return;
   }
-  if (
-    tab.id === 'addons'
-    || tab.id === 'catalog'
-    || tab.id === 'inventory'
-    || tab.id === 'automation'
-    || tab.id === 'performance'
-    || tab.id === 'webforms'
-  ) {
-    router.replace({ path: '/settings', query: { tab: tab.id } });
-    return;
-  }
-  router.replace({ path: '/settings', query: { ...route.query, tab: tab.id } });
+  router.replace({ path: '/settings', query: { tab: tab.id } });
 }
 
 const currentTabComponent = computed(() => {

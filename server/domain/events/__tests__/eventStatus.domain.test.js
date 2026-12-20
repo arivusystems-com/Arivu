@@ -8,6 +8,7 @@ const {
   isStatusConfigurableType,
   findDefaultForCategory,
   getActiveValues,
+  buildSyncedStatusValues,
   SYSTEM_STATUS_VALUES,
 } = require('../eventStatus');
 
@@ -71,6 +72,50 @@ function run() {
     'FIELD_SALES_BEAT'
   );
   assert(invalidDup.ok === false, 'duplicate labels rejected');
+
+  // Field Config union sync (buildSyncedStatusValues)
+  const unionLabels = ['Scheduled', 'Completed', 'Cancelled', 'No Show', 'Planned'];
+  const meetingSync = buildSyncedStatusValues(
+    meeting,
+    [
+      ...unionLabels.map((label) => ({ label })),
+      { label: 'Follow-up needed', color: '#F59E0B' },
+    ],
+    { knownLabels: unionLabels }
+  );
+  const followUp = meetingSync.find((v) => v.label === 'Follow-up needed');
+  assert(followUp && followUp.category === 'OPEN' && followUp.key === 'follow_up_needed', 'new union label appended as OPEN');
+  assert(!meetingSync.some((v) => v.label === 'Planned'), 'label known only under another type is not imported');
+
+  const recolored = buildSyncedStatusValues(
+    meeting,
+    unionLabels.map((label) => ({ label, color: label === 'Scheduled' ? '#111111' : null })),
+    { knownLabels: unionLabels }
+  );
+  assert(recolored.find((v) => v.label === 'Scheduled')?.color === '#111111', 'color edit synced');
+
+  const withoutNoShow = buildSyncedStatusValues(
+    meeting,
+    unionLabels.filter((l) => l !== 'No Show').map((label) => ({ label })),
+    { knownLabels: unionLabels }
+  );
+  assert(withoutNoShow.find((v) => v.label === 'No Show')?.archived === true, 'removed label archived');
+
+  const withoutCompleted = buildSyncedStatusValues(
+    meeting,
+    unionLabels.filter((l) => l !== 'Completed').map((label) => ({ label })),
+    { knownLabels: unionLabels }
+  );
+  assert(withoutCompleted.find((v) => v.label === 'Completed')?.archived === false, 'sole active DONE value kept');
+
+  const inUse = buildSyncedStatusValues(
+    meeting,
+    unionLabels.filter((l) => l !== 'No Show').map((label) => ({ label })),
+    { knownLabels: new Set(unionLabels), inUseLabels: new Set(['No Show']) }
+  );
+  assert(inUse.find((v) => v.label === 'No Show')?.archived === false, 'in-use label kept active');
+
+  assert(validateConfigurableValues(meetingSync, 'MEETING').ok === true, 'synced values pass validation');
 
   console.log('eventStatus.domain.test.js: all passed');
 }

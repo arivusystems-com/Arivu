@@ -16,10 +16,11 @@
     <div v-if="canReopen" class="record-closed-banner__actions">
       <button
         type="button"
-        class="inline-flex items-center gap-1.5 rounded-lg bg-white/90 px-3 py-1.5 text-xs font-semibold text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 hover:bg-white dark:bg-gray-900 dark:text-gray-100 dark:ring-gray-600 dark:hover:bg-gray-800"
+        :disabled="reopening"
+        class="inline-flex items-center gap-1.5 rounded-lg bg-white/90 px-3 py-1.5 text-xs font-semibold text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 hover:bg-white disabled:opacity-50 disabled:cursor-not-allowed dark:bg-gray-900 dark:text-gray-100 dark:ring-gray-600 dark:hover:bg-gray-800"
         @click="$emit('reopen')"
       >
-        <ArrowPathIcon class="w-4 h-4" />
+        <ArrowPathIcon :class="['w-4 h-4', reopening ? 'animate-spin' : '']" />
         <span>{{ reopenLabel }}</span>
       </button>
     </div>
@@ -39,6 +40,10 @@ const props = defineProps({
   canReopen: {
     type: Boolean,
     default: true
+  },
+  reopening: {
+    type: Boolean,
+    default: false
   }
 });
 
@@ -72,6 +77,8 @@ const reopenLabel = computed(() => {
 .record-closed-banner {
   margin-top: 0.5rem;
   margin-bottom: 0.5rem;
+  margin-left: 1rem;
+  margin-right: 1rem;
   display: flex;
   align-items: flex-start;
   gap: 0.75rem;

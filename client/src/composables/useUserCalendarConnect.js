@@ -37,7 +37,7 @@ export function useUserCalendarConnect() {
 
   async function startOAuth(provider, callbacks = {}) {
     const p = String(provider || '').toLowerCase();
-    if (p !== 'google' && p !== 'microsoft') return;
+    if (p !== 'google' && p !== 'microsoft' && p !== 'zoom') return;
 
     calendarConnectLoading.value = true;
     try {
@@ -77,7 +77,12 @@ export function useUserCalendarConnect() {
         if (data.status === 'connected') {
           notifications.success(
             t('events.calendarSyncConnectedToast', {
-              provider: data.provider === 'microsoft' ? 'Microsoft 365' : 'Google'
+              provider:
+                data.provider === 'microsoft'
+                  ? 'Microsoft 365'
+                  : data.provider === 'zoom'
+                    ? 'Zoom'
+                    : 'Google'
             })
           );
           callbacks.onConnected?.(data);
@@ -113,7 +118,7 @@ export function useUserCalendarConnect() {
 
   async function disconnect(provider) {
     const p = String(provider || '').toLowerCase();
-    if (p !== 'google' && p !== 'microsoft') return false;
+    if (p !== 'google' && p !== 'microsoft' && p !== 'zoom') return false;
     calendarConnectLoading.value = true;
     try {
       const res = await apiClient.delete(`/user/calendar-connections/${p}`);
