@@ -681,8 +681,9 @@ Quick Create configuration is **critical** for Events because events are frequen
 ### 7.2 Quick Create Rules
 
 **Allowed Fields:**
-- Core event fields only (`eventName`, `eventType`, `startDateTime`, `endDateTime`, `eventOwnerId`, `location`, `relatedToId`)
+- Core event fields only (`eventName`, `eventType`, `startDateTime`, `endDateTime`, `eventOwnerId`, `location`, `relatedToId`, `recurrence`)
 - Minimal scheduling-safe fields (no execution or workflow fields)
+- **Recurrence** ✅ (`recurrence` + `recurrenceRule`; defaults to One Time). Recurrence is scheduling information: the server materializes each occurrence as its own Event and syncs the series to Google/Microsoft as one repeating entry.
 
 **Prohibited Fields:**
 - **Audit fields** ❌ (`auditorId`, `reviewerId`, `correctiveOwnerId`, `auditState`, `allowSelfReview`, `linkedFormId`, `minVisitDuration`, `backgroundTracking`, `partnerVisibility`)
@@ -691,7 +692,6 @@ Quick Create configuration is **critical** for Events because events are frequen
 - **Multi-org route fields** ❌ (`orgList`, `routeSequence`, `currentOrgIndex`, `isMultiOrg`)
 - **KPI fields** ❌ (`kpiTargets`, `kpiActuals`, `allowedActions`)
 - **System fields** ❌ (`_id`, `eventId`, `organizationId`, `createdTime`, `modifiedTime`, `createdBy`, `modifiedBy`, `auditHistory`)
-- **Recurrence** ❌ (recurrence configuration belongs in full event edit, not quick create)
 - **Notes** ❌ (notes can be added in full event edit)
 
 **Rationale:** Quick Create must be fast and focused on minimal scheduling information. Only essential fields for event creation appear. Full event editing (including audit fields, workflow fields, and execution fields) happens in Work interfaces where all fields are available.

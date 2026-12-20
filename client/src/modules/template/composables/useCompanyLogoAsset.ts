@@ -30,8 +30,13 @@ export function stripAuthTokenFromDownloadUrl(url: string): string {
 
   try {
     const parsed = new URL(source, 'http://local');
-    parsed.searchParams.delete('token');
-    const search = parsed.searchParams.toString();
+    const cleaned = new URLSearchParams();
+    parsed.searchParams.forEach((value, key) => {
+      const normalizedKey = key.replace(/^(amp;|;)+/i, '');
+      if (!normalizedKey || normalizedKey === 'token' || cleaned.has(normalizedKey)) return;
+      cleaned.set(normalizedKey, value);
+    });
+    const search = cleaned.toString();
     const pathAndQuery = `${parsed.pathname}${search ? `?${search}` : ''}`;
     if (source.startsWith('http://') || source.startsWith('https://')) {
       return `${parsed.origin}${pathAndQuery}`;

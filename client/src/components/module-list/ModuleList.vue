@@ -153,6 +153,7 @@ import { EmptyStateType } from '@/types/empty-state.types';
 import { getModuleEmptyIllustrationSrc } from '@/utils/moduleEmptyIllustrations';
 import ListView from '@/components/common/ListView.vue';
 import apiClient from '@/utils/apiClient';
+import { promptRecurrenceScope } from '@/platform/events/recurrenceScopePrompt';
 import { fetchModulesListCached, parseModulesListResponse } from '@/utils/tenantSchemaApiCache';
 import { getStateFields } from '@/platform/fields/peopleFieldModel';
 import { getParticipation } from '@/utils/getParticipation';
@@ -2793,8 +2794,14 @@ const handleDelete = async (row) => {
   const rowId = row?._id || row?.id || row;
   if (!rowId || !props.moduleKey) return;
 
+  const recurrenceScope = props.moduleKey === 'events' && row && typeof row === 'object'
+    ? await promptRecurrenceScope({ action: 'delete', record: row, t })
+    : null;
+  if (recurrenceScope === 'cancel') return;
+
   try {
-    await apiClient.delete(`${listDeleteApiBase()}/${rowId}`);
+    const scopeQuery = recurrenceScope ? `?recurrenceScope=${recurrenceScope}` : '';
+    await apiClient.delete(`${listDeleteApiBase()}/${rowId}${scopeQuery}`);
     await fetchData();
   } catch (error) {
     console.error(`[ModuleList] Failed to delete ${props.moduleKey} record:`, error);

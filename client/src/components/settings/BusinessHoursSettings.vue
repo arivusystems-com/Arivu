@@ -104,6 +104,7 @@
 import SettingsScrollPanel from '@/components/settings/SettingsScrollPanel.vue';
 import { ref, computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/authRegistry';
 import { useBusinessHours } from '@/composables/useBusinessHours';
 import { useNotifications } from '@/composables/useNotifications';
@@ -112,6 +113,8 @@ import BusinessHoursScheduleDrawer from '@/components/business-hours/BusinessHou
 import BusinessHoursInsightsPanel from '@/components/business-hours/BusinessHoursInsightsPanel.vue';
 
 const { t } = useI18n();
+const route = useRoute();
+const router = useRouter();
 const authStore = useAuthStore();
 const { error: notifyError } = useNotifications();
 const { fetchSets, fetchHolidayCalendars } = useBusinessHours();
@@ -131,7 +134,19 @@ const visibleTabs = computed(() => {
   ];
 });
 
-const activeTab = ref('schedules');
+const BH_VIEWS = ['schedules', 'holidays', 'insights'];
+const activeTab = computed({
+  get: () => {
+    const v = route.query.businessHoursView;
+    return typeof v === 'string' && BH_VIEWS.includes(v) ? v : 'schedules';
+  },
+  set: (v) => {
+    const query = { ...route.query };
+    if (v === 'schedules') delete query.businessHoursView;
+    else query.businessHoursView = v;
+    router.replace({ path: route.path, query });
+  },
+});
 const sets = ref([]);
 const listLoading = ref(true);
 const holidayCalendars = ref([]);

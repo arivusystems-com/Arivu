@@ -422,7 +422,7 @@ import { getFieldDependencyState } from '@/utils/dependencyEvaluation';
 import { useAuthStore } from '@/stores/authRegistry';
 import { useTabs } from '@/composables/useTabs';
 import { useProjectionCreate } from '@/composables/useProjectionCreate';
-import { isAuditEventType, filterNonAuditEventTypes, filterFormsForEventLinkedForm, NON_AUDIT_EVENT_TYPES, isEventLocationGeoValid, resolveEventGeoRequired } from '@/utils/eventUtils';
+import { isAuditEventType, filterNonAuditEventTypes, filterFormsForEventLinkedForm, NON_AUDIT_EVENT_TYPES, isEventLocationGeoValid, resolveEventGeoRequired, getDefaultEventDateTimes } from '@/utils/eventUtils';
 
 import { useNotifications } from '@/composables/useNotifications';
 const props = defineProps({
@@ -858,8 +858,7 @@ const formatDateForInput = (date) => {
 };
 
 const resetForm = () => {
-  const now = new Date();
-  const oneHourLater = new Date(now.getTime() + 60 * 60 * 1000);
+  const { startDateTime, endDateTime } = getDefaultEventDateTimes();
   
   // Phase 2B: Apply projection defaults
   const baseForm = {
@@ -871,8 +870,8 @@ const resetForm = () => {
     auditorId: '',
     reviewerId: '',
     correctiveOwnerId: '',
-    startDateTime: formatDateForInput(now),
-    endDateTime: formatDateForInput(oneHourLater),
+    startDateTime,
+    endDateTime,
     location: '',
     recurrence: null,
     relatedToId: '',

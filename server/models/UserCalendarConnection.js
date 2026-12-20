@@ -5,7 +5,7 @@ const { wrapTenantModel } = require('../utils/tenantModelProxy');
 
 const Schema = mongoose.Schema;
 
-const PROVIDERS = ['google', 'microsoft'];
+const PROVIDERS = ['google', 'microsoft', 'zoom'];
 
 const userCalendarConnectionSchema = new Schema(
   {

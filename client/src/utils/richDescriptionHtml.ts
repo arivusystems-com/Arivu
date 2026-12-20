@@ -81,15 +81,19 @@ export function withLinksOpenInNewTab(html: string): string {
 
 const IMG_SRC_ATTR_PATTERN = /\ssrc=(["'])([^"']+)\1/gi;
 
+const decodeAttrAmpersands = (value: string): string => value.replace(/&amp;/gi, '&');
+const encodeAttrAmpersands = (value: string): string => value.replace(/&/g, '&amp;');
+
 /** Rewrite managed /api/files/download img srcs for split-origin media (API host + token). */
 export function withResolvedDescriptionImageUrls(html: string): string {
   const str = String(html || '');
   if (!str.includes('<img') || !str.includes('/files/download')) return str;
 
   return str.replace(IMG_SRC_ATTR_PATTERN, (full, quote, src) => {
-    const resolved = resolveAssetDownloadUrl(src);
-    if (!resolved || resolved === src) return full;
-    return ` src=${quote}${resolved}${quote}`;
+    const decoded = decodeAttrAmpersands(src);
+    const resolved = resolveAssetDownloadUrl(decoded);
+    if (!resolved || resolved === decoded) return full;
+    return ` src=${quote}${encodeAttrAmpersands(resolved)}${quote}`;
   });
 }
 
@@ -99,9 +103,10 @@ export function stripDescriptionImageAuthTokens(html: string): string {
   if (!str.includes('<img') || !str.includes('token=')) return str;
 
   return str.replace(IMG_SRC_ATTR_PATTERN, (full, quote, src) => {
-    const stripped = stripAuthTokenFromDownloadUrl(src);
-    if (!stripped || stripped === src) return full;
-    return ` src=${quote}${stripped}${quote}`;
+    const decoded = decodeAttrAmpersands(src);
+    const stripped = stripAuthTokenFromDownloadUrl(decoded);
+    if (!stripped || stripped === decoded) return full;
+    return ` src=${quote}${encodeAttrAmpersands(stripped)}${quote}`;
   });
 }
 

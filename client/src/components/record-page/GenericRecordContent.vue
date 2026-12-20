@@ -252,6 +252,13 @@
             </Menu>
           </template>
         </RecordHeader>
+        <RecordClosedBanner
+          v-if="isRecordClosed"
+          :module-key="moduleKeyLower"
+          :can-reopen="canReopenRecord"
+          :reopening="reopeningRecord"
+          @reopen="handleReopenRecord"
+        />
       </template>
 
       <template v-if="record" #left>
@@ -1223,6 +1230,8 @@ import {
 } from '@/utils/orgContactFormPairing';
 import RecordPageShell from '@/components/record-page/RecordPageShell.vue';
 import RecordHeader from '@/components/record-page/RecordHeader.vue';
+import RecordClosedBanner from '@/components/record-page/RecordClosedBanner.vue';
+import { useClosedRecordState } from '@/composables/useClosedRecordState';
 import RecordPrintButton from '@/components/record-page/RecordPrintButton.vue';
 import RecordStateSection from '@/components/record-page/RecordStateSection.vue';
 import RecordPageTitleRow from '@/components/record-page/RecordPageTitleRow.vue';
@@ -1382,6 +1391,7 @@ import EventRecordExecutionPanel from '@/components/events/EventRecordExecutionP
 import 'emoji-picker-element';
 
 import { confirmAction } from '@/composables/useConfirmAction';
+import { promptRecurrenceScope } from '@/platform/events/recurrenceScopePrompt';
 import { formatUserDate, formatUserDateTime } from '@/utils/localeFormat';
 import { isAddonEntitled } from '@/utils/addonEntitlement';
 import { openRecordDiscussChat } from '@/utils/internalChatApi';
@@ -1409,7 +1419,7 @@ const {
 } = useDocuments();
 const notifications = useNotifications();
 const { guardAndOpenEmailCompose } = useOpenEmailCompose();
-const { openTab, activeTabId, findTabById, findTabByPath, switchToTab, updateTabTitle, replaceActiveTab } = useTabs();
+const { openTab, activeTabId, findTabById, findTabByPath, switchToTab, updateTabTitle, replaceActiveTab, closeTab } = useTabs();
 const { goBackToModuleList } = useRecordModuleBack();
 const recordLayoutIsMobile = inject('recordLayoutIsMobile', ref(false));
 const quickPreviewNav = inject('quickPreviewNav', null);
@@ -2270,7 +2280,18 @@ const recordAvatarIcon = computed(() => {
   return map[key] || getModuleIconComponent(key);
 });
 
-const canEditRecord = computed(() => {
+const {
+  isRecordClosed,
+  reopenEnabled: isRecordReopenEnabled,
+  reopening: reopeningRecord,
+  reopenRecord: executeReopenRecord
+} = useClosedRecordState(moduleKeyLower, record, {
+  onReopened: async () => {
+    await fetchRecord();
+  }
+});
+
+const hasRecordEditPermission = computed(() => {
   const key = moduleKeyLower.value;
   if (key === 'purchase_orders') {
     return authStore.can?.('inventory', 'adjust') ?? false;
@@ -2301,6 +2322,17 @@ const canEditRecord = computed(() => {
   }
   return authStore.can?.(props.moduleKey, 'edit') ?? false;
 });
+
+const canEditRecord = computed(() => !isRecordClosed.value && hasRecordEditPermission.value);
+const canReopenRecord = computed(() => isRecordReopenEnabled.value && hasRecordEditPermission.value);
+
+async function handleReopenRecord() {
+  try {
+    await executeReopenRecord();
+  } catch (err) {
+    console.error('[GenericRecordContent] reopen failed', err);
+  }
+}
 const canPrintRecord = computed(() => {
   if (!props.moduleKey || !record.value?._id) return false;
   return authStore.can('templates', 'view') && authStore.can('templates', 'render');
@@ -2314,8 +2346,8 @@ const canEditRecordTitle = computed(() => {
   return canEditRecord.value;
 });
 const canViewDocuments = computed(() => authStore.can?.('documents', 'view') ?? false);
-const canCreateDocuments = computed(() => authStore.can?.('documents', 'create') ?? false);
-const canEditDocuments = computed(() => authStore.can?.('documents', 'edit') ?? false);
+const canCreateDocuments = computed(() => !isRecordClosed.value && (authStore.can?.('documents', 'create') ?? false));
+const canEditDocuments = computed(() => !isRecordClosed.value && (authStore.can?.('documents', 'edit') ?? false));
 const showRecordDocumentsTab = computed(
   () => supportsDocumentAttachments(props.moduleKey) && canViewDocuments.value && !!record.value?._id
 );
@@ -5670,10 +5702,35 @@ async function handleAddRelatedRecordSaved(savedRecord) {
 }
 
 async function confirmDelete() {
+  const recurrenceScope = moduleKeyLower.value === 'events'
+    ? await promptRecurrenceScope({ action: 'delete', record: record.value, t })
+    : null;
+  if (recurrenceScope === 'cancel') {
+    showDeleteModal.value = false;
+    return;
+  }
   deleting.value = true;
   try {
-    await apiClient.delete(`${recordCrudPathBase.value}/${props.recordId}`);
-    router.push(recordCrudPathBase.value);
+    const scopeQuery = recurrenceScope ? `?recurrenceScope=${recurrenceScope}` : '';
+    await apiClient.delete(`${recordCrudPathBase.value}/${props.recordId}${scopeQuery}`);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('arivu:record-deleted', {
+        detail: { moduleKey: moduleKeyLower.value, recordId: props.recordId }
+      }));
+    }
+    if (!props.embed) {
+      const modulePath = recordCrudPathBase.value;
+      const currentTab = activeTabId.value ? findTabById(activeTabId.value) : null;
+      const moduleTab = findTabByPath(modulePath);
+      if (moduleTab) {
+        switchToTab(moduleTab.id);
+        if (currentTab && currentTab.id !== moduleTab.id) {
+          void closeTab(currentTab.id);
+        }
+      } else {
+        router.push(modulePath);
+      }
+    }
     emit('close');
   } catch (e) {
     if (e?.response?.data?.code === 'FORM_HAS_SUBMITTED_RESPONSES') {

@@ -2519,6 +2519,8 @@ const loadKanbanSettings = () => {
       kanbanVisibleColumns.value = buildDealsDefaultKanbanColumns(source);
     } else if (props.moduleKey === 'tasks') {
       kanbanVisibleColumns.value = buildTasksDefaultKanbanColumns(source);
+    } else if (props.moduleKey === 'events') {
+      kanbanVisibleColumns.value = buildEventsDefaultKanbanColumns(source);
     } else {
       kanbanVisibleColumns.value = normalizeKanbanColumnsForTitle(source.map(col => ({
         key: col.key,
@@ -2536,6 +2538,8 @@ const loadKanbanSettings = () => {
       kanbanVisibleColumns.value = buildDealsDefaultKanbanColumns(source);
     } else if (props.moduleKey === 'tasks') {
       kanbanVisibleColumns.value = buildTasksDefaultKanbanColumns(source);
+    } else if (props.moduleKey === 'events') {
+      kanbanVisibleColumns.value = buildEventsDefaultKanbanColumns(source);
     } else {
       kanbanVisibleColumns.value = normalizeKanbanColumnsForTitle(source.map(col => ({
         key: col.key,
@@ -2580,8 +2584,8 @@ const saveKanbanFields = () => {
     console.warn('Failed to save kanban fields', e);
   }
 };
-// Record title field is always first, visible, and cannot be reordered or disabled (name or title)
-const KANBAN_TITLE_KEYS = ['name', 'title'];
+// Record title field is always first, visible, and cannot be reordered or disabled (name, title, or eventName)
+const KANBAN_TITLE_KEYS = ['name', 'title', 'eventName'];
 const isKanbanTitleField = (key) => key && KANBAN_TITLE_KEYS.includes(key);
 const normalizeKanbanColumnsForTitle = (cols) => {
   if (!Array.isArray(cols) || cols.length === 0) return cols;
@@ -2725,6 +2729,35 @@ function buildTasksDefaultKanbanColumns(sourceColumns) {
   return normalizeKanbanColumnsForTitle(ordered);
 }
 
+const EVENTS_KANBAN_DEFAULT_VISIBLE_KEYS = ['eventName', 'eventType', 'startDateTime', 'assignedTo'];
+
+function buildEventsDefaultKanbanColumns(sourceColumns) {
+  const byKey = new Map(sourceColumns.map(c => [c.key, c]));
+  const ordered = [];
+  const added = new Set();
+  EVENTS_KANBAN_DEFAULT_VISIBLE_KEYS.forEach(key => {
+    const col = byKey.get(key);
+    if (col) {
+      ordered.push({
+        ...col,
+        key: col.key,
+        label: col.label || col.key,
+        visible: true,
+        dataType: col.dataType,
+        sortable: col.sortable !== false,
+        showInTable: true
+      });
+      added.add(key);
+    }
+  });
+  sourceColumns.forEach(col => {
+    if (!added.has(col.key)) {
+      ordered.push({ ...col, key: col.key, label: col.label || col.key, visible: false, dataType: col.dataType, sortable: col.sortable !== false, showInTable: false });
+    }
+  });
+  return normalizeKanbanColumnsForTitle(ordered);
+}
+
 const kanbanShownFields = computed(() => {
   const q = kanbanFieldSearchQuery.value.trim().toLowerCase();
   const shown = kanbanVisibleColumns.value.filter(c =>
@@ -2772,6 +2805,8 @@ const resetKanbanToDefault = () => {
     kanbanVisibleColumns.value = buildDealsDefaultKanbanColumns(source);
   } else if (props.moduleKey === 'tasks') {
     kanbanVisibleColumns.value = buildTasksDefaultKanbanColumns(source);
+  } else if (props.moduleKey === 'events') {
+    kanbanVisibleColumns.value = buildEventsDefaultKanbanColumns(source);
   } else {
     kanbanVisibleColumns.value = normalizeKanbanColumnsForTitle(source.map(col => ({
       key: col.key,

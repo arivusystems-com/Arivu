@@ -1,13 +1,28 @@
 <template>
   <div>
     <div class="flex items-start justify-between gap-3">
-      <label 
-        :for="field.key" 
-        class="block text-sm font-normal text-gray-700 dark:text-gray-300"
-      >
-        {{ effectiveLabel }}
-        <span v-if="isRequired" class="text-red-500">*</span>
-      </label>
+      <div class="flex items-center gap-1.5">
+        <label 
+          :for="field.key" 
+          class="block text-sm font-normal text-gray-700 dark:text-gray-300"
+        >
+          {{ effectiveLabel }}
+          <span v-if="isRequired" class="text-red-500">*</span>
+        </label>
+        <div v-if="helperText" class="group relative inline-flex" tabindex="0">
+          <InformationCircleIcon
+            class="h-4 w-4 text-gray-400 dark:text-gray-500 cursor-help"
+            aria-hidden="true"
+          />
+          <span class="sr-only">{{ helperText }}</span>
+          <div
+            role="tooltip"
+            class="absolute bottom-full left-1/2 z-20 mb-2 w-64 -translate-x-1/2 rounded-lg bg-gray-900 dark:bg-gray-800 p-2 text-xs font-normal text-white opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+          >
+            {{ helperText }}
+          </div>
+        </div>
+      </div>
 
       <!-- Explicit action only: never auto-assign -->
       <button
@@ -20,10 +35,6 @@
       </button>
     </div>
 
-    <p v-if="helperText" class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-      {{ helperText }}
-    </p>
-    
     <!-- Tags: key must win before Text — Tasks module historically inferred tags[] as Text in /modules -->
     <div v-if="isTagsField" class="mt-2">
       <FormTagsField
@@ -52,8 +63,21 @@
       />
     </div>
 
+    <!-- Event recurrence: frequency + schedule + end condition -->
+    <div v-else-if="isEventRecurrenceField" class="mt-2">
+      <EventRecurrenceField
+        :frequency="typeof value === 'string' ? value : null"
+        :rule="formContext?.recurrenceRule || null"
+        :start-date-time="formContext?.startDateTime || null"
+        :disabled="isReadOnly"
+        :input-id="field.key"
+        @update:frequency="updateValue($event)"
+        @update:rule="emit('update:form-context', { recurrenceRule: $event })"
+      />
+    </div>
+
     <!-- Event conference provider: Meet / Teams / Zoom -->
-    <div v-else-if="isEventConferenceProviderField" class="mt-2 grid grid-cols-3 gap-2">
+    <div v-else-if="isEventConferenceProviderField" class="mt-2 grid grid-cols-2 gap-2">
       <button
         v-for="opt in conferenceProviderOptions"
         :key="opt.value"
@@ -109,7 +133,7 @@
     
     <!-- Text-Area / Rich Text (legacy module type; had no control → label only) -->
     <textarea 
-      v-else-if="!isEventRecurrencePicklist && (field.dataType === 'Text-Area' || field.dataType === 'RichText' || field.dataType === 'Rich Text' || isEventNotesAsTextArea)"
+      v-else-if="field.dataType === 'Text-Area' || field.dataType === 'RichText' || field.dataType === 'Rich Text' || isEventNotesAsTextArea"
       :id="field.key"
       :name="field.key"
       :value="isEventNotesAsTextArea ? textareaFieldValue : (typeof value === 'string' || typeof value === 'number' ? value : (value == null ? '' : String(value)))"
@@ -273,7 +297,7 @@
     <DateTimePicker
       v-else-if="field.dataType === 'Date-Time'"
       :id="field.key"
-      :model-value="normalizeDateTimeInput(value)"
+      :model-value="value instanceof Date ? value.toISOString() : (value || '')"
       :disabled="isReadOnly"
       :invalid="Boolean(localValidationError || errors[field.key])"
       input-class="block w-full mt-2 rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 transition-[border-color,box-shadow] focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-gray-600 dark:bg-gray-900/80 dark:text-white dark:focus:border-indigo-400 dark:focus:ring-indigo-400/20 cursor-pointer"
@@ -283,7 +307,7 @@
     />
     
     <!-- Picklist (using Headless UI Combobox with search input inside dropdown) -->
-    <div v-else-if="field.dataType === 'Picklist' || isEventRecurrencePicklist" class="mt-2 relative">
+    <div v-else-if="field.dataType === 'Picklist'" class="mt-2 relative">
       <Combobox :model-value="value || ''" @update:model-value="handlePicklistChange" :disabled="isReadOnly" nullable>
         <div class="relative">
           <ComboboxButton
@@ -1094,17 +1118,20 @@ import HeadlessCheckbox from '@/components/ui/HeadlessCheckbox.vue';
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Dialog, DialogPanel, DialogTitle, Listbox, ListboxButton, ListboxOptions, ListboxOption, Combobox, ComboboxButton, ComboboxInput, ComboboxOptions, ComboboxOption, TransitionChild, TransitionRoot } from '@headlessui/vue';
-import { CheckIcon, ChevronUpDownIcon, ChevronLeftIcon, ChevronRightIcon, XMarkIcon, MagnifyingGlassIcon, ArrowUpTrayIcon, PlusIcon, ArrowPathIcon } from '@heroicons/vue/24/outline';
+import { CheckIcon, ChevronUpDownIcon, ChevronLeftIcon, ChevronRightIcon, XMarkIcon, MagnifyingGlassIcon, ArrowUpTrayIcon, PlusIcon, ArrowPathIcon, InformationCircleIcon } from '@heroicons/vue/24/outline';
 import { CheckIcon as CheckSolidIcon } from '@heroicons/vue/24/solid';
 import { Transition } from 'vue';
 import Avatar from '@/components/common/Avatar.vue';
 import CreateRecordDrawer from '@/components/common/CreateRecordDrawer.vue';
 import FormTagsField from '@/components/common/FormTagsField.vue';
 import EventLocationField from '@/components/events/EventLocationField.vue';
+import EventRecurrenceField from '@/components/events/EventRecurrenceField.vue';
 import PhoneInput from '@/components/common/PhoneInput.vue';
 import PeopleFirstNameWithSalutationField from '@/components/people/PeopleFirstNameWithSalutationField.vue';
 import { isPeopleFirstNameHostField } from '@/platform/fields/peopleSalutationField';
-import { MEETING_CONFERENCE_PROVIDERS } from '@/constants/meetingConferenceProviders';
+import { MEETING_CONFERENCE_PROVIDERS, isManualLinkConferenceProvider } from '@/constants/meetingConferenceProviders';
+import { useUserCalendarConnect } from '@/composables/useUserCalendarConnect';
+import { confirmAction } from '@/composables/useConfirmAction';
 import DatePicker from '@/components/common/DatePicker.vue';
 import DateTimePicker from '@/components/common/DateTimePicker.vue';
 import { normalizeDateTimeInput } from '@/utils/datePickerUtils';
@@ -1285,18 +1312,10 @@ const textareaFieldValue = computed(() => {
   return '';
 });
 
-/** Stale module defs type recurrence as RichText — render schema enum as picklist. */
-const isEventRecurrencePicklist = computed(() => {
+const isEventRecurrenceField = computed(() => {
   if (String(props.moduleKey || '').toLowerCase() !== 'events') return false;
   return String(props.field?.key || '').toLowerCase() === 'recurrence';
 });
-
-const eventRecurrenceOptions = computed(() => [
-  { value: 'Daily', label: t('settings.assignRulesFreqDaily') },
-  { value: 'Weekly', label: t('process.designerScheduleWeekly') },
-  { value: 'Monthly', label: t('events.eventFormModalMonthly') },
-  { value: 'Custom', label: t('common.listViewCustom') },
-]);
 
 
 const isEventConferenceProviderField = computed(() => {
@@ -1323,15 +1342,122 @@ const effectiveTextPlaceholder = computed(() => {
     if (provider === 'ms_teams') return t('events.meetingLinkPlaceholderMsTeams');
     if (provider === 'zoom') return t('events.meetingLinkPlaceholderZoom');
     if (provider === 'google_meet') return t('events.meetingLinkPlaceholderGoogleMeet');
-    return t('events.meetingLinkPlaceholderGoogleMeet');
+    return t('events.meetingLinkPlaceholderOther');
   }
   return `Enter ${displayLabel.value}`;
 });
 
+const CONFERENCE_CALENDAR_PROVIDER = {
+  google_meet: { connector: 'google', label: 'Google' },
+  ms_teams: { connector: 'microsoft', label: 'Microsoft 365' },
+  zoom: { connector: 'zoom', label: 'Zoom' },
+};
+const CONNECTOR_TO_CONFERENCE_PROVIDER = {
+  google: 'google_meet',
+  microsoft: 'ms_teams',
+  zoom: 'zoom',
+};
+const { fetchConnections: fetchCalendarConnections, startOAuth: startCalendarOAuth } = useUserCalendarConnect();
+
+function getLastConferenceProviderStorageKey() {
+  const uid = authStore.user?._id;
+  return uid ? `arivu:lastConferenceProvider:${uid}` : 'arivu:lastConferenceProvider';
+}
+
+function getLastUsedConferenceProvider() {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem(getLastConferenceProviderStorageKey()) || '';
+  } catch {
+    return '';
+  }
+}
+
+function saveLastUsedConferenceProvider(providerValue) {
+  if (typeof window === 'undefined' || !providerValue) return;
+  try {
+    window.localStorage.setItem(getLastConferenceProviderStorageKey(), String(providerValue));
+  } catch {
+    /* ignore */
+  }
+}
+
+async function resolveDefaultConferenceProvider() {
+  try {
+    const connectors = await fetchCalendarConnections();
+    const connected = (connectors || []).filter(
+      (c) => c.connected && CONNECTOR_TO_CONFERENCE_PROVIDER[c.provider]
+    );
+    if (connected.length === 0) return;
+    if (props.value != null && String(props.value).trim() !== '') return;
+
+    if (connected.length === 1) {
+      emit('update:value', CONNECTOR_TO_CONFERENCE_PROVIDER[connected[0].provider]);
+      return;
+    }
+
+    const lastUsed = getLastUsedConferenceProvider();
+    const matched = connected.find((c) => CONNECTOR_TO_CONFERENCE_PROVIDER[c.provider] === lastUsed);
+    if (matched) {
+      emit('update:value', CONNECTOR_TO_CONFERENCE_PROVIDER[matched.provider]);
+      return;
+    }
+
+    const sorted = [...connected].sort((a, b) => {
+      const ta = a.connectedAt ? new Date(a.connectedAt).getTime() : 0;
+      const tb = b.connectedAt ? new Date(b.connectedAt).getTime() : 0;
+      return tb - ta;
+    });
+    emit('update:value', CONNECTOR_TO_CONFERENCE_PROVIDER[sorted[0].provider]);
+  } catch {
+    /* leave unset */
+  }
+}
+
+async function ensureConferenceProviderReady(providerValue) {
+  const mapping = CONFERENCE_CALENDAR_PROVIDER[providerValue];
+  if (!mapping) return;
+  const assignee = props.formContext?.assignedTo;
+  const hostId = assignee && typeof assignee === 'object' ? assignee._id : assignee;
+  const currentUserId = authStore.user?._id;
+  if (!currentUserId || (hostId && String(hostId) !== String(currentUserId))) return;
+
+  let connector;
+  try {
+    const connectors = await fetchCalendarConnections();
+    connector = connectors.find((c) => c.provider === mapping.connector);
+  } catch {
+    return;
+  }
+  if (!connector || connector.connected) return;
+  if (String(props.formContext?.conferenceProvider || '') !== providerValue) return;
+
+  if (connector.available === false) {
+    notifications.warning(t('events.conferenceSetupProviderNotConfigured', { provider: mapping.label }));
+    return;
+  }
+  const ok = await confirmAction({
+    title: t('events.conferenceSetupTitle', { provider: mapping.label }),
+    message: t('events.conferenceSetupMessage', { provider: mapping.label }),
+    confirmLabel: t('events.conferenceSetupConnect'),
+    tone: 'warning',
+  });
+  if (ok) startCalendarOAuth(mapping.connector);
+}
+
 function selectConferenceProvider(providerValue) {
   if (isReadOnly.value) return;
+  saveLastUsedConferenceProvider(providerValue);
+  if (String(props.value || '') !== providerValue && !isManualLinkConferenceProvider(providerValue)) {
+    // Atomic patch: provider + link clear in one form-context emit. A separate
+    // meetingLink-only patch is an intermediate state (old provider, empty link)
+    // that DynamicForm's props.formData watcher applies during updateField's
+    // await gap, clobbering the new provider before its final emit.
+    emit('update:form-context', { conferenceProvider: providerValue, meetingLink: '' });
+  }
   updateValue(providerValue);
   emit('blur');
+  void ensureConferenceProviderReady(providerValue);
 }
 
 const isPeopleFirstNameWithSalutationField = computed(() => {
@@ -1432,7 +1558,8 @@ const helperText = computed(() => {
     const provider = String(props.formContext?.conferenceProvider || '').toLowerCase();
     if (provider === 'zoom') return t('events.meetingLinkHelperZoom');
     if (provider === 'ms_teams') return t('events.meetingLinkHelperMsTeams');
-    return t('events.meetingLinkHelperGoogleMeet');
+    if (provider === 'google_meet') return t('events.meetingLinkHelperGoogleMeet');
+    return t('events.meetingLinkHelperOther');
   }
   if (isEventConferenceProviderField.value) {
     return t('events.conferenceProviderHelper');
@@ -1532,12 +1659,6 @@ const mergedPicklistSourceOptions = computed(() => {
   const isCurrencyCodeField =
     fieldKeyNorm === 'currency' || fieldKeyNorm === 'paymentcurrency';
   let base = Array.isArray(props.field.options) ? props.field.options : [];
-
-  // Events recurrence: ensure enum options even when module def has wrong type/empty options
-  if (String(props.moduleKey || '').toLowerCase() === 'events' && fieldKeyNorm === 'recurrence') {
-    if (!base.length) base = eventRecurrenceOptions.value;
-  }
-
   // Events status vocabulary: scope options by event type (Meeting seeds vs audit/FSB)
   if (String(props.moduleKey || '').toLowerCase() === 'events' && fieldKeyNorm === 'status') {
     const eventType = props.formContext?.eventType;
@@ -3121,13 +3242,13 @@ onMounted(async () => {
     emit('update:value', 'Virtual');
   }
 
-  // Conference provider default when Virtual/Hybrid path
+  // Conference provider default: only pre-select when configured (preferring recently used if multiple)
   if (
     props.moduleKey === 'events' &&
     fieldKeyNorm === 'conferenceprovider' &&
     isUnset
   ) {
-    emit('update:value', 'google_meet');
+    void resolveDefaultConferenceProvider();
   }
   
   // Ensure Multi-Picklist fields always have array values

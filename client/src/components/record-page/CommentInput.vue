@@ -28,6 +28,7 @@
       :contenteditable="!disabled"
       @focus="handleFocus"
       @input="handleInput"
+      @paste="handlePaste"
       @keydown="handleKeydown"
       @blur="handleBlur"
     />
@@ -930,8 +931,7 @@ const isFileTypeAllowed = (file) => {
   return false;
 };
 
-const handleFileSelect = (e) => {
-  const files = e.target.files ? Array.from(e.target.files) : [];
+const addSelectedFiles = (files) => {
   const maxSize = 10 * 1024 * 1024; // 10MB
   for (const file of files) {
     if (file.size > maxSize) continue;
@@ -939,7 +939,25 @@ const handleFileSelect = (e) => {
     if (selectedFiles.value.some(f => f.name === file.name && f.size === file.size)) continue;
     selectedFiles.value.push(file);
   }
+};
+
+const handleFileSelect = (e) => {
+  const files = e.target.files ? Array.from(e.target.files) : [];
+  addSelectedFiles(files);
   e.target.value = '';
+};
+
+const handlePaste = (e) => {
+  if (!props.allowAttachments || props.disabled) return;
+  const clipboardFiles = e.clipboardData?.files ? Array.from(e.clipboardData.files) : [];
+  if (clipboardFiles.length === 0) return;
+  e.preventDefault();
+  const namedFiles = clipboardFiles.map((file) => {
+    if (file.name) return file;
+    const ext = (file.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace('+xml', '');
+    return new File([file], `pasted-image-${Date.now()}.${ext}`, { type: file.type });
+  });
+  addSelectedFiles(namedFiles);
 };
 
 const removeFile = (index) => {
