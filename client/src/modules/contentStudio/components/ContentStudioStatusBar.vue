@@ -17,6 +17,8 @@ import { useBuilderUi } from '@/composables/useBuilderUi';
 
 const props = defineProps({
   saveStatus: { type: String, default: 'saved' },
+  hasUnpublishedChanges: { type: Boolean, default: false },
+  documentStatus: { type: String, default: 'draft' },
   wordCount: { type: Number, default: 0 },
   readMinutes: { type: Number, default: 1 },
 });
@@ -24,10 +26,15 @@ const props = defineProps({
 const { t } = useI18n();
 const ui = useBuilderUi();
 
+const isPublished = computed(() => String(props.documentStatus || '').toLowerCase() === 'published');
+
 const saveLabel = computed(() => {
   if (props.saveStatus === 'saving') return t('contentStudio.statusSaving');
   if (props.saveStatus === 'dirty') return t('contentStudio.unsavedChanges');
   if (props.saveStatus === 'error') return t('contentStudio.saveFailed');
+  if (isPublished.value && props.hasUnpublishedChanges) {
+    return t('contentStudio.unpublishedChanges');
+  }
   return t('contentStudio.savedSecondsAgo');
 });
 </script>

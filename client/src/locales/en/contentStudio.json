@@ -31,6 +31,14 @@
     "message": "Unsaved changes",
     "description": "Dirty save status"
   },
+  "unpublishedChanges": {
+    "message": "Unpublished changes",
+    "description": "Published document has saved edits not yet live"
+  },
+  "updateDisabledHint": {
+    "message": "No changes to publish",
+    "description": "Tooltip when Update is disabled because live version is current"
+  },
   "previewDevice": {
     "message": "Preview device",
     "description": "Device preview toggle group label"

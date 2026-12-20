@@ -284,6 +284,7 @@ exports.getCases = async (req, res) => {
 
     const limit = parsedQuery.limit;
     const skip = parsedQuery.skip;
+    const page = parsedQuery.page || Math.floor(skip / limit) + 1;
 
     const [rows, total, listCardBreakdown] = await Promise.all([
       Case.find(query).sort(parsedQuery.sort).skip(skip).limit(limit).lean(),
@@ -307,8 +308,11 @@ exports.getCases = async (req, res) => {
         patchCaseFlattenedAliases(flat);
         return flat;
       }),
-      meta: { total, totalRecords: total, skip, limit },
+      meta: { total, totalRecords: total, skip, limit, page, currentPage: page },
       pagination: {
+        currentPage: page,
+        page,
+        totalPages: Math.max(1, Math.ceil(total / limit) || 1),
         totalRecords: total,
         totalCases: total,
         limit

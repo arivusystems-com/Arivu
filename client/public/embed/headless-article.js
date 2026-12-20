@@ -1,17 +1,15 @@
 ;(function (global) {
   'use strict';
-  if (global.ArivuLegacyBrand) return;
+  var lb = global.ArivuLegacyBrand || (global.ArivuLegacyBrand = {});
   function brandPascal() { return 'Lite' + 'Desk'; }
   function readWindowGlobal(suffix) { return global[brandPascal() + suffix]; }
   function publishWindowGlobal(suffix, value) { global[brandPascal() + suffix] = value; }
   function headlessHelpCommon() {
     return global.ArivuHeadlessHelpCommon || readWindowGlobal('HeadlessHelpCommon');
   }
-  global.ArivuLegacyBrand = {
-    readWindowGlobal: readWindowGlobal,
-    publishWindowGlobal: publishWindowGlobal,
-    headlessHelpCommon: headlessHelpCommon
-  };
+  if (!lb.readWindowGlobal) lb.readWindowGlobal = readWindowGlobal;
+  if (!lb.publishWindowGlobal) lb.publishWindowGlobal = publishWindowGlobal;
+  if (!lb.headlessHelpCommon) lb.headlessHelpCommon = headlessHelpCommon;
 })(typeof window !== 'undefined' ? window : globalThis);
 
 ;(function () {
@@ -164,12 +162,13 @@
     if (common && common.absolutizeEmbedHtml) {
       return common.absolutizeEmbedHtml(html, apiOrigin);
     }
-    if (!html || !apiOrigin) return html;
-    var origin = String(apiOrigin).replace(/\/$/, '');
+    if (!html) return html;
+    var fileOrigin = resolveEmbedFileOrigin(apiOrigin);
+    if (!fileOrigin) return html;
     return String(html).replace(
       /(\s(?:src|href)=["'])(\/api\/(?:files\/download|uploads)[^"']*)(["'])/gi,
       function (_match, prefix, path, suffix) {
-        return prefix + origin + path + suffix;
+        return prefix + fileOrigin + path + suffix;
       },
     );
   }

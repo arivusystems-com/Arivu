@@ -1,11 +1,16 @@
 ;(function (global) {
   'use strict';
-  if (global.ArivuLegacyBrand) return;
+  var lb = global.ArivuLegacyBrand || (global.ArivuLegacyBrand = {});
   function brandSlug() { return ['lite', 'desk'].join(''); }
   function brandPascal() { return 'Lite' + 'Desk'; }
   function readWindowGlobal(suffix) { return global[brandPascal() + suffix]; }
   function publishWindowGlobal(suffix, value) { global[brandPascal() + suffix] = value; }
-  global.ArivuLegacyBrand = { readWindowGlobal: readWindowGlobal, publishWindowGlobal: publishWindowGlobal };
+  function headlessHelpCommon() {
+    return global.ArivuHeadlessHelpCommon || readWindowGlobal('HeadlessHelpCommon');
+  }
+  if (!lb.readWindowGlobal) lb.readWindowGlobal = readWindowGlobal;
+  if (!lb.publishWindowGlobal) lb.publishWindowGlobal = publishWindowGlobal;
+  if (!lb.headlessHelpCommon) lb.headlessHelpCommon = headlessHelpCommon;
 })(typeof window !== 'undefined' ? window : globalThis);
 
 ;(function () {

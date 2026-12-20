@@ -53,7 +53,10 @@ export interface ContentStudioDocumentRecord {
   coverAssetId?: string | null;
   coverImageUrl?: string | null;
   presentation?: Partial<ContentStudioPresentation>;
+  currentVersionId?: string | null;
+  publishedVersionId?: string | null;
   currentVersion?: {
+    _id?: string;
     blocks?: Record<string, unknown>;
   } | null;
   publishedAt?: string | null;

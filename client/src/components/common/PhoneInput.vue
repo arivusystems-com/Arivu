@@ -91,8 +91,10 @@
           ref="countryButtonRef"
           :class="countryButtonClass"
           :title="`${selectedCountry.name} +${selectedCountry.dialCode}`"
-          @mousedown.prevent
+          @mousedown.prevent="prepareCountryListPosition"
           @click.stop="syncCountryListAfterToggle"
+          @keydown.enter="prepareCountryListPosition"
+          @keydown.space="prepareCountryListPosition"
         >
           <span class="font-medium">{{ selectedCountry.iso2 }}</span>
           <span class="text-gray-500 dark:text-gray-400">+{{ selectedCountry.dialCode }}</span>
@@ -108,7 +110,7 @@
         <ListboxOptions
           v-if="countryOpen"
           ref="countryOptionsRef"
-          :style="countryListPanelStyle"
+          :style="countryListOptionsStyle"
           class="fixed z-[120] mt-0 max-h-72 w-72 overflow-auto rounded-lg bg-white py-1 text-sm shadow-lg ring-1 ring-black/5 focus:outline-none dark:bg-gray-700 dark:ring-white/10"
         >
           <ListboxOption
@@ -267,6 +269,7 @@ const countryButtonRef = ref(null);
 const countryOptionsRef = ref(null);
 const popoverWasOpen = ref(false);
 const countryListWasOpen = ref(false);
+const countryListPositioned = ref(false);
 const skipNextCountryBlur = ref(false);
 const popoverCloseFn = ref(null);
 const skipNextBlurCommit = ref(false);
@@ -277,6 +280,10 @@ const {
   close: closeCountryList,
   refresh: refreshCountryList,
 } = useAnchoredPanelPosition({ panelWidth: 288, panelHeight: 288 });
+const countryListOptionsStyle = computed(() => ({
+  ...countryListPanelStyle.value,
+  visibility: countryListPositioned.value ? 'visible' : 'hidden',
+}));
 const selectedCountry = ref(getPhoneCountry(props.defaultCountry));
 const nationalNumber = ref('');
 
@@ -337,19 +344,26 @@ function isCountryListVisible() {
   const el = resolveCountryOptionsElement();
   if (!(el instanceof HTMLElement)) return false;
   const style = window.getComputedStyle(el);
-  return style.display !== 'none' && style.visibility !== 'hidden';
+  return style.display !== 'none';
+}
+
+function prepareCountryListPosition() {
+  openCountryList(countryButtonRef, countryOptionsRef);
+  countryListPositioned.value = true;
 }
 
 function onCountryListOpened() {
   countryListWasOpen.value = true;
+  prepareCountryListPosition();
   nextTick(() => {
-    openCountryList(countryButtonRef, countryOptionsRef);
+    refreshCountryList();
     requestAnimationFrame(() => refreshCountryList());
   });
 }
 
 function onCountryListClosed() {
   countryListWasOpen.value = false;
+  countryListPositioned.value = false;
   closeCountryList();
 }
 

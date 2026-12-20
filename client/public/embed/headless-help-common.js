@@ -1,6 +1,6 @@
 ;(function (global) {
   'use strict';
-  if (global.ArivuLegacyBrand) return;
+  var lb = global.ArivuLegacyBrand || (global.ArivuLegacyBrand = {});
 
   function brandSlug() {
     return ['lite', 'desk'].join('');
@@ -54,20 +54,18 @@
     return brandSlug() + '_' + feature + '_' + action;
   }
 
-  global.ArivuLegacyBrand = {
-    brandSlug: brandSlug,
-    brandPascal: brandPascal,
-    storageKey: storageKey,
-    windowGlobal: windowGlobal,
-    readWindowGlobal: readWindowGlobal,
-    publishWindowGlobal: publishWindowGlobal,
-    headlessHelpCommon: headlessHelpCommon,
-    embedSelector: embedSelector,
-    mountedDatasetKey: mountedDatasetKey,
-    isEmbedMounted: isEmbedMounted,
-    embedEventType: embedEventType,
-    postMessageToken: postMessageToken
-  };
+  if (!lb.brandSlug) lb.brandSlug = brandSlug;
+  if (!lb.brandPascal) lb.brandPascal = brandPascal;
+  if (!lb.storageKey) lb.storageKey = storageKey;
+  if (!lb.windowGlobal) lb.windowGlobal = windowGlobal;
+  if (!lb.readWindowGlobal) lb.readWindowGlobal = readWindowGlobal;
+  if (!lb.publishWindowGlobal) lb.publishWindowGlobal = publishWindowGlobal;
+  if (!lb.headlessHelpCommon) lb.headlessHelpCommon = headlessHelpCommon;
+  if (!lb.embedSelector) lb.embedSelector = embedSelector;
+  if (!lb.mountedDatasetKey) lb.mountedDatasetKey = mountedDatasetKey;
+  if (!lb.isEmbedMounted) lb.isEmbedMounted = isEmbedMounted;
+  if (!lb.embedEventType) lb.embedEventType = embedEventType;
+  if (!lb.postMessageToken) lb.postMessageToken = postMessageToken;
 })(typeof window !== 'undefined' ? window : globalThis);
 
 ;(function () {
@@ -1398,5 +1396,5 @@
     fetchArticles: fetchArticles,
   };
   window.ArivuHeadlessHelpCommon = helpCommonApi;
-  window.ArivuHeadlessHelpCommon = helpCommonApi;
+  window.ArivuLegacyBrand.publishWindowGlobal('HeadlessHelpCommon', helpCommonApi);
 })(typeof window !== 'undefined' ? window : globalThis);
