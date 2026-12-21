@@ -1,7 +1,24 @@
-const People = require('../models/People');
-const Deal = require('../models/Deal');
-const Task = require('../models/Task');
-const Organization = require('../models/Organization');
+const mongoose = require('mongoose');
+const { respondWithExport } = require('../services/export/exportJobService');
+const {
+  getExportModule,
+  resolveExportName,
+  buildExportBaseQuery,
+  LEARNING_EXPORT_MODULE_KEYS,
+} = require('../services/export/exportModules');
+const { applyListSharingToQuery } = require('../utils/sharingQueryUtils');
+
+function parseExportIds(req, key = 'ids') {
+  let raw = req.body?.[key];
+  if (!raw && typeof req.query?.[key] === 'string') {
+    raw = req.query[key].split(',');
+  }
+  if (!Array.isArray(raw)) return null;
+  const valid = raw
+    .map((id) => String(id || '').trim())
+    .filter((id) => mongoose.Types.ObjectId.isValid(id));
+  return valid.length > 0 ? valid : null;
+}
 const { assignResolvedSource } = require('../services/sourceResolver');
 const {
   mapRowToPeopleImportPayload,
@@ -61,41 +78,6 @@ function createImportHandler(module) {
     }
   };
 }
-
-// Simple CSV stringifier
-async function getTenantUserIds(organizationId) {
-  const User = require('../models/User');
-  const users = await User.find({ organizationId }).select('_id').lean();
-  return users.map((user) => user._id);
-}
-
-async function buildCrmOrganizationQuery(organizationId) {
-  const tenantUserIds = await getTenantUserIds(organizationId);
-  return {
-    isTenant: false,
-    deletedAt: null,
-    createdBy: { $in: tenantUserIds }
-  };
-}
-
-// Simple CSV stringifier
-const stringifyCSV = (data, headers) => {
-  const escapeValue = (value) => {
-    if (value === null || value === undefined) return '';
-    const str = String(value);
-    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-      return `"${str.replace(/"/g, '""')}"`;
-    }
-    return str;
-  };
-  
-  const headerRow = headers.map(escapeValue).join(',');
-  const dataRows = data.map(row => 
-    headers.map(header => escapeValue(row[header])).join(',')
-  );
-  
-  return [headerRow, ...dataRows].join('\n');
-};
 
 // @desc    Parse CSV file and return preview
 // @route   POST /api/csv/parse
@@ -189,204 +171,52 @@ const importTasks = createImportHandler('tasks');
 const importCases = createImportHandler('cases');
 const importItems = createImportHandler('items');
 
-// @desc    Export people to CSV
-// @route   GET /api/csv/export/contacts
-// @access  Private
-const exportContacts = async (req, res) => {
+async function exportModuleRecords(req, res, moduleKey) {
+  const label = String(moduleKey || '').toLowerCase();
   try {
-    const contacts = await People.find({
-      organizationId: req.user.organizationId
-    })
-      .populate('assignedTo', 'firstName lastName email')
-      .lean();
+    const module = await resolveExportName(label, req.user.organizationId);
+    const def = getExportModule(module);
+    const query = await buildExportBaseQuery(def, req.user);
+    applyListSharingToQuery(query, req, def.moduleKey);
+    const ids = parseExportIds(req);
+    const excludedIds = parseExportIds(req, 'excludedIds');
+    if (ids) query._id = { $in: ids };
+    else if (excludedIds) query._id = { $nin: excludedIds };
 
-    const headers = [
-      'first_name',
-      'last_name',
-      'email',
-      'phone',
-      'sales_type',
-      'source',
-      'contact_status',
-      'lead_score',
-      'assigned_to',
-      'created_at'
-    ];
-
-    const { getSalesParticipationValues } = require('../utils/getSalesParticipationValues');
-    const data = contacts.map(contact => {
-      const sales = getSalesParticipationValues(contact);
-      return {
-        first_name: contact.first_name || '',
-        last_name: contact.last_name || '',
-        email: contact.email || '',
-        phone: contact.phone || '',
-        sales_type: sales.role || '',
-        source: contact.source || '',
-        contact_status: sales.contact_status || '',
-        lead_score: contact.lead_score || '',
-        assigned_to: contact.assignedTo ? `${contact.assignedTo.firstName} ${contact.assignedTo.lastName}` : '',
-        created_at: contact.createdAt ? new Date(contact.createdAt).toISOString() : ''
-      };
-    });
-
-    const csv = stringifyCSV(data, headers);
-
-    res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', `attachment; filename="contacts_${Date.now()}.csv"`);
-    res.status(200).send(csv);
+    await respondWithExport(req, res, { module, query, label });
   } catch (error) {
-    console.error('Export contacts error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Error exporting contacts',
-      error: error.message
-    });
+    console.error(`Export ${label} error:`, error);
+    if (!res.headersSent) {
+      res.status(error.statusCode || 500).json({
+        success: false,
+        message: error.statusCode ? error.message : `Error exporting ${label}`,
+      });
+    } else {
+      res.destroy(error);
+    }
   }
-};
+}
 
-// @desc    Export deals to CSV
-// @route   GET /api/csv/export/deals
-// @access  Private
-const exportDeals = async (req, res) => {
-  try {
-    const deals = await Deal.find({
-      organizationId: req.user.organizationId
-    })
-      .populate('assignedTo', 'firstName lastName email')
-      .populate('contactId', 'first_name last_name email')
-      .lean();
+const createExportHandler = (moduleKey) => (req, res) => exportModuleRecords(req, res, moduleKey);
 
-    const headers = [
-      'name',
-      'amount',
-      'stage',
-      'status',
-      'priority',
-      'probability',
-      'expected_close_date',
-      'contact_name',
-      'contact_email',
-      'owner_name',
-      'created_at'
-    ];
+// @route   GET|POST /api/modules/:moduleKey/export
+const exportModule = (req, res) => exportModuleRecords(req, res, req.params.moduleKey);
+// @route   GET|POST /api/csv/export/{contacts|deals|organizations|tasks|items|events}
+const exportContacts = createExportHandler('people');
+const exportDeals = createExportHandler('deals');
+const exportOrganizations = createExportHandler('organizations');
+const exportTasks = createExportHandler('tasks');
+const exportItems = createExportHandler('items');
+const exportEvents = createExportHandler('events');
+// @route   GET|POST /api/audit/assignments/export
+const exportAssignments = createExportHandler('assignments');
 
-    const data = deals.map(deal => ({
-      name: deal.name || '',
-      amount: deal.amount || 0,
-      stage: deal.stage || '',
-      status: deal.status || '',
-      priority: deal.priority || '',
-      probability: deal.probability || '',
-      expected_close_date: deal.expectedCloseDate ? new Date(deal.expectedCloseDate).toISOString().split('T')[0] : '',
-      contact_name: deal.contactId ? `${deal.contactId.first_name} ${deal.contactId.last_name}` : '',
-      contact_email: deal.contactId?.email || '',
-      owner_name: deal.assignedTo ? `${deal.assignedTo.firstName} ${deal.assignedTo.lastName}` : '',
-      created_at: deal.createdAt ? new Date(deal.createdAt).toISOString() : ''
-    }));
-
-    const csv = stringifyCSV(data, headers);
-
-    res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', `attachment; filename="deals_${Date.now()}.csv"`);
-    res.status(200).send(csv);
-  } catch (error) {
-    console.error('Export deals error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Error exporting deals',
-      error: error.message
-    });
+const exportLearningRecords = (req, res) => {
+  const moduleKey = `learning_${String(req.params.entity || '').replace(/-/g, '_')}`;
+  if (!LEARNING_EXPORT_MODULE_KEYS.includes(moduleKey)) {
+    return res.status(404).json({ success: false, message: 'Unknown learning export' });
   }
-};
-
-// @desc    Export organizations to CSV
-// @route   GET /api/csv/export/organizations
-// @access  Private
-const exportOrganizations = async (req, res) => {
-  try {
-    const baseQuery = await buildCrmOrganizationQuery(req.user.organizationId);
-    const organizations = await Organization.find(baseQuery).lean();
-
-    const headers = [
-      'name',
-      'industry',
-      'website',
-      'phone',
-      'address',
-      'created_at'
-    ];
-
-    const data = organizations.map(org => ({
-      name: org.name || '',
-      industry: org.industry || '',
-      website: org.website || '',
-      phone: org.phone || '',
-      address: org.address || '',
-      created_at: org.createdAt ? new Date(org.createdAt).toISOString() : ''
-    }));
-
-    const csv = stringifyCSV(data, headers);
-
-    res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', `attachment; filename="organizations_${Date.now()}.csv"`);
-    res.status(200).send(csv);
-  } catch (error) {
-    console.error('Export organizations error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Error exporting organizations',
-      error: error.message
-    });
-  }
-};
-
-// @desc    Export tasks to CSV
-// @route   GET /api/csv/export/tasks
-// @access  Private
-const exportTasks = async (req, res) => {
-  try {
-    const tasks = await Task.find({ organizationId: req.user.organizationId })
-      .populate('assignedTo', 'firstName lastName')
-      .lean();
-
-    const headers = [
-      'title',
-      'description',
-      'status',
-      'priority',
-      'due_date',
-      'assigned_to',
-      'tags',
-      'time_estimate',
-      'created_at'
-    ];
-
-    const data = tasks.map(task => ({
-      title: task.title || '',
-      description: task.description || '',
-      status: task.status || '',
-      priority: task.priority || '',
-      due_date: task.dueDate ? new Date(task.dueDate).toISOString().split('T')[0] : '',
-      assigned_to: task.assignedTo ? `${task.assignedTo.firstName} ${task.assignedTo.lastName}` : '',
-      tags: task.tags ? task.tags.join(', ') : '',
-      time_estimate: task.timeEstimate || '',
-      created_at: task.createdAt ? new Date(task.createdAt).toISOString() : ''
-    }));
-
-    const csv = stringifyCSV(data, headers);
-
-    res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', `attachment; filename="tasks_${Date.now()}.csv"`);
-    res.status(200).send(csv);
-  } catch (error) {
-    console.error('Export tasks error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Error exporting tasks',
-      error: error.message
-    });
-  }
+  return exportModuleRecords(req, res, moduleKey);
 };
 
 module.exports = {
@@ -404,9 +234,14 @@ module.exports = {
   importOrganizations,
   importCases,
   importItems,
+  exportModule,
+  exportAssignments,
+  exportLearningRecords,
   exportContacts,
   exportDeals,
   exportTasks,
-  exportOrganizations
+  exportOrganizations,
+  exportItems,
+  exportEvents
 };
 

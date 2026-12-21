@@ -196,7 +196,7 @@
 
             <slot name="header-actions">
                 <ModuleActions 
-                  :module="moduleKey"
+                  :module="actionsModuleKey || moduleKey"
                   :create-label="createLabel"
                   :show-create="showCreate !== false"
                   :show-import="showImport !== false"
@@ -251,7 +251,7 @@
 
         <slot name="header-actions">
             <ModuleActions 
-              :module="moduleKey"
+              :module="actionsModuleKey || moduleKey"
               :create-label="createLabel"
               :show-create="showCreate !== false"
               :show-import="showImport !== false"
@@ -1615,6 +1615,11 @@ const props = defineProps({
   moduleKey: {
     type: String,
     required: true
+  },
+  /** Permission module for header actions when it differs from moduleKey (e.g. responses rendered with forms layout). */
+  actionsModuleKey: {
+    type: String,
+    default: ''
   },
   createLabel: {
     type: String,

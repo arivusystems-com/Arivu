@@ -39,6 +39,7 @@ import {
   XMarkIcon
 } from '@heroicons/vue/24/outline';
 import ListView from '@/components/common/ListView.vue';
+import { exportModuleCsv } from '@/utils/moduleCsvExport';
 import BadgeCell from '@/components/common/table/BadgeCell.vue';
 import DocumentLinkedRecordFilter from '@/components/documents/DocumentLinkedRecordFilter.vue';
 import CreateDocumentDrawer from '@/components/documents/CreateDocumentDrawer.vue';
@@ -140,6 +141,7 @@ const defaultViewId = ref(null);
 
 const canCreate = computed(() => authStore.can('documents', 'create'));
 const canDelete = computed(() => authStore.can('documents', 'delete'));
+const canExport = computed(() => authStore.can('documents', 'exportData'));
 const showFilters = computed(() => activeView.value === 'grid');
 
 const listActiveFilterChips = computed(() => {
@@ -1575,6 +1577,16 @@ onMounted(async () => {
           </button>
         </div>
         <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <button
+            v-if="canExport"
+            type="button"
+            class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 sm:w-auto"
+            :class="isTouchDevice ? 'min-h-11' : ''"
+            @click="exportModuleCsv('documents')"
+          >
+            <ArrowDownTrayIcon class="h-4 w-4" />
+            {{ t('actions.export') }}
+          </button>
           <button
             v-if="canCreate"
             type="button"

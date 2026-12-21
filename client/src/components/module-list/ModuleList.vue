@@ -199,6 +199,7 @@ import {
 } from '@/utils/listViewSavedViewsStorage';
 
 import { useNotifications } from '@/composables/useNotifications';
+import { exportModuleCsv } from '@/utils/moduleCsvExport';
 /**
  * Check if a person participates in an app.
  * For SALES: use getParticipation abstraction (never person.type).
@@ -253,6 +254,7 @@ const emit = defineEmits(['create', 'import', 'export', 'row-click', 'edit', 'de
 const setupInstance = getCurrentInstance();
 const parentHandlesBulkAction = typeof setupInstance?.vnode?.props?.onBulkAction === 'function';
 const parentHandlesDelete = typeof setupInstance?.vnode?.props?.onDelete === 'function';
+const parentHandlesExport = typeof setupInstance?.vnode?.props?.onExport === 'function';
 
 const route = useRoute();
 const router = useRouter();
@@ -2087,10 +2089,24 @@ const handleExport = () => {
   const exportAction = listDefinition.value?.primaryActions?.find(a => a.type === 'export');
   if (exportAction?.route) {
     handleAction(exportAction.route);
-  } else {
+  } else if (parentHandlesExport) {
     emit('export');
+  } else {
+    exportModuleRecords();
   }
 };
+
+function exportModuleRecords(selection) {
+  let body = null;
+  if (Array.isArray(selection)) {
+    body = { ids: selection.map((row) => row?._id || row?.id).filter(Boolean) };
+  } else if (isBulkSelectionPayload(selection)) {
+    body = selection.mode === 'all'
+      ? { excludedIds: selection.excludedIds || [] }
+      : { ids: selection.selectedIds || [] };
+  }
+  return exportModuleCsv(props.moduleKey, { body });
+}
 
 const handleAction = (route) => {
   if (!route) return;
@@ -2937,6 +2953,11 @@ const handleBulkAction = async (action, payloadOrRows) => {
         })();
       },
     });
+    return;
+  }
+
+  if ((action === 'export' || action === 'bulk-export') && !parentHandlesExport) {
+    exportModuleRecords(payloadOrRows);
     return;
   }
 

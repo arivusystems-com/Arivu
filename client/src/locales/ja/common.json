@@ -1,4 +1,45 @@
 {
+  "exportStarted": {
+    "message": "エクスポートを開始しました。まもなくダウンロードが始まります。作業を続けられます。",
+    "description": "CSV export status message"
+  },
+  "exportAlreadyRunning": {
+    "message": "このモジュールのエクスポートはすでに実行中です。",
+    "description": "CSV export status message"
+  },
+  "exportEmpty": "エクスポートするレコードがありません。",
+  "exportQueued": {
+    "message": "大規模なエクスポート（{count} 件）をバックグラウンドで準備しています。完了したらお知らせします。",
+    "description": "CSV export status message"
+  },
+  "exportReady": {
+    "message": "エクスポートの準備ができました。ダウンロードしています。",
+    "description": "CSV export status message"
+  },
+  "exportFailed": {
+    "message": "エクスポートに失敗しました。もう一度お試しください。",
+    "description": "CSV export status message"
+  },
+  "exportPreparing": {
+    "message": "エクスポートを準備しています…",
+    "description": "CSV export status message"
+  },
+  "exportExpired": {
+    "message": "このエクスポートは有効期限が切れました。再度エクスポートしてください。",
+    "description": "CSV export status message"
+  },
+  "exportDownload": {
+    "message": "CSV をダウンロード",
+    "description": "CSV export status message"
+  },
+  "exportPageTitle": {
+    "message": "エクスポート",
+    "description": "CSV export status message"
+  },
+  "exportNotFound": {
+    "message": "エクスポートが見つかりません。",
+    "description": "CSV export status message"
+  },
   "recordsCount": {
     "message": "{count} record | {count} records",
     "description": "Record list count with ICU pluralization"

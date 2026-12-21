@@ -13,6 +13,107 @@ const OCI_PREFIX = 'oci:';
 const UPLOADS_KEY_PREFIX = 'uploads/';
 
 const MAX_FILE_SIZE = parseInt(process.env.MAX_EVIDENCE_FILE_SIZE || '10485760', 10);
+
+const IMAGE_COMPRESSION_ENABLED = !['false', '0'].includes(
+  String(process.env.IMAGE_COMPRESSION_ENABLED || 'true').trim().toLowerCase()
+);
+const IMAGE_COMPRESSION_MAX_DIMENSION = Math.max(
+  256,
+  parseInt(process.env.IMAGE_COMPRESSION_MAX_DIMENSION || '2048', 10) || 2048
+);
+const IMAGE_COMPRESSION_QUALITY = Math.min(
+  100,
+  Math.max(40, parseInt(process.env.IMAGE_COMPRESSION_QUALITY || '80', 10) || 80)
+);
+const COMPRESSIBLE_IMAGE_MIMES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif'
+]);
+const PRESERVE_ORIGINAL_CATEGORIES = new Set([
+  'documents',
+  'files',
+  'billing-payment-proofs',
+  'gst-certificates',
+  'evidence',
+  'signatures'
+]);
+
+let sharpLib;
+function getSharp() {
+  if (sharpLib === undefined) {
+    try {
+      sharpLib = require('sharp');
+    } catch {
+      sharpLib = null;
+    }
+  }
+  return sharpLib;
+}
+
+async function compressImageBuffer({ buffer, originalName, mimeType, category = 'general', skipCompression = false }) {
+  const normalizedMime = String(mimeType || '').trim().toLowerCase();
+  const normalizedCategory = safeCategory(category).toLowerCase();
+
+  if (
+    !IMAGE_COMPRESSION_ENABLED ||
+    skipCompression ||
+    !COMPRESSIBLE_IMAGE_MIMES.has(normalizedMime) ||
+    PRESERVE_ORIGINAL_CATEGORIES.has(normalizedCategory)
+  ) {
+    return { buffer, originalName, mimeType, compressed: false };
+  }
+
+  const sharp = getSharp();
+  if (!sharp) {
+    return { buffer, originalName, mimeType, compressed: false };
+  }
+
+  try {
+    const isHeic = normalizedMime === 'image/heic' || normalizedMime === 'image/heif';
+    let pipeline = sharp(buffer, { failOn: 'none' })
+      .rotate()
+      .resize({
+        width: IMAGE_COMPRESSION_MAX_DIMENSION,
+        height: IMAGE_COMPRESSION_MAX_DIMENSION,
+        fit: 'inside',
+        withoutEnlargement: true
+      });
+
+    let outMime = normalizedMime;
+    let outName = originalName;
+
+    if (normalizedMime === 'image/png') {
+      pipeline = pipeline.png({ compressionLevel: 9, palette: true, quality: IMAGE_COMPRESSION_QUALITY });
+    } else if (normalizedMime === 'image/webp') {
+      pipeline = pipeline.webp({ quality: IMAGE_COMPRESSION_QUALITY });
+    } else {
+      pipeline = pipeline.jpeg({ quality: IMAGE_COMPRESSION_QUALITY, mozjpeg: true });
+      outMime = 'image/jpeg';
+      if (isHeic && outName) {
+        outName = outName.replace(/\.(heic|heif)$/i, '.jpg');
+      }
+    }
+
+    const compressedBuffer = await pipeline.toBuffer();
+    if (!isHeic && compressedBuffer.length >= buffer.length) {
+      return { buffer, originalName, mimeType, compressed: false };
+    }
+
+    return {
+      buffer: compressedBuffer,
+      originalName: outName,
+      mimeType: outMime,
+      compressed: true
+    };
+  } catch (err) {
+    console.warn('[fileStorageService] Image compression failed, using original:', err.message);
+    return { buffer, originalName, mimeType, compressed: false };
+  }
+}
 const ALLOWED_MIME_TYPES = [
   'image/jpeg',
   'image/jpg',
@@ -264,12 +365,20 @@ async function uploadMulterFile(file, context = {}) {
     throw new Error('File buffer is required (use multer memory storage)');
   }
   validateFile(file, { maxFileSize: context.maxFileSize });
-  return uploadBuffer({
+  const category = context.category || 'general';
+  const processed = await compressImageBuffer({
     buffer: file.buffer,
     originalName: file.originalname,
     mimeType: file.mimetype,
+    category,
+    skipCompression: Boolean(context.skipCompression)
+  });
+  return uploadBuffer({
+    buffer: processed.buffer,
+    originalName: processed.originalName,
+    mimeType: processed.mimeType,
     organizationId: context.organizationId,
-    category: context.category || 'general',
+    category,
     metadata: context.metadata
   });
 }
@@ -282,6 +391,7 @@ async function persistMulterUpload(req, category = 'general', opts = {}) {
     organizationId: req.user?.organizationId,
     category,
     maxFileSize: opts.maxFileSize,
+    skipCompression: opts.skipCompression,
   });
 }
 
@@ -356,6 +466,7 @@ module.exports = {
   assertOrgAccessToKey,
   resolveLegacyLocalPath,
   validateFile,
+  compressImageBuffer,
   uploadBuffer,
   uploadMulterFile,
   persistMulterUpload,

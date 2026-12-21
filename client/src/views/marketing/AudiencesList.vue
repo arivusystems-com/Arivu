@@ -15,9 +15,9 @@
       :empty-title="emptyTitle"
       :empty-message="emptyMessage"
       :show-import="false"
-      :show-export="false"
       :show-create="canCreate"
       @create="goToCreate"
+      @export="exportModuleCsv('audiences')"
       @update:search-query="onSearchChange"
       @update:pagination="onPaginationChange"
       @fetch="loadAudiences"
@@ -53,6 +53,7 @@ import { useOnboarding } from '@/composables/useOnboarding';
 import { captureFirstTimeEmptyStateSeen } from '@/config/posthogOnboarding';
 import { captureMarketingModuleVisited } from '@/config/posthogMarketing';
 import { formatUserDate } from '@/utils/localeFormat';
+import { exportModuleCsv } from '@/utils/moduleCsvExport';
 
 const { t } = useI18n();
 const router = useRouter();

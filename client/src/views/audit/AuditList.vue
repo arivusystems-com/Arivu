@@ -16,7 +16,15 @@
         <h1 class="text-2xl font-bold text-gray-900 dark:text-white mb-2">{{ t('audit.auditListMyAudits') }}</h1>
         <p class="text-gray-600 dark:text-gray-400">{{ t('audit.auditListViewAndManageYourAuditAssignments') }}</p>
       </div>
-      
+
+      <button
+        type="button"
+        class="px-4 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
+        @click="exportModuleCsv('assignments', { path: '/api/audit/assignments/export' })"
+      >
+        {{ t('actions.export') }}
+      </button>
+
       <!-- Mobile Filter Button -->
       <button
         @click="showFilters = !showFilters"
@@ -222,6 +230,7 @@ const { t } = useI18n();
 import { ref, onMounted, onUnmounted } from 'vue';
 import apiClient from '@/utils/apiClient';
 import { formatUserDate } from '@/utils/localeFormat';
+import { exportModuleCsv } from '@/utils/moduleCsvExport';
 
 const loading = ref(true);
 const loadingMore = ref(false);

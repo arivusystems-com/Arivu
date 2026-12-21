@@ -1,4 +1,45 @@
 {
+  "exportStarted": {
+    "message": "导出已开始，下载即将开始——您可以继续工作。",
+    "description": "CSV export status message"
+  },
+  "exportAlreadyRunning": {
+    "message": "此模块已有导出正在进行。",
+    "description": "CSV export status message"
+  },
+  "exportEmpty": "没有可导出的记录。",
+  "exportQueued": {
+    "message": "正在后台准备大型导出（{count} 条记录），完成后会通知您。",
+    "description": "CSV export status message"
+  },
+  "exportReady": {
+    "message": "导出已就绪，正在下载。",
+    "description": "CSV export status message"
+  },
+  "exportFailed": {
+    "message": "导出失败，请重试。",
+    "description": "CSV export status message"
+  },
+  "exportPreparing": {
+    "message": "正在准备导出…",
+    "description": "CSV export status message"
+  },
+  "exportExpired": {
+    "message": "此导出已过期，请重新导出。",
+    "description": "CSV export status message"
+  },
+  "exportDownload": {
+    "message": "下载 CSV",
+    "description": "CSV export status message"
+  },
+  "exportPageTitle": {
+    "message": "导出",
+    "description": "CSV export status message"
+  },
+  "exportNotFound": {
+    "message": "未找到导出。",
+    "description": "CSV export status message"
+  },
   "recordsCount": {
     "message": "{count} record | {count} records",
     "description": "Record list count with ICU pluralization"

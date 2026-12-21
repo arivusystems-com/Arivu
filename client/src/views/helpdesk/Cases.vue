@@ -112,8 +112,8 @@
             module="cases"
             :create-label="t('cases.casesNewCase')"
             :show-import="false"
-            :show-export="false"
             @create="openCreateCase"
+            @export="exportSelectedCases({ mode: 'all', excludedIds: [] })"
           />
         </div>
       </template>
@@ -247,7 +247,7 @@ import { ref, watch, onMounted, onActivated, nextTick, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import apiClient from '@/utils/apiClient';
-import { getApiUrlForFetch } from '@/config/apiBase';
+import { downloadModuleCsv } from '@/utils/moduleCsvExport';
 import { useAuthStore } from '@/stores/authRegistry';
 import ModuleList from '@/components/module-list/ModuleList.vue';
 import ModuleActions from '@/components/common/ModuleActions.vue';
@@ -630,34 +630,10 @@ async function exportSelectedCases(rows) {
       if (value !== undefined && value !== null) query.set(key, String(value));
     });
     const queryString = query.toString();
-    const url = `${getApiUrlForFetch('/helpdesk/cases/export')}${queryString ? `?${queryString}` : ''}`;
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${authStore.user?.token || ''}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(selection),
+    await downloadModuleCsv(`/helpdesk/cases/export${queryString ? `?${queryString}` : ''}`, {
+      body: selection,
+      filePrefix: 'cases',
     });
-    if (!response.ok) {
-      let message = t('cases.casesToastFailedToExportCases');
-      try {
-        const data = await response.json();
-        if (data?.message) message = data.message;
-      } catch {
-        // CSV error bodies are not always JSON
-      }
-      throw new Error(message);
-    }
-    const blob = await response.blob();
-    const objectUrl = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = objectUrl;
-    link.download = `cases_${new Date().toISOString().split('T')[0]}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.URL.revokeObjectURL(objectUrl);
   } catch (err) {
     notifications.error(err?.message || t('cases.casesToastFailedToExportCases'));
   }

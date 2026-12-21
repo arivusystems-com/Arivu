@@ -1,4 +1,45 @@
 {
+  "exportStarted": {
+    "message": "एक्सपोर्ट शुरू हो गया। डाउनलोड जल्द शुरू होगा — आप काम जारी रख सकते हैं।",
+    "description": "CSV export status message"
+  },
+  "exportAlreadyRunning": {
+    "message": "इस मॉड्यूल के लिए एक एक्सपोर्ट पहले से चल रहा है।",
+    "description": "CSV export status message"
+  },
+  "exportEmpty": "निर्यात करने के लिए कोई रिकॉर्ड नहीं है।",
+  "exportQueued": {
+    "message": "बड़ा एक्सपोर्ट ({count} रिकॉर्ड) बैकग्राउंड में तैयार हो रहा है। तैयार होने पर हम आपको सूचित करेंगे।",
+    "description": "CSV export status message"
+  },
+  "exportReady": {
+    "message": "आपका एक्सपोर्ट तैयार है। डाउनलोड हो रहा है।",
+    "description": "CSV export status message"
+  },
+  "exportFailed": {
+    "message": "एक्सपोर्ट विफल रहा। कृपया पुनः प्रयास करें।",
+    "description": "CSV export status message"
+  },
+  "exportPreparing": {
+    "message": "आपका एक्सपोर्ट तैयार हो रहा है…",
+    "description": "CSV export status message"
+  },
+  "exportExpired": {
+    "message": "यह एक्सपोर्ट समाप्त हो गया है। कृपया फिर से एक्सपोर्ट करें।",
+    "description": "CSV export status message"
+  },
+  "exportDownload": {
+    "message": "CSV डाउनलोड करें",
+    "description": "CSV export status message"
+  },
+  "exportPageTitle": {
+    "message": "एक्सपोर्ट",
+    "description": "CSV export status message"
+  },
+  "exportNotFound": {
+    "message": "एक्सपोर्ट नहीं मिला।",
+    "description": "CSV export status message"
+  },
   "recordsCount": {
     "message": "{count} record | {count} records",
     "description": "Record list count with ICU pluralization"

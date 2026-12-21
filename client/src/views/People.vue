@@ -316,6 +316,7 @@ import {
 import { startBulkDelete } from '@/utils/runBulkDelete';
 
 import { useNotifications } from '@/composables/useNotifications';
+import { downloadModuleCsv } from '@/utils/moduleCsvExport';
 import { formatCurrencyValue } from '@/utils/currencyOptions';
 const router = useRouter();
 const { t } = useI18n();
@@ -685,95 +686,20 @@ const bulkDeletePeople = async (selectedRows) => {
   });
 };
 
-// Bulk export - identity fields only
 const bulkExportPeople = async (selectedRows) => {
-  if (!selectedRows || selectedRows.length === 0) return;
-  
+  const ids = (selectedRows || []).map((row) => row?._id).filter(Boolean);
+  if (ids.length === 0) return;
   try {
-    // Extract identity fields only (core + system fields, no participation)
-    const identityFields = [
-      'first_name', 'last_name', 'email', 'phone', 'mobile',
-      'organization', 'assignedTo', 'tags', 'createdAt', 'updatedAt'
-    ];
-    
-    const csvRows = [];
-    
-    // Header row
-    const headers = ['First Name', 'Last Name', 'Email', 'Phone', 'Mobile', 'Organization', 'Tags', 'Created At', 'Updated At'];
-    csvRows.push(headers.join(','));
-    
-    // Data rows
-    selectedRows.forEach(row => {
-      const orgName = row.organization && typeof row.organization === 'object' 
-        ? row.organization.name || ''
-        : row.organization || '';
-      
-      const tags = Array.isArray(row.tags) ? row.tags.join('; ') : '';
-      const createdAt = row.createdAt ? new Date(row.createdAt).toISOString() : '';
-      const updatedAt = row.updatedAt ? new Date(row.updatedAt).toISOString() : '';
-      
-      const rowData = [
-        escapeCsv(row.first_name || ''),
-        escapeCsv(row.last_name || ''),
-        escapeCsv(row.email || ''),
-        escapeCsv(row.phone || ''),
-        escapeCsv(row.mobile || ''),
-        escapeCsv(orgName),
-        escapeCsv(tags),
-        createdAt,
-        updatedAt
-      ];
-      
-      csvRows.push(rowData.join(','));
-    });
-    
-    // Create and download CSV
-    const csvContent = csvRows.join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `people_export_${new Date().toISOString().split('T')[0]}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.URL.revokeObjectURL(url);
+    await downloadModuleCsv('/api/csv/export/contacts', { ids, filePrefix: 'people_export' });
   } catch (error) {
     console.error('Error bulk exporting people:', error);
     notifications.error(t('common.peopleToastErrorExportingPeoplePleaseTry'));
   }
 };
 
-// Helper to escape CSV values
-const escapeCsv = (value) => {
-  if (value == null || value === '') return '';
-  const stringValue = String(value);
-  // If value contains comma, quote, or newline, wrap in quotes and escape quotes
-  if (stringValue.includes(',') || stringValue.includes('"') || stringValue.includes('\n')) {
-    return `"${stringValue.replace(/"/g, '""')}"`;
-  }
-  return stringValue;
-};
-
 const exportContacts = async () => {
   try {
-    const response = await fetch('/api/csv/export/contacts', {
-      headers: {
-        'Authorization': `Bearer ${authStore.user?.token}`
-      }
-    });
-    
-    if (!response.ok) throw new Error('Export failed');
-    
-    const blob = await response.blob();
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `contacts_${new Date().toISOString().split('T')[0]}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.URL.revokeObjectURL(url);
+    await downloadModuleCsv('/api/csv/export/contacts', { filePrefix: 'contacts' });
   } catch (error) {
     console.error('Error exporting contacts:', error);
     notifications.error(t('common.peopleToastErrorExportingContactsPleaseTry'));

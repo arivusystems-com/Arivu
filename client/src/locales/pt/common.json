@@ -1,4 +1,45 @@
 {
+  "exportStarted": {
+    "message": "Exportação iniciada. O download começará em breve — você pode continuar trabalhando.",
+    "description": "CSV export status message"
+  },
+  "exportAlreadyRunning": {
+    "message": "Já existe uma exportação em andamento para este módulo.",
+    "description": "CSV export status message"
+  },
+  "exportEmpty": "Não há registros para exportar.",
+  "exportQueued": {
+    "message": "Uma exportação grande ({count} registros) está sendo preparada em segundo plano. Avisaremos quando estiver pronta.",
+    "description": "CSV export status message"
+  },
+  "exportReady": {
+    "message": "Sua exportação está pronta. Baixando agora.",
+    "description": "CSV export status message"
+  },
+  "exportFailed": {
+    "message": "Falha na exportação. Tente novamente.",
+    "description": "CSV export status message"
+  },
+  "exportPreparing": {
+    "message": "Preparando sua exportação…",
+    "description": "CSV export status message"
+  },
+  "exportExpired": {
+    "message": "Esta exportação expirou. Exporte novamente.",
+    "description": "CSV export status message"
+  },
+  "exportDownload": {
+    "message": "Baixar CSV",
+    "description": "CSV export status message"
+  },
+  "exportPageTitle": {
+    "message": "Exportação",
+    "description": "CSV export status message"
+  },
+  "exportNotFound": {
+    "message": "Exportação não encontrada.",
+    "description": "CSV export status message"
+  },
   "recordsCount": {
     "message": "{count} record | {count} records",
     "description": "Record list count with ICU pluralization"

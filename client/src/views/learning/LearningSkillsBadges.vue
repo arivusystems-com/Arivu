@@ -4,6 +4,13 @@
       <template v-if="canAuthor" #actions>
         <button
           type="button"
+          class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+          @click="exportModuleCsv('learning_skills', { path: '/api/lms/export/skills' })"
+        >
+          {{ t('actions.export') }}
+        </button>
+        <button
+          type="button"
           class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium dark:border-gray-600"
           @click="skillOpen = true"
         >
@@ -141,6 +148,7 @@ import apiClient from '@/utils/apiClient';
 import { formatUserDate } from '@/utils/localeFormat';
 import { useNotifications } from '@/composables/useNotifications';
 import { useLearningRole } from '@/composables/useLearningRole';
+import { exportModuleCsv } from '@/utils/moduleCsvExport';
 import LearningPageHeader from './components/LearningPageHeader.vue';
 import LearningDialog from './components/LearningDialog.vue';
 import { captureLearningModuleVisited } from '@/config/posthogLearning';

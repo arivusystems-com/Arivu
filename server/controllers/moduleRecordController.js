@@ -103,6 +103,21 @@ const MODEL_BY_KEY = {
   sales_orders: () => require('../models/SalesOrder')
 };
 
+/**
+ * Model + scope for a module's records, including tenant-created custom modules
+ * (shared CustomModuleRecord collection, always scoped by moduleKey).
+ * @returns {Promise<{ Model: import('mongoose').Model, scope: Record<string, string> } | null>}
+ */
+async function resolveRecordModel(organizationId, moduleKey) {
+  const key = String(moduleKey || '').toLowerCase().trim();
+  const getModel = MODEL_BY_KEY[key];
+  if (getModel) return { Model: getModel(), scope: {} };
+  const ModuleDefinition = require('../models/ModuleDefinition');
+  const isCustom = await ModuleDefinition.exists({ organizationId, key, type: 'custom' });
+  if (!isCustom) return null;
+  return { Model: require('../models/CustomModuleRecord'), scope: { moduleKey: key } };
+}
+
 /** Optional base query per module (e.g. Organization uses isTenant: false). */
 const LIST_BASE_QUERY_BY_KEY = {
   organizations: () => ({ isTenant: false })
@@ -643,16 +658,17 @@ exports.uploadCommentAttachment = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid record id' });
     }
 
-    const Model = MODEL_BY_KEY[moduleKey]?.();
-    if (!Model) {
+    const resolved = await resolveRecordModel(organizationId, moduleKey);
+    if (!resolved) {
       return res.status(404).json({ success: false, message: `Unknown module: ${moduleKey}` });
     }
+    const { Model, scope } = resolved;
     let record;
     if (moduleKey === 'organizations') {
       const baseQuery = await buildOrganizationRecordAccessQuery(organizationId, recordObjectId, req);
       record = await Model.findOne(baseQuery).select('_id').lean();
     } else {
-      const baseQuery = { _id: recordObjectId };
+      const baseQuery = { _id: recordObjectId, ...scope };
       if (Model.schema?.paths?.deletedAt) {
         baseQuery.deletedAt = null;
       }
@@ -1111,7 +1127,13 @@ exports.getNeighbors = async (req, res) => {
       return res.status(400).json({ success: false, message: 'moduleKey and recordId are required' });
     }
 
-    const getIds = getListHandlerForModule(moduleKey);
+    let getIds = getListHandlerForModule(moduleKey);
+    if (!getIds) {
+      const resolved = await resolveRecordModel(organizationId, moduleKey);
+      if (resolved) {
+        getIds = (orgId) => getRecordIdsFromModel(resolved.Model, orgId, resolved.scope);
+      }
+    }
     if (!getIds) {
       return res.json({ success: true, data: { previousId: null, nextId: null } });
     }
@@ -1196,18 +1218,19 @@ exports.getDescriptionVersions = async (req, res) => {
       });
     }
 
-    const getModel = MODEL_BY_KEY[key];
-    if (!getModel) {
+    const resolved = await resolveRecordModel(organizationId, key);
+    if (!resolved) {
       return res.status(400).json({ success: false, message: `Unsupported module: ${moduleKey}` });
     }
 
-    const Model = getModel();
+    const { Model, scope } = resolved;
     let query;
     if (key === 'organizations') {
       query = await buildOrganizationRecordAccessQuery(organizationId, recordId, req);
     } else {
       query = {
         _id: recordId,
+        ...scope,
         ...(Model.schema.paths.deletedAt ? { deletedAt: null } : {}),
         organizationId
       };
@@ -1322,12 +1345,12 @@ exports.restoreDescriptionVersion = async (req, res) => {
       return res.status(200).json({ success: true, data: flattenCustomFieldsForResponse(populated) });
     }
 
-    const getModel = MODEL_BY_KEY[key];
-    if (!getModel) {
+    const resolved = await resolveRecordModel(organizationId, key);
+    if (!resolved) {
       return res.status(400).json({ success: false, message: `Unsupported module: ${moduleKey}` });
     }
 
-    const Model = getModel();
+    const { Model, scope } = resolved;
 
     let query;
     if (key === 'organizations') {
@@ -1335,6 +1358,7 @@ exports.restoreDescriptionVersion = async (req, res) => {
     } else {
       query = {
         _id: recordId,
+        ...scope,
         ...(Model.schema.paths.deletedAt ? { deletedAt: null } : {}),
         organizationId
       };
@@ -1488,14 +1512,23 @@ exports.getRecordsBatch = async (req, res) => {
     if (!moduleKey) {
       return res.status(400).json({ success: false, message: 'moduleKey is required' });
     }
-    if (!BATCH_MODULES.has(moduleKey)) {
+    const customModel = BATCH_MODULES.has(moduleKey)
+      ? null
+      : await resolveRecordModel(organizationId, moduleKey);
+    if (!BATCH_MODULES.has(moduleKey) && !customModel) {
       return res.status(400).json({ success: false, message: `Batch not supported for module: ${moduleKey}` });
     }
     if (ids.length === 0) {
       return res.json({ success: true, data: [] });
     }
 
-    const batchConfig = await buildBatchQueryForModule(req, moduleKey, organizationId, ids);
+    const idQuery = customModel ? normalizeBatchIdQuery(ids) : null;
+    const batchConfig = customModel
+      ? idQuery && {
+        Model: customModel.Model,
+        query: { ...idQuery, ...customModel.scope, organizationId, deletedAt: null }
+      }
+      : await buildBatchQueryForModule(req, moduleKey, organizationId, ids);
     if (!batchConfig) {
       return res.json({ success: true, data: [] });
     }
@@ -1609,7 +1642,10 @@ exports.bulkDeleteRecords = async (req, res) => {
   try {
     const moduleKey = getModuleKey(req);
 
-    if (!DELETION_SERVICE_MODULES.has(moduleKey)) {
+    if (
+      !DELETION_SERVICE_MODULES.has(moduleKey) &&
+      !(await resolveRecordModel(req.user.organizationId, moduleKey))?.scope?.moduleKey
+    ) {
       return res.status(400).json({
         success: false,
         code: 'MODULE_BULK_DELETE_UNSUPPORTED',
@@ -1741,13 +1777,13 @@ exports.deleteTagFromModule = async (req, res) => {
       return res.status(400).json({ success: false, message: 'tagName is required' });
     }
 
-    const getModel = MODEL_BY_KEY[moduleKey];
-    if (!getModel) {
+    const resolved = await resolveRecordModel(organizationId, moduleKey);
+    if (!resolved) {
       return res.status(400).json({ success: false, message: `Unsupported module: ${moduleKey}` });
     }
 
-    const Model = getModel();
-    const query = { organizationId };
+    const { Model, scope } = resolved;
+    const query = { organizationId, ...scope };
     if (moduleKey === 'organizations' && !isMasterOrganizationRequest(req)) query.isTenant = false;
     if (Model.schema?.paths?.deletedAt) query.deletedAt = null;
 
@@ -1833,14 +1869,20 @@ exports.getRecordMeta = async (req, res) => {
     const { getModelForModuleKey } = require('../utils/assignmentRecordLoader');
     const { fetchRecordUpdatedAtMeta, sendRecordMetaResponse } = require('../utils/recordMetaService');
 
-    const Model = getModelForModuleKey(moduleKey);
+    let Model = getModelForModuleKey(moduleKey);
+    let extraQuery = {};
     if (!Model) {
-      return res.status(400).json({ success: false, message: `Unknown module: ${moduleKey}` });
+      const resolved = await resolveRecordModel(req.user.organizationId, moduleKey);
+      if (!resolved) {
+        return res.status(400).json({ success: false, message: `Unknown module: ${moduleKey}` });
+      }
+      ({ Model, scope: extraQuery } = resolved);
     }
 
     const meta = await fetchRecordUpdatedAtMeta(Model, {
       organizationId: req.user.organizationId,
       recordId,
+      extraQuery,
     });
     sendRecordMetaResponse(res, meta);
   } catch (error) {

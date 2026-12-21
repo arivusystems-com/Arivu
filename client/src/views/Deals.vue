@@ -480,6 +480,7 @@ defineOptions({ name: 'DealsView' });
 import { useI18n } from 'vue-i18n';
 
 import { useNotifications } from '@/composables/useNotifications';
+import { downloadModuleCsv } from '@/utils/moduleCsvExport';
 const { t, te } = useI18n();
 const notifications = useNotifications();
 
@@ -1044,8 +1045,8 @@ const handleBulkAction = async (action, rows) => {
       await Promise.all(dealIds.map(id => apiClient.patch(`/deals/${id}/stage`, { stage })));
       await fetchKanbanDeals();
       if (moduleListRef.value?.refresh) moduleListRef.value.refresh();
-    } else if (action === 'export') {
-      exportDeals();
+    } else if (action === 'export' || action === 'bulk-export') {
+      await exportDeals(dealIds);
     }
   } catch (err) {
     console.error('Bulk action error:', err);
@@ -1080,24 +1081,9 @@ const handleDealSaved = () => {
 };
 
 // Export
-const exportDeals = async () => {
+const exportDeals = async (ids) => {
   try {
-    const response = await fetch('/api/csv/export/deals', {
-      method: 'GET',
-      headers: {
-        'Authorization': `Bearer ${authStore.user?.token || (typeof localStorage !== 'undefined' && localStorage.getItem('user') ? JSON.parse(localStorage.getItem('user')).token : '')}`
-      }
-    });
-    if (!response.ok) throw new Error('Export failed');
-    const blob = await response.blob();
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `deals_${new Date().toISOString().split('T')[0]}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    window.URL.revokeObjectURL(url);
-    document.body.removeChild(a);
+    await downloadModuleCsv('/api/csv/export/deals', { ids, filePrefix: 'deals' });
   } catch (err) {
     console.error('Export error:', err);
     notifications.error(t('common.dealsToastFailedToExportDeals'));

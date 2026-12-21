@@ -343,6 +343,7 @@ defineOptions({ name: 'TasksView' });
 import { useI18n } from 'vue-i18n';
 
 import { useNotifications } from '@/composables/useNotifications';
+import { downloadModuleCsv } from '@/utils/moduleCsvExport';
 const { t } = useI18n();
 const notifications = useNotifications();
 
@@ -884,8 +885,8 @@ const handleBulkAction = async (action, rows) => {
     if (action === 'delete' || action === 'bulk-delete') {
       return;
     }
-    if (action === 'export') {
-      // Export functionality handled by ModuleList
+    if (action === 'export' || action === 'bulk-export') {
+      await exportTasks(taskIds);
     }
   } catch (error) {
     console.error('Error performing bulk action:', error);
@@ -894,25 +895,9 @@ const handleBulkAction = async (action, rows) => {
 };
 
 // Export tasks
-const exportTasks = async () => {
+const exportTasks = async (ids) => {
   try {
-    const response = await fetch('/api/csv/export/tasks', {
-      headers: {
-        'Authorization': `Bearer ${authStore.user?.token}`
-      }
-    });
-    
-    if (!response.ok) throw new Error('Export failed');
-    
-    const blob = await response.blob();
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `tasks_${new Date().toISOString().split('T')[0]}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.URL.revokeObjectURL(url);
+    await downloadModuleCsv('/api/csv/export/tasks', { ids, filePrefix: 'tasks' });
   } catch (error) {
     console.error('Error exporting tasks:', error);
     notifications.error(t('common.tasksToastErrorExportingTasksPleaseTry'));

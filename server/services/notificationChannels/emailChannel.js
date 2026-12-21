@@ -127,7 +127,8 @@ function renderRegularEmail(notification, user) {
   const userName = user.firstName || user.email.split('@')[0];
   const subject = notification.title || 'Notification from Arivu';
   
-  const text = `Hi ${userName},\n\n${notification.body}\n\n${getAppDeepLink(notification.appKey)}`;
+  const deepLink = getAppDeepLink(notification.appKey, notification.entity);
+  const text = `Hi ${userName},\n\n${notification.body}\n\n${deepLink}`;
   
   const html = `
     <!DOCTYPE html>
@@ -141,7 +142,7 @@ function renderRegularEmail(notification, user) {
       <p>Hi ${userName},</p>
       <p>${notification.body}</p>
       <p style="margin-top: 30px;">
-        <a href="${getAppDeepLink(notification.appKey)}" style="background-color: #2563eb; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block;">View in Arivu</a>
+        <a href="${deepLink}" style="background-color: #2563eb; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block;">View in Arivu</a>
       </p>
     </body>
     </html>
@@ -153,9 +154,13 @@ function renderRegularEmail(notification, user) {
 /**
  * Get deep link URL for app.
  */
-function getAppDeepLink(appKey) {
+function getAppDeepLink(appKey, entity) {
   const { resolveClientUrl } = require('../../utils/clientUrl');
   const baseUrl = resolveClientUrl();
+
+  if (entity?.type === 'ExportJob' && entity?.id) {
+    return `${baseUrl}/exports/${entity.id}`;
+  }
   
   switch (appKey) {
     case 'CRM':

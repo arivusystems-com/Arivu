@@ -58,30 +58,45 @@
           :key="`config-${appKey}`"
           class="overflow-hidden rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800/40"
         >
-          <div class="flex items-center gap-2.5 border-b border-gray-100 px-4 py-3 dark:border-gray-700">
-            <div
-              class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
-              :class="getParticipationAppMeta(appKey).iconBg"
-            >
-              <component
-                :is="getParticipationAppMeta(appKey).icon"
-                class="h-4 w-4"
-                :class="getParticipationAppMeta(appKey).iconColor"
-                aria-hidden="true"
-              />
-            </div>
-            <span class="text-sm font-medium text-gray-900 dark:text-white">
-              {{ getAppLabel(appKey) }}
-            </span>
+          <div
+            class="flex items-center gap-2.5 px-4 py-3"
+            :class="{ 'border-b border-gray-100 dark:border-gray-700': isSectionExpanded(appKey) }"
+          >
             <button
               type="button"
-              class="ml-auto text-xs font-medium text-gray-500 hover:text-red-600 dark:text-gray-400 dark:hover:text-red-400"
+              class="flex min-w-0 flex-1 items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
+              :aria-expanded="isSectionExpanded(appKey)"
+              @click="toggleSection(appKey)"
+            >
+              <ChevronDownIcon
+                class="h-4 w-4 shrink-0 text-gray-400 transition-transform dark:text-gray-500"
+                :class="{ '-rotate-90': !isSectionExpanded(appKey) }"
+                aria-hidden="true"
+              />
+              <div
+                class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
+                :class="getParticipationAppMeta(appKey).iconBg"
+              >
+                <component
+                  :is="getParticipationAppMeta(appKey).icon"
+                  class="h-4 w-4"
+                  :class="getParticipationAppMeta(appKey).iconColor"
+                  aria-hidden="true"
+                />
+              </div>
+              <span class="truncate text-sm font-medium text-gray-900 dark:text-white">
+                {{ getAppLabel(appKey) }}
+              </span>
+            </button>
+            <button
+              type="button"
+              class="shrink-0 text-xs font-medium text-gray-500 hover:text-red-600 dark:text-gray-400 dark:hover:text-red-400"
               @click="$emit('toggle-app', appKey)"
             >
               {{ t('actions.remove') }}
             </button>
           </div>
-          <div class="p-4">
+          <div v-show="isSectionExpanded(appKey)" class="p-4">
             <AppSection
               :app-key="appKey"
               :model-value="getAppForm(appKey)"
@@ -102,7 +117,18 @@
       v-else-if="effectiveAppKey"
       class="overflow-hidden rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800/40"
     >
-      <div class="flex items-center gap-2.5 border-b border-gray-100 px-4 py-3 dark:border-gray-700">
+      <button
+        type="button"
+        class="flex w-full items-center gap-2.5 px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
+        :class="{ 'border-b border-gray-100 dark:border-gray-700': isSectionExpanded(effectiveAppKey) }"
+        :aria-expanded="isSectionExpanded(effectiveAppKey)"
+        @click="toggleSection(effectiveAppKey)"
+      >
+        <ChevronDownIcon
+          class="h-4 w-4 shrink-0 text-gray-400 transition-transform dark:text-gray-500"
+          :class="{ '-rotate-90': !isSectionExpanded(effectiveAppKey) }"
+          aria-hidden="true"
+        />
         <div
           class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
           :class="getParticipationAppMeta(effectiveAppKey).iconBg"
@@ -114,11 +140,11 @@
             aria-hidden="true"
           />
         </div>
-        <span class="text-sm font-medium text-gray-900 dark:text-white">
+        <span class="truncate text-sm font-medium text-gray-900 dark:text-white">
           {{ getAppLabel(effectiveAppKey) }}
         </span>
-      </div>
-      <div class="p-4">
+      </button>
+      <div v-show="isSectionExpanded(effectiveAppKey)" class="p-4">
         <AppSection
           :app-key="effectiveAppKey"
           :model-value="singleAppForm"
@@ -137,8 +163,9 @@
 
 <script setup lang="ts">
 import type { Component } from 'vue';
-import { toRefs } from 'vue';
+import { ref, toRefs, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { ChevronDownIcon } from '@heroicons/vue/24/outline';
 import { CheckCircleIcon } from '@heroicons/vue/24/solid';
 import AppSection, { type AppSectionModelValue } from '@/components/people/AppSection.vue';
 import type { PeopleParticipationAppKey } from '@/utils/peopleParticipationUi';
@@ -182,4 +209,21 @@ defineEmits<{
 
 const { t } = useI18n();
 const { availableParticipationApps, selectedOptionalAppKeys } = toRefs(props);
+
+const collapsedSections = ref<Record<string, boolean>>({});
+
+const isSectionExpanded = (appKey: string): boolean => !collapsedSections.value[appKey];
+
+const toggleSection = (appKey: string): void => {
+  collapsedSections.value[appKey] = !collapsedSections.value[appKey];
+};
+
+watch(selectedOptionalAppKeys, (keys) => {
+  const active = new Set<string>(keys);
+  for (const key of Object.keys(collapsedSections.value)) {
+    if (!active.has(key) && key !== props.effectiveAppKey) {
+      delete collapsedSections.value[key];
+    }
+  }
+});
 </script>

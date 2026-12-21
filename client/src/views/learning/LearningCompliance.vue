@@ -27,6 +27,14 @@
             {{ t('learning.complianceScopeTeam') }}
           </button>
         </div>
+        <button
+          v-if="canAdmin"
+          type="button"
+          class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+          @click="exportModuleCsv('learning_enrollments', { path: '/api/lms/export/enrollments' })"
+        >
+          {{ t('actions.export') }}
+        </button>
       </template>
     </LearningPageHeader>
 
@@ -131,8 +139,11 @@ import apiClient from '@/utils/apiClient';
 import { formatUserDate } from '@/utils/localeFormat';
 import LearningPageHeader from './components/LearningPageHeader.vue';
 import { captureLearningModuleVisited } from '@/config/posthogLearning';
+import { useLearningRole } from '@/composables/useLearningRole';
+import { exportModuleCsv } from '@/utils/moduleCsvExport';
 
 const { t, d } = useI18n();
+const { canAdmin } = useLearningRole();
 const loading = ref(true);
 const scope = ref('org');
 const data = ref(null);

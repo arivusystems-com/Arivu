@@ -26,6 +26,7 @@ const {
     changePassword,
     resendUserInvite,
     resetUserPassword,
+    impersonateUser,
     getAddCapabilities,
     uploadAvatar,
     deleteAvatar
@@ -99,6 +100,7 @@ router.get('/:id/ownership-summary', canManageUsers(), getUserOwnershipSummary);
 router.post('/:id/transfer-records', canManageUsers(), transferUserRecords);
 router.post('/:id/resend-invite', canManageUsers(), resendUserInvite);
 router.post('/:id/reset-password', canManageUsers(), resetUserPassword);
+router.post('/:id/impersonate', canManageUsers(), impersonateUser);
 router.delete('/:id', canManageUsers(), deleteUser);
 
 module.exports = router;

@@ -24,8 +24,8 @@
             module="campaigns"
             :create-label="t('marketing.campaignsNew')"
             :show-import="false"
-            :show-export="false"
             @create="goToCreate"
+            @export="exportModuleCsv('campaigns')"
           />
         </div>
       </template>
@@ -71,6 +71,7 @@ import CampaignTenantSendStats from '@/components/marketing/CampaignTenantSendSt
 import { useMarketingCampaigns } from '@/composables/useMarketingCampaigns';
 import { useNotifications } from '@/composables/useNotifications';
 import { useAuthStore } from '@/stores/authRegistry';
+import { exportModuleCsv } from '@/utils/moduleCsvExport';
 import { captureMarketingModuleVisited } from '@/config/posthogMarketing';
 
 const { t } = useI18n();

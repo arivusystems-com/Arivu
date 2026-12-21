@@ -17,8 +17,8 @@
       :empty-title="t('import.importsNoImportsYet')"
       :empty-message="t('import.importsEmptyMessage')"
       :show-import="false"
-      :show-export="false"
       @create="showImportModal = true"
+      @export="exportModuleCsv('imports')"
       @update:searchQuery="(q) => { searchQuery.value = q; }"
       @update:filters="(newFilters) => { Object.assign(filters, newFilters); }"
       @update:pagination="(p) => { pagination.currentPage = p.currentPage; pagination.limit = p.limit || pagination.limit; fetchImports(); }"
@@ -153,6 +153,7 @@ import UniversalImportModal from '../components/import/UniversalImportModal.vue'
 import { IMPORT_MODULES, importModuleLabelKey } from '@/utils/importMappingTemplate';
 import { useActiveImportsStore } from '@/stores/activeImports';
 import { startBulkDelete } from '@/utils/runBulkDelete';
+import { exportModuleCsv } from '@/utils/moduleCsvExport';
 import { formatUserDate, formatNumber, formatTime as formatLocaleTime } from '@/utils/localeFormat';
 
 // Router and auth

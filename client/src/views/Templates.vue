@@ -20,9 +20,9 @@
       :empty-title="t('templates.emptyTitle')"
       :empty-message="t('templates.emptyMessage')"
       :show-import="false"
-      :show-export="false"
       :show-create="canCreate"
       @create="showCreateDrawer = true"
+      @export="exportModuleCsv('templates')"
       @update:search-query="onSearchChange"
       @update:pagination="onPaginationChange"
       @stat-click="onStatClick"
@@ -128,6 +128,7 @@ import { useNotifications } from '@/composables/useNotifications';
 import { openRecordInTab } from '@/utils/tabNavigation';
 import { confirmAction } from '@/composables/useConfirmAction';
 import { formatUserDate } from '@/utils/localeFormat';
+import { exportModuleCsv } from '@/utils/moduleCsvExport';
 
 const { t } = useI18n();
 const authStore = useAuthStore();

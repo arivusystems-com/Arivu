@@ -1,4 +1,45 @@
 {
+  "exportQueued": {
+    "message": "Large export ({count} records) is being prepared in the background. We will notify you when it is ready.",
+    "description": "CSV export status message"
+  },
+  "exportReady": {
+    "message": "Your export is ready. Downloading now.",
+    "description": "CSV export status message"
+  },
+  "exportFailed": {
+    "message": "Export failed. Please try again.",
+    "description": "CSV export status message"
+  },
+  "exportPreparing": {
+    "message": "Preparing your export…",
+    "description": "CSV export status message"
+  },
+  "exportExpired": {
+    "message": "This export has expired. Please export again.",
+    "description": "CSV export status message"
+  },
+  "exportDownload": {
+    "message": "Download CSV",
+    "description": "CSV export status message"
+  },
+  "exportPageTitle": {
+    "message": "Export",
+    "description": "CSV export status message"
+  },
+  "exportNotFound": {
+    "message": "Export not found.",
+    "description": "CSV export status message"
+  },
+  "exportStarted": {
+    "message": "Export started. Your download will begin shortly — you can keep working.",
+    "description": "Toast shown when a CSV export request starts"
+  },
+  "exportAlreadyRunning": {
+    "message": "An export for this module is already in progress.",
+    "description": "Toast shown when the user triggers an export while one is running"
+  },
+  "exportEmpty": "No records to export.",
   "recordsCount": {
     "message": "{count} record | {count} records",
     "description": "Record list count with ICU pluralization"

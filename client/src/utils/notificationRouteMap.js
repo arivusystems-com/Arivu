@@ -16,6 +16,7 @@ function normalizeEntityType(entityType) {
   const aliases = {
     CORRECTIVEACTION: 'CORRECTIVE_ACTION',
     CONTACT: 'PEOPLE',
+    EXPORTJOB: 'EXPORT_JOB',
     PERSON: 'PEOPLE',
     LIVECHATSESSION: 'LIVE_CHAT_SESSION',
     INTERNALCHATMESSAGE: 'INTERNAL_CHAT_MESSAGE',
@@ -99,6 +100,10 @@ const NOTIFICATION_ROUTE_MAP = {
   },
 
   PLATFORM: {
+    EXPORT_JOB: (entityId) => ({
+      name: 'export-download',
+      params: { id: entityId }
+    }),
     LIVE_CHAT_SESSION: (entityId) => ({
       name: 'live-chat-session',
       params: { sessionId: entityId }
