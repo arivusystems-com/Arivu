@@ -1,6 +1,7 @@
 'use strict';
 
 const { buildGstTaxSnapshot, splitGstComponents } = require('../../../indiaGstTaxService');
+const { toZoned } = require('../../../../utils/timeZone');
 
 /**
  * Posted Invoice → Tally Sales voucher payload.
@@ -9,11 +10,11 @@ const { buildGstTaxSnapshot, splitGstComponents } = require('../../../indiaGstTa
 
 function formatTallyDate(value) {
   if (!value) return null;
-  const d = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(d.getTime())) return null;
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
+  const d = toZoned(value);
+  if (!d) return null;
+  const yyyy = d.year;
+  const mm = String(d.month).padStart(2, '0');
+  const dd = String(d.day).padStart(2, '0');
   return `${yyyy}${mm}${dd}`;
 }
 

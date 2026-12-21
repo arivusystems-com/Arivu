@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const { RECORD_SOURCE_VALUES, DEFAULT_RECORD_SOURCE } = require('../constants/recordSource');
 const { wrapTenantModel } = require('../utils/tenantModelProxy');
+const { nbaRefreshPlugin } = require('../services/astra/nba/nbaRefreshPlugin');
 const {
   CASE_TYPES,
   CASE_PRIORITIES,
@@ -284,5 +285,7 @@ CaseSchema.statics.CASE_TYPES = CASE_TYPES;
 CaseSchema.statics.CASE_PRIORITIES = CASE_PRIORITIES;
 CaseSchema.statics.CASE_STATUSES = CASE_STATUSES;
 CaseSchema.statics.CASE_CHANNELS = CASE_CHANNELS;
+
+CaseSchema.plugin(nbaRefreshPlugin, { moduleKey: 'cases' });
 
 module.exports = wrapTenantModel(mongoose.model('Case', CaseSchema));

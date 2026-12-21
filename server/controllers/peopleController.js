@@ -18,6 +18,8 @@
 
 const People = require('../models/People');
 const mongoose = require('mongoose');
+const RecordActivity = require('../models/RecordActivity');
+const { logRecordActivity, getRecordActivityLogs } = require('../utils/recordActivityLogger');
 const { applyProjectionFilter } = require('../utils/appProjectionQuery');
 const { getProjection } = require('../utils/moduleProjectionResolver');
 const { getSalesParticipationValues } = require('../utils/getSalesParticipationValues');
@@ -52,18 +54,20 @@ const formatServerTiming = (timings) => {
  * Flatten People record for API response: expose participations as top-level aliases.
  * Canonical: participations.SALES.role, participations.HELPDESK.role
  */
-function resolvePeopleLastActivity(record) {
-  const logs = Array.isArray(record?.activityLogs) ? record.activityLogs : [];
-  if (logs.length === 0) return null;
-
-  let latest = null;
-  for (const log of logs) {
-    const ts = log?.timestamp ? new Date(log.timestamp).getTime() : NaN;
-    if (!Number.isFinite(ts)) continue;
-    if (latest == null || ts > latest) latest = ts;
-  }
-
-  return latest != null ? new Date(latest) : null;
+async function resolvePeopleLastActivityMap(organizationId, recordIds) {
+  if (!organizationId || recordIds.length === 0) return new Map();
+  const rows = await RecordActivity.aggregate([
+    {
+      $match: {
+        organizationId: new mongoose.Types.ObjectId(String(organizationId)),
+        moduleKey: 'people',
+        recordId: { $in: recordIds.map(String) },
+        type: 'activity'
+      }
+    },
+    { $group: { _id: '$recordId', latest: { $max: '$createdAt' } } }
+  ]);
+  return new Map(rows.map((row) => [String(row._id), row.latest]));
 }
 
 function flattenPeopleForResponse(record) {
@@ -80,7 +84,7 @@ function flattenPeopleForResponse(record) {
     helpdesk_role: helpdeskRole,
     lead_status: lead_status ?? null,
     contact_status: contact_status ?? null,
-    lastActivity: resolvePeopleLastActivity(rest),
+    lastActivity: rest.lastActivity ?? null,
   };
 }
 
@@ -211,16 +215,7 @@ exports.create = async (req, res) => {
       organizationId: req.user.organizationId,
       createdBy: req.user._id,
       assignedTo: payloadWithOwnerDefaults.assignedTo || req.user._id,
-      ...(Object.keys(customFieldsSet).length > 0 && { customFields: customFieldsSet }),
-      // Add initial activity log for record creation
-      activityLogs: [{
-        user: userName,
-        userId: req.user._id,
-        action: 'record_created',
-        message: 'Created this person',
-        details: { type: 'create' },
-        timestamp: new Date()
-      }]
+      ...(Object.keys(customFieldsSet).length > 0 && { customFields: customFieldsSet })
     };
     assignResolvedSource(body, 'ui');
     if (body.email !== undefined && body.email !== null && !isOptionalEmailWellFormed(body.email)) {
@@ -293,6 +288,17 @@ exports.create = async (req, res) => {
       return res.status(assignCheck.status).json(assignCheck.body);
     }
     const record = await People.create(body);
+    await logRecordActivity({
+      organizationId: req.user.organizationId,
+      moduleKey: 'people',
+      recordId: record._id,
+      actorId: req.user._id,
+      actorName: userName,
+      action: 'record_created',
+      message: 'Created this person',
+      details: { type: 'create' },
+      timestamp: new Date()
+    });
 
     if (record.organization) {
       try {
@@ -797,9 +803,11 @@ exports.list = async (req, res) => {
 
     // Backfill participations on read and flatten for API response
     const { syncSalesParticipation } = require('../utils/syncSalesParticipation');
+    const lastActivityMap = await resolvePeopleLastActivityMap(userOrgId, filteredData.map((r) => r._id));
     const responseData = filteredData.map((r) => {
       const obj = r.toObject ? r.toObject() : { ...r };
       syncSalesParticipation(obj);
+      obj.lastActivity = lastActivityMap.get(String(obj._id)) || null;
       return flattenPeopleForResponse(obj);
     });
     
@@ -1410,11 +1418,11 @@ exports.remove = async (req, res) => {
 // Get activity logs for a person
 exports.getActivityLogs = async (req, res) => {
   try {
-    const person = await People.findOne({ 
+    const person = await People.exists({ 
       _id: req.params.id, 
       organizationId: req.user.organizationId,
       deletedAt: null
-    }).select('activityLogs');
+    });
     
     if (!person) {
       return res.status(404).json({
@@ -1423,10 +1431,11 @@ exports.getActivityLogs = async (req, res) => {
       });
     }
     
-    // Sort by timestamp (newest first)
-    const logs = (person.activityLogs || []).sort((a, b) => 
-      new Date(b.timestamp) - new Date(a.timestamp)
-    );
+    const logs = (await getRecordActivityLogs({
+      organizationId: req.user.organizationId,
+      moduleKey: 'people',
+      recordId: person._id
+    })).reverse();
     
     // Enrich logs with user information from userId
     const User = require('../models/User');
@@ -1496,25 +1505,11 @@ exports.addActivityLog = async (req, res) => {
       });
     }
     
-    const person = await People.findOneAndUpdate(
-      { 
-        _id: req.params.id, 
-        organizationId: req.user.organizationId,
-        deletedAt: null
-      },
-      {
-        $push: {
-          activityLogs: {
-            user: user,
-            userId: req.user._id,
-            action: action,
-            details: details || null,
-            timestamp: new Date()
-          }
-        }
-      },
-      { new: true, runValidators: true }
-    );
+    const person = await People.exists({ 
+      _id: req.params.id, 
+      organizationId: req.user.organizationId,
+      deletedAt: null
+    });
     
     if (!person) {
       return res.status(404).json({
@@ -1523,8 +1518,19 @@ exports.addActivityLog = async (req, res) => {
       });
     }
     
-    // Return the newly added log
-    const newLog = person.activityLogs[person.activityLogs.length - 1];
+    const timestamp = new Date();
+    const logDetails = typeof details === 'string' ? { note: details } : details || null;
+    const created = await logRecordActivity({
+      organizationId: req.user.organizationId,
+      moduleKey: 'people',
+      recordId: person._id,
+      actorId: req.user._id,
+      actorName: user,
+      action,
+      details: logDetails,
+      timestamp
+    });
+    const newLog = { _id: created?._id ?? null, user, userId: req.user._id, action, details: logDetails, timestamp };
     
     res.status(200).json({
       success: true,

@@ -1,5 +1,7 @@
 const mongoose = require('mongoose');
 const Organization = require('../models/Organization');
+const RecordActivity = require('../models/RecordActivity');
+const { logRecordActivity, getRecordActivityLogs } = require('../utils/recordActivityLogger');
 const { buildOrganizationListMongoQuery } = require('../utils/organizationsListQuery');
 const { fetchListMeta, sendListMetaResponse } = require('../utils/listMetaService');
 const { mapOrganizationToSurface } = require('../utils/mappers/mapOrganizationToSurface');
@@ -32,18 +34,20 @@ function organizationQueryAnd(baseQuery, clause) {
   return { $and: [baseQuery, clause] };
 }
 
-function resolveOrganizationLastActivity(record) {
-  const logs = Array.isArray(record?.activityLogs) ? record.activityLogs : [];
-  if (logs.length === 0) return null;
-
-  let latest = null;
-  for (const log of logs) {
-    const ts = log?.timestamp ? new Date(log.timestamp).getTime() : NaN;
-    if (!Number.isFinite(ts)) continue;
-    if (latest == null || ts > latest) latest = ts;
-  }
-
-  return latest != null ? new Date(latest) : null;
+async function resolveOrganizationLastActivityMap(tenantOrganizationId, recordIds) {
+  if (!tenantOrganizationId || recordIds.length === 0) return new Map();
+  const rows = await RecordActivity.aggregate([
+    {
+      $match: {
+        organizationId: new mongoose.Types.ObjectId(String(tenantOrganizationId)),
+        moduleKey: 'organizations',
+        recordId: { $in: recordIds.map(String) },
+        type: 'activity'
+      }
+    },
+    { $group: { _id: '$recordId', latest: { $max: '$createdAt' } } }
+  ]);
+  return new Map(rows.map((row) => [String(row._id), row.latest]));
 }
 
 async function resolveAccessibleCrmOrganizationQuery(req, recordId) {
@@ -195,15 +199,7 @@ exports.create = async (req, res) => {
       assignedTo: payloadWithOwnerDefaults.assignedTo || req.user?._id || null,
       // Mark as Sales organization (not tenant)
       isTenant: false,
-      ...(Object.keys(customFieldsSet).length > 0 && { customFields: customFieldsSet }),
-      // Add initial activity log for record creation
-      activityLogs: [{
-        user: userName,
-        userId: req.user?._id || null,
-        action: 'created this record',
-        details: { type: 'create' },
-        timestamp: new Date()
-      }]
+      ...(Object.keys(customFieldsSet).length > 0 && { customFields: customFieldsSet })
     };
 
     try {
@@ -232,6 +228,16 @@ exports.create = async (req, res) => {
     }
     
     const org = await Organization.create(body);
+    await logRecordActivity({
+      organizationId: req.user.organizationId,
+      moduleKey: 'organizations',
+      recordId: org._id,
+      actorId: req.user?._id || null,
+      actorName: userName,
+      action: 'created this record',
+      details: { type: 'create' },
+      timestamp: new Date()
+    });
     
     // Compute derived status (non-blocking)
     const { computeAndSetDerivedStatus } = require('../services/derivedStatusService');
@@ -381,11 +387,12 @@ exports.list = async (req, res) => {
     });
     
     // Convert Mongoose documents to plain objects
+    const lastActivityMap = await resolveOrganizationLastActivityMap(tenantOrganizationId, data.map((doc) => doc._id));
     const plainData = data.map((doc) => {
       const flat = doc.toObject ? doc.toObject() : doc;
       return {
         ...flat,
-        lastActivity: resolveOrganizationLastActivity(flat),
+        lastActivity: lastActivityMap.get(String(flat._id)) || null,
       };
     });
     
@@ -507,7 +514,7 @@ exports.getActivityLogs = async (req, res) => {
       return res.status(resolved.error.status).json({ success: false, message: resolved.error.message });
     }
 
-    const org = await Organization.findOne(resolved.query).select('activityLogs');
+    const org = await Organization.exists(resolved.query);
     
     if (!org) {
       return res.status(404).json({
@@ -516,10 +523,11 @@ exports.getActivityLogs = async (req, res) => {
       });
     }
     
-    // Sort by timestamp (newest first)
-    const logs = (org.activityLogs || []).sort((a, b) => 
-      new Date(b.timestamp) - new Date(a.timestamp)
-    );
+    const logs = (await getRecordActivityLogs({
+      organizationId: req.user.organizationId,
+      moduleKey: 'organizations',
+      recordId: org._id
+    })).reverse();
     
     res.status(200).json({
       success: true,
@@ -552,21 +560,7 @@ exports.addActivityLog = async (req, res) => {
       return res.status(resolved.error.status).json({ success: false, message: resolved.error.message });
     }
     
-    const org = await Organization.findOneAndUpdate(
-      resolved.query,
-      {
-        $push: {
-          activityLogs: {
-            user: user,
-            userId: req.user?._id || null,
-            action: action,
-            details: details || null,
-            timestamp: new Date()
-          }
-        }
-      },
-      { new: true, runValidators: true }
-    );
+    const org = await Organization.exists(resolved.query);
     
     if (!org) {
       return res.status(404).json({
@@ -575,8 +569,19 @@ exports.addActivityLog = async (req, res) => {
       });
     }
     
-    // Return the newly added log
-    const newLog = org.activityLogs[org.activityLogs.length - 1];
+    const timestamp = new Date();
+    const logDetails = typeof details === 'string' ? { note: details } : details || null;
+    const created = await logRecordActivity({
+      organizationId: req.user.organizationId,
+      moduleKey: 'organizations',
+      recordId: org._id,
+      actorId: req.user?._id || null,
+      actorName: user,
+      action,
+      details: logDetails,
+      timestamp
+    });
+    const newLog = { _id: created?._id ?? null, user, userId: req.user?._id || null, action, details: logDetails, timestamp };
     
     res.status(200).json({
       success: true,
@@ -1010,18 +1015,6 @@ exports.update = async (req, res) => {
         }
       }
       
-      // Add activity log
-      if (!org.activityLogs) {
-        org.activityLogs = [];
-      }
-      org.activityLogs.push({
-        user: userName,
-        userId: req.user?._id || null,
-        action: 'updated this record',
-        details: { type: 'update', fields: updatedKeys },
-        timestamp: new Date()
-      });
-
       try {
         const { appendFieldChangeLogs } = require('../utils/recordActivityLogger');
         const ModuleDefinition = require('../models/ModuleDefinition');
@@ -1046,6 +1039,16 @@ exports.update = async (req, res) => {
       const appKey = req.appKey || req.query.appKey || 'SALES';
       
       await org.save();
+      await logRecordActivity({
+        organizationId: tenantOrganizationId,
+        moduleKey: 'organizations',
+        recordId: org._id,
+        actorId: req.user?._id || null,
+        actorName: userName,
+        action: 'updated this record',
+        details: { type: 'update', fields: updatedKeys },
+        timestamp: new Date()
+      });
 
       const portalSyncFields = new Set([
         'types',
@@ -1333,9 +1336,12 @@ exports.getSurface = async (req, res) => {
     
     // 3. Recent activity (limited to last 20 entries)
     // Enhance activity logs with person information when available
-    const recentActivityLogs = (org.activityLogs || [])
-      .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
-      .slice(0, 20); // Limit to 20 most recent
+    const recentActivityLogs = (await getRecordActivityLogs({
+      organizationId: tenantOrganizationId,
+      moduleKey: 'organizations',
+      recordId: org._id,
+      limit: 20
+    })).reverse();
     
     // Process activity logs and enrich with person information
     const recentActivity = await Promise.all(

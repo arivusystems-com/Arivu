@@ -41,7 +41,8 @@ async function ensureMainWarehouse(organizationId, userId = null) {
 
     await writeInventoryActivity({
       organizationId,
-      recordId: location.inventoryLocationId,
+      moduleKey: 'inventory_locations',
+      recordId: String(location._id),
       userId,
       action: 'inventory_location_created',
       message: `Default location ${DEFAULT_MAIN_WAREHOUSE_NAME} created`,
@@ -156,7 +157,8 @@ async function createLocation({
 
   await writeInventoryActivity({
     organizationId,
-    recordId: location.inventoryLocationId,
+    moduleKey: 'inventory_locations',
+    recordId: String(location._id),
     userId,
     action: 'inventory_location_created',
     message: `Location ${location.name} created`,
@@ -271,7 +273,8 @@ async function updateLocation({
 
   await writeInventoryActivity({
     organizationId,
-    recordId: location.inventoryLocationId,
+    moduleKey: 'inventory_locations',
+    recordId: String(location._id),
     userId,
     action: 'inventory_location_updated',
     message: `Location ${location.name} updated`,

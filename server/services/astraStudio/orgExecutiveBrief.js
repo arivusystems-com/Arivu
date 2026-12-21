@@ -108,8 +108,7 @@ async function buildOrgExecutiveBrief({ organizationId } = {}) {
   let overdueTaskCount = 0;
   try {
     const Task = require('../../models/Task');
-    const dayStart = new Date();
-    dayStart.setHours(0, 0, 0, 0);
+    const dayStart = require('../../utils/timeZone').startOfDay();
     openTaskCount = await Task.countDocuments({
       organizationId,
       deletedAt: null,

@@ -62,9 +62,16 @@
             allow-empty
             :empty-label="t('process.controlPlaneAiModelAuto')"
             empty-value=""
+            :disabled="modelsLoading"
             teleport
             searchable
           />
+          <p v-if="modelsLoading" class="mt-1 text-xs text-indigo-600 dark:text-indigo-400">
+            Loading models from {{ form.defaultLlmProvider }}…
+          </p>
+          <p v-else-if="modelsError" class="mt-1 text-xs text-amber-600 dark:text-amber-400">
+            {{ modelsError }}
+          </p>
           <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
             {{ t('process.controlPlaneAiModelHint') }}
           </p>
@@ -233,6 +240,9 @@ const saveMessage = ref('');
 const clears = reactive({});
 const providerKeyRows = ref([]);
 const modelsByProvider = ref({});
+const modelsLoading = ref(false);
+const modelsError = ref('');
+let modelRequestSeq = 0;
 
 const form = reactive({
   defaultLlmProvider: 'anthropic',
@@ -253,13 +263,43 @@ const modelOptions = computed(() => {
   return models.map((model) => ({ value: model, label: model }));
 });
 
+async function fetchProviderModels(provider) {
+  const normalized = String(provider || '').trim().toLowerCase();
+  if (!normalized) return;
+  const seq = ++modelRequestSeq;
+  modelsLoading.value = true;
+  modelsError.value = '';
+  try {
+    const res = await apiClient(`/platform/ai-settings/models?provider=${encodeURIComponent(normalized)}`, {
+      method: 'GET',
+    });
+    if (seq !== modelRequestSeq) return;
+    if (res?.success && Array.isArray(res.data?.models)) {
+      modelsByProvider.value = {
+        ...modelsByProvider.value,
+        [normalized]: res.data.models,
+      };
+    } else {
+      modelsError.value = res?.message || 'Could not load live models from provider.';
+    }
+  } catch (err) {
+    if (seq !== modelRequestSeq) return;
+    modelsError.value = err?.message || 'Could not load live models from provider.';
+  } finally {
+    if (seq === modelRequestSeq) {
+      modelsLoading.value = false;
+    }
+  }
+}
+
 watch(
   () => form.defaultLlmProvider,
-  () => {
-    const models = modelsByProvider.value?.[form.defaultLlmProvider] || [];
-    if (form.defaultLlmModel && !models.includes(form.defaultLlmModel)) {
+  (newProvider, oldProvider) => {
+    if (!newProvider) return;
+    if (oldProvider && newProvider !== oldProvider) {
       form.defaultLlmModel = '';
     }
+    void fetchProviderModels(newProvider);
   }
 );
 
@@ -316,6 +356,7 @@ function applyConfig(data) {
     clears[row.provider] = false;
   }
   form.tokenPacks = mapPacks(data.tokenPacks);
+  void fetchProviderModels(form.defaultLlmProvider);
 }
 
 async function load() {

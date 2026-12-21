@@ -18,6 +18,7 @@ const { getPlatformHomeOnboarding } = require('./onboardingService');
 const { resolveRuntimePermission } = require('./runtimePermissionResolver');
 const { getUserGroupIds, applyDocumentVisibilityFilter } = require('../utils/documentVisibility');
 const { resolveEventRouteTarget } = require('../utils/eventUtils');
+const { startOfDay, addCalendar } = require('../utils/timeZone');
 
 const DOCUMENTS_PREVIEW_LIMIT = 3;
 
@@ -43,10 +44,8 @@ async function safePlatformHomeSection(label, fn, fallback) {
 
 function summarizeAttentionItems(items) {
   const list = Array.isArray(items) ? items : [];
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const tomorrow = new Date(today);
-  tomorrow.setDate(tomorrow.getDate() + 1);
+  const today = startOfDay();
+  const tomorrow = addCalendar(today, 1, 'days');
 
   let overdue = 0;
   let dueToday = 0;

@@ -85,7 +85,9 @@ function onMainScroll() {
 const headerTitle = computed(() => {
   if (isHub.value) {
     const firstName = userFirstName(auth.user)
-    return formatPlatformGreeting(null, firstName)
+    const orgSettings = auth.organization?.settings as { timeZone?: unknown } | undefined
+    const tz = auth.user?.timeZone ?? orgSettings?.timeZone
+    return formatPlatformGreeting(null, firstName, typeof tz === 'string' ? tz : undefined)
   }
   if (route.name === 'module-list' || route.name === 'people-list') {
     const moduleKey =

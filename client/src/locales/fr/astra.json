@@ -606,5 +606,21 @@
   "confirmPromoteCorrection": {
     "message": "Enregistrer cette correction dans la mémoire de l’organisation ?",
     "description": "Confirmer la promotion d’une correction Astra"
+  },
+  "nbaSourceAi": {
+    "message": "AI-suggested",
+    "description": "Label shown when next best actions were ranked by AI"
+  },
+  "nbaSourceRules": {
+    "message": "Based on record activity",
+    "description": "Label shown when next best actions come from record rules (AI not used)"
+  },
+  "nbaCaughtUp": {
+    "message": "You're all caught up on this record.",
+    "description": "Empty state when a record has no next best actions"
+  },
+  "nbaDismiss": {
+    "message": "Not relevant",
+    "description": "Tooltip for dismissing a next best action card"
   }
 }

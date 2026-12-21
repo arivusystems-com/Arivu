@@ -27,7 +27,7 @@ function createAnthropicLlmAdapter() {
       }
 
       const { system, conversation } = splitMessages(messages);
-      const response = await fetch(ANTHROPIC_MESSAGES_URL, {
+      const send = (includeTemperature) => fetch(ANTHROPIC_MESSAGES_URL, {
         method: 'POST',
         headers: {
           'x-api-key': apiKey,
@@ -38,7 +38,7 @@ function createAnthropicLlmAdapter() {
           model,
           system: system || undefined,
           messages: conversation,
-          temperature,
+          ...(includeTemperature ? { temperature } : {}),
           max_tokens: maxTokens,
           ...(Array.isArray(tools) && tools.length
             ? {
@@ -52,7 +52,13 @@ function createAnthropicLlmAdapter() {
         }),
       });
 
-      const payload = await response.json().catch(() => ({}));
+      let response = await send(true);
+      let payload = await response.json().catch(() => ({}));
+      // Newer models reject sampling params; retry without temperature.
+      if (!response.ok && /temperature/i.test(String(payload?.error?.message || ''))) {
+        response = await send(false);
+        payload = await response.json().catch(() => ({}));
+      }
       if (!response.ok) {
         const message = payload?.error?.message || `Anthropic request failed with status ${response.status}`;
         throw new AiProviderError(message, payload?.error?.type || 'ANTHROPIC_REQUEST_FAILED', response.status);

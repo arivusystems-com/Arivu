@@ -106,6 +106,15 @@ export interface AstraNbaItem {
   iconKey?: string;
 }
 
+export type AstraNbaSource = 'ai' | 'rules';
+
+export interface AstraNbaResult {
+  items: AstraNbaItem[];
+  source: AstraNbaSource;
+  generatedAt: string | null;
+  pending: boolean;
+}
+
 export interface AstraAskContext {
   moduleKey?: string;
   recordId?: string;
@@ -129,6 +138,7 @@ const ASK_PATH = '/ai/v2/ask';
 const CONFIRM_PATH = '/ai/v2/actions/confirm';
 const DISMISS_PATH = '/ai/v2/actions/dismiss';
 const NBA_PATH = '/ai/v2/next-best-actions';
+const NBA_DISMISS_PATH = '/ai/v2/next-best-actions/dismiss';
 
 /** Astra is an optional surface — never tear down the CRM session on failure. */
 const ASTRA_OPT_OPTS = { skipAuthLogout: true as const };
@@ -472,7 +482,7 @@ export function useAstraAsk(surface: AstraSurface = 'copilot') {
     }
   }
 
-  async function fetchNba(context: AstraAskContext = {}): Promise<AstraNbaItem[]> {
+  async function fetchNbaResult(context: AstraAskContext = {}): Promise<AstraNbaResult> {
     try {
       const data = (await apiClient.get(NBA_PATH, {
         params: {
@@ -483,9 +493,31 @@ export function useAstraAsk(surface: AstraSurface = 'copilot') {
         },
         ...ASTRA_OPT_OPTS,
       })) as Record<string, unknown>;
-      return normalizeNba(data?.items ?? data?.cards ?? data?.nba ?? data);
+      return {
+        items: normalizeNba(data?.items ?? data?.cards ?? data?.nba ?? data),
+        source: data?.source === 'ai' ? 'ai' : 'rules',
+        generatedAt: typeof data?.generatedAt === 'string' ? data.generatedAt : null,
+        pending: data?.pending === true,
+      };
     } catch {
-      return [];
+      return { items: [], source: 'rules', generatedAt: null, pending: false };
+    }
+  }
+
+  async function fetchNba(context: AstraAskContext = {}): Promise<AstraNbaItem[]> {
+    return (await fetchNbaResult(context)).items;
+  }
+
+  async function dismissNba(item: AstraNbaItem): Promise<void> {
+    if (!item.moduleKey || !item.recordId) return;
+    try {
+      await apiClient.post(
+        NBA_DISMISS_PATH,
+        { moduleKey: item.moduleKey, recordId: item.recordId, cardId: item.id },
+        ASTRA_OPT_OPTS,
+      );
+    } catch {
+      /* local dismiss still hides the card */
     }
   }
 
@@ -497,5 +529,7 @@ export function useAstraAsk(surface: AstraSurface = 'copilot') {
     confirmProposal,
     dismissProposal,
     fetchNba,
+    fetchNbaResult,
+    dismissNba,
   };
 }

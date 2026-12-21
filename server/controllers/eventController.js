@@ -19,6 +19,7 @@ const { deriveEventActionPermission } = require('../domain/events/eventPermissio
 const { assignResolvedSource } = require('../services/sourceResolver');
 const eventStatusService = require('../services/eventStatusService');
 const eventRecurrenceService = require('../services/eventRecurrenceService');
+const { getPresetRange, formatInTimeZone } = require('../utils/timeZone');
 const {
   isDoneStatus,
   isCancelledStatus,
@@ -290,13 +291,8 @@ function eventsQueryAnd(baseQuery, extra) {
 /** Scope-level list KPI cards — same keys as client `computeEventsStatistics`. */
 async function computeEventsListStatistics(query, userId) {
     const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-    const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-    const startOfWeek = new Date(startOfToday);
-    startOfWeek.setDate(startOfToday.getDate() - startOfToday.getDay());
-    const endOfWeek = new Date(startOfWeek);
-    endOfWeek.setDate(startOfWeek.getDate() + 6);
-    endOfWeek.setHours(23, 59, 59, 999);
+    const { start: startOfToday, end: endOfToday } = getPresetRange('today');
+    const { start: startOfWeek, end: endOfWeek } = getPresetRange('thisWeek');
 
     const uid =
         userId && mongoose.Types.ObjectId.isValid(userId)
@@ -2106,19 +2102,14 @@ exports.getEventStats = async (req, res) => {
         });
         
         // Today's events
-        const now = new Date();
-        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
-        const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
+        const { start: startOfToday, end: endOfToday } = getPresetRange('today');
         const todayEvents = await Event.countDocuments({
             organizationId,
             startDateTime: { $gte: startOfToday, $lte: endOfToday }
         });
         
         // This week's events
-        const day = now.getDay();
-        const diff = now.getDate() - day; // Sunday is 0
-        const startOfWeek = new Date(now.getFullYear(), now.getMonth(), diff, 0, 0, 0);
-        const endOfWeek = new Date(now.getFullYear(), now.getMonth(), diff + 6, 23, 59, 59);
+        const { start: startOfWeek, end: endOfWeek } = getPresetRange('thisWeek');
         const weekEvents = await Event.countDocuments({
             organizationId,
             startDateTime: { $gte: startOfWeek, $lte: endOfWeek }
@@ -2195,7 +2186,7 @@ exports.addNote = async (req, res) => {
         // Update notes field (append to existing notes)
         const existingNotes = event.notes || '';
         const newNoteText = existingNotes 
-            ? `${existingNotes}\n\n[${new Date().toLocaleString()}] ${text.trim()}`
+            ? `${existingNotes}\n\n[${formatInTimeZone(new Date(), { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' })}] ${text.trim()}`
             : text.trim();
         
         event.notes = newNoteText;

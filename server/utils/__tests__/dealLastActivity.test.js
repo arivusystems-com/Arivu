@@ -23,24 +23,19 @@ test('isDealEngagementAction excludes field edits and description restore', () =
   assert.equal(isDealEngagementAction(null), false);
 });
 
-test('resolveDealLastActivity uses latest engagement log, ignoring field_changed', () => {
+test('resolveDealLastActivity uses stored lastActivityDate and lastActivityAction', () => {
   const resolved = resolveDealLastActivity({
     createdAt: '2026-01-01T00:00:00.000Z',
-    lastActivityDate: '2026-01-02T00:00:00.000Z',
-    activityLogs: [
-      { action: 'created', timestamp: '2026-01-01T00:00:00.000Z' },
-      { action: 'field_changed', timestamp: '2026-01-05T00:00:00.000Z' },
-      { action: 'added a note', timestamp: '2026-01-03T12:00:00.000Z' },
-    ],
+    lastActivityDate: '2026-01-03T12:00:00.000Z',
+    lastActivityAction: 'added a note',
   });
   assert.equal(resolved.lastActivityDate.toISOString(), '2026-01-03T12:00:00.000Z');
   assert.equal(resolved.lastActivityAction, 'added a note');
 });
 
-test('resolveDealLastActivity falls back to stored lastActivityDate when no engagement logs', () => {
+test('resolveDealLastActivity returns null action when none is stored', () => {
   const resolved = resolveDealLastActivity({
     lastActivityDate: '2026-02-01T00:00:00.000Z',
-    activityLogs: [{ action: 'field_changed', timestamp: '2026-03-01T00:00:00.000Z' }],
   });
   assert.equal(resolved.lastActivityDate.toISOString(), '2026-02-01T00:00:00.000Z');
   assert.equal(resolved.lastActivityAction, null);
@@ -49,21 +44,9 @@ test('resolveDealLastActivity falls back to stored lastActivityDate when no enga
 test('resolveDealLastActivity falls back to createdAt', () => {
   const resolved = resolveDealLastActivity({
     createdAt: '2026-01-10T00:00:00.000Z',
-    activityLogs: [],
   });
   assert.equal(resolved.lastActivityDate.toISOString(), '2026-01-10T00:00:00.000Z');
   assert.equal(resolved.lastActivityAction, 'created');
-});
-
-test('resolveDealLastActivity prefers newer stored timestamp over older engagement log', () => {
-  const resolved = resolveDealLastActivity({
-    lastActivityDate: '2026-01-10T00:00:00.000Z',
-    activityLogs: [
-      { action: 'added a note', timestamp: '2026-01-05T00:00:00.000Z' },
-    ],
-  });
-  assert.equal(resolved.lastActivityDate.toISOString(), '2026-01-10T00:00:00.000Z');
-  assert.equal(resolved.lastActivityAction, 'added a note');
 });
 
 test('touchDealLastActivity sets lastActivityDate on the deal', () => {
@@ -76,9 +59,8 @@ test('touchDealLastActivity sets lastActivityDate on the deal', () => {
 test('attachDealLastActivity attaches resolved fields onto a plain object', () => {
   const attached = attachDealLastActivity({
     createdAt: '2026-01-01T00:00:00.000Z',
-    activityLogs: [
-      { action: 'changed stage', timestamp: '2026-01-08T00:00:00.000Z' },
-    ],
+    lastActivityDate: '2026-01-08T00:00:00.000Z',
+    lastActivityAction: 'changed stage',
   });
   assert.equal(attached.lastActivityDate.toISOString(), '2026-01-08T00:00:00.000Z');
   assert.equal(attached.lastActivityAction, 'changed stage');

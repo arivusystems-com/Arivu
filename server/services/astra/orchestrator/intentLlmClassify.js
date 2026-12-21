@@ -16,6 +16,7 @@ const {
   classifyIntentDetailed,
   INTENT_AGENT,
 } = require('./intentRegistry');
+const { zonedNow } = require('../../../utils/timeZone');
 
 const ALLOWED_INTENTS = new Set([
   'workflow',
@@ -149,15 +150,14 @@ function scheduleFromLlmSlots(slots = {}) {
 
   if (hours == null) return null;
 
-  const start = new Date();
-  start.setSeconds(0, 0);
+  let zonedDay = zonedNow();
   const day = String(slots.day || '').toLowerCase();
   if (day === 'tomorrow' || /\btomorrow\b/.test(day)) {
-    start.setDate(start.getDate() + 1);
+    zonedDay = zonedDay.plus({ days: 1 });
   } else if (day === 'today' || /\btoday\b/.test(day)) {
     // keep
   }
-  start.setHours(hours, minutes, 0, 0);
+  const start = zonedDay.set({ hour: hours, minute: minutes, second: 0, millisecond: 0 }).toJSDate();
   const end = new Date(start.getTime() + durationMinutes * 60 * 1000);
   return {
     startDateTime: start.toISOString(),

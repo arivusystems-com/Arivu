@@ -62,6 +62,7 @@ const { buildProposalDetails } = require('../utils/findModuleCreateIssues');
 const { runHybridToolLoop } = require('./toolLoop');
 const { applyGroundingGate } = require('../experience/groundingGate');
 const { applyProposalPolicy, stripForbiddenDiscount } = require('../governance/proposalPolicy');
+const { formatDate, formatTime, formatInTimeZone } = require('../../../utils/timeZone');
 
 const FOCUS_BRIEF_ENTITIES = Object.freeze([
   'organizations', 'deals', 'people', 'cases', 'quotes', 'tasks', 'events',
@@ -116,8 +117,7 @@ async function resolveQuoteFocusFromQuery(query, organizationId, deps = {}) {
 function buildChitchatAnswer(query) {
   const q = String(query || '').toLowerCase();
   if (/\b(date|day)\b/.test(q)) {
-    const now = new Date();
-    const formatted = now.toLocaleDateString(undefined, {
+    const formatted = formatDate(new Date(), {
       weekday: 'long',
       year: 'numeric',
       month: 'long',
@@ -126,7 +126,7 @@ function buildChitchatAnswer(query) {
     return `Today is ${formatted}.`;
   }
   if (/\btime\b/.test(q)) {
-    return `It's ${new Date().toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}.`;
+    return `It's ${formatTime(new Date(), { hour: 'numeric', minute: '2-digit' })}.`;
   }
   return "Hey — I'm Astra. Ask me about deals, tasks, events, cases, or people and I'll pull what's in Arivu.";
 }
@@ -2294,7 +2294,7 @@ async function runOrchestratorTurn(request = {}, deps = {}) {
       });
     }
     const when = schedule.startDateTime
-      ? new Date(schedule.startDateTime).toLocaleString(undefined, {
+      ? formatInTimeZone(schedule.startDateTime, {
         weekday: 'short',
         month: 'short',
         day: 'numeric',

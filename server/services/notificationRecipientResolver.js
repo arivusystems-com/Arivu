@@ -2,6 +2,7 @@ const Event = require('../models/Event');
 const Task = require('../models/Task');
 const Case = require('../models/Case');
 const People = require('../models/People');
+const { formatDate } = require('../utils/timeZone');
 const Deal = require('../models/Deal');
 const Organization = require('../models/Organization');
 const User = require('../models/User');
@@ -862,7 +863,7 @@ async function resolveLearningLearner({ entity, eventType }) {
   if (entity?.dueAt && eventType !== domainEvents.LEARNING_COURSE_COMPLETED) {
     const due = new Date(entity.dueAt);
     if (!Number.isNaN(due.getTime())) {
-      body += ` Due ${due.toLocaleDateString()}.`;
+      body += ` Due ${formatDate(due)}.`;
     }
   }
   return [{ userId: user._id, title, body }];

@@ -318,6 +318,101 @@ async function appendRecordActivityLog({ organizationId, moduleKey, recordId, au
   return doc;
 }
 
+function buildActivityDoc({ organizationId, moduleKey, recordId, actorId = null, actorName = '', action, message = '', details = {}, timestamp }) {
+  const safeDetails = details && typeof details === 'object' ? { ...details } : {};
+  if (actorName && !safeDetails.actorName) safeDetails.actorName = String(actorName);
+  const doc = {
+    organizationId,
+    moduleKey: String(moduleKey).trim().toLowerCase(),
+    recordId: String(recordId),
+    type: 'activity',
+    action: String(action || 'updated').trim(),
+    message: String(message || '').trim(),
+    details: safeDetails,
+    author: actorId && mongoose.Types.ObjectId.isValid(actorId) ? actorId : null
+  };
+  if (timestamp) doc.createdAt = new Date(timestamp);
+  return doc;
+}
+
+/**
+ * Single write path for record activity across all modules. Never throws.
+ * @param {{
+ *   organizationId: mongoose.Types.ObjectId|string,
+ *   moduleKey: string,
+ *   recordId: mongoose.Types.ObjectId|string,
+ *   actorId?: mongoose.Types.ObjectId|string|null,
+ *   actorName?: string,
+ *   action: string,
+ *   message?: string,
+ *   details?: Record<string, any>,
+ *   timestamp?: Date
+ * }} entry
+ */
+async function logRecordActivity(entry) {
+  try {
+    if (!entry?.organizationId || !entry?.moduleKey || !entry?.recordId || !entry?.action) return null;
+    return await RecordActivity.create(buildActivityDoc(entry));
+  } catch (err) {
+    console.warn('[recordActivity] write failed:', err?.message || err);
+    return null;
+  }
+}
+
+/** Batch variant of logRecordActivity. Never throws. */
+async function logRecordActivities(entries) {
+  try {
+    const docs = (Array.isArray(entries) ? entries : [])
+      .filter((e) => e?.organizationId && e?.moduleKey && e?.recordId && e?.action)
+      .map(buildActivityDoc);
+    if (docs.length === 0) return 0;
+    await RecordActivity.insertMany(docs);
+    return docs.length;
+  } catch (err) {
+    console.warn('[recordActivity] batch write failed:', err?.message || err);
+    return 0;
+  }
+}
+
+/**
+ * Latest activity entries for a record, oldest first, in the legacy embedded-log shape
+ * ({ _id, user, userId, action, message, details, timestamp }).
+ */
+async function getRecordActivityLogs({ organizationId, moduleKey, recordId, limit = 0, actions = null }) {
+  const query = {
+    organizationId,
+    moduleKey: String(moduleKey).trim().toLowerCase(),
+    recordId: String(recordId),
+    type: 'activity'
+  };
+  if (Array.isArray(actions) && actions.length > 0) query.action = { $in: actions };
+  let q = RecordActivity.find(query)
+    .populate('author', 'firstName lastName username email')
+    .sort({ createdAt: limit > 0 ? -1 : 1 });
+  if (limit > 0) q = q.limit(limit);
+  const rows = await q.lean();
+  const ordered = limit > 0 ? rows.reverse() : rows;
+  return ordered.map((row) => ({
+    _id: row._id,
+    user: resolveActivityActorName(row),
+    userId: row.author?._id || null,
+    action: row.action,
+    message: row.message || '',
+    details: row.details || {},
+    timestamp: row.createdAt
+  }));
+}
+
+function resolveActivityActorName(row) {
+  if (row?.details?.actorLabel === 'customer') return 'Customer';
+  const author = row?.author;
+  if (author && typeof author === 'object') {
+    const name = [author.firstName, author.lastName].filter(Boolean).join(' ').trim();
+    if (name || author.username || author.email) return name || author.username || author.email;
+  }
+  return row?.details?.actorName || 'System';
+}
+
 /**
  * Build field-change log entries and append them to RecordActivity.
  * Skips system keys and fields where from === to.
@@ -676,6 +771,10 @@ function buildFieldChangeLogDetails({
 }
 
 module.exports = {
+  logRecordActivity,
+  logRecordActivities,
+  getRecordActivityLogs,
+  resolveActivityActorName,
   appendRecordActivityLog,
   appendFieldChangeLogs,
   buildFieldChangeLogDetails,

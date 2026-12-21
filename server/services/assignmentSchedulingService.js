@@ -14,6 +14,7 @@ const {
 const { emitNotification } = require('./notificationEngine');
 const notificationDomainEvents = require('../constants/domainEvents');
 const { emitSalesRecordOwnerAssignedNotify } = require('./assignmentSalesOwnerNotify');
+const { logRecordActivity } = require('../utils/recordActivityLogger');
 
 const CASE_APP_KEY = 'HELPDESK';
 const CASE_MODULE_KEY = 'cases';
@@ -517,6 +518,18 @@ async function applyScheduledAssignmentForModule(job, record, rule, ruleSetVersi
       });
     }
     await record.save();
+    if (!logPath) {
+      await logRecordActivity({
+        organizationId: job.organizationId,
+        moduleKey: mk,
+        recordId: record._id,
+        actorId: null,
+        actorName: 'Assignment Scheduler',
+        action: 'assignment_scheduled_applied',
+        details: { ruleId: rule.ruleId, assignedGroupId },
+        timestamp: new Date()
+      });
+    }
 
     if (String(job.appKey || '').toUpperCase() === 'SALES') {
       emitSalesRecordOwnerAssignedNotify({
@@ -581,15 +594,17 @@ async function applyScheduledAssignmentForSales(job, record, rule, ruleSetVersio
 
   if (ownerChanged) {
     assignmentExecution.setOwnerOnRecord(record, ownerPath, assignedUserId);
-    if (!Array.isArray(record.activityLogs)) record.activityLogs = [];
-    record.activityLogs.push({
-      user: 'Assignment Scheduler',
-      userId: null,
+    await record.save();
+    await logRecordActivity({
+      organizationId: job.organizationId,
+      moduleKey: key,
+      recordId: record._id,
+      actorId: null,
+      actorName: 'Assignment Scheduler',
       action: 'assignment_scheduled_applied',
       details: { ruleId: rule.ruleId, assignedGroupId },
       timestamp: new Date()
     });
-    await record.save();
 
     emitSalesRecordOwnerAssignedNotify({
       organizationId: job.organizationId,

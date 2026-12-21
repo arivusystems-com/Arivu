@@ -121,17 +121,17 @@ async function executeActivityLog(input = {}, ctx = {}) {
     return fail('ASTRA_ACTIVITY_TARGET_REQUIRED', 'Cannot log activity — relate it to a record (module + id).');
   }
 
-  const RecordActivity = require('../../../models/RecordActivity');
-  const row = await RecordActivity.create({
+  const { logRecordActivity } = require('../../../utils/recordActivityLogger');
+  const row = await logRecordActivity({
     organizationId: oid(ctx.organizationId) || ctx.organizationId,
     moduleKey,
     recordId: String(recordId),
-    type: 'activity',
+    actorId: oid(ctx.userId),
     action: String(input.type || 'logged'),
     message: summary,
     details: input.details && typeof input.details === 'object' ? input.details : {},
-    author: oid(ctx.userId),
   });
+  if (!row) return fail('ASTRA_ACTIVITY_WRITE_FAILED', 'Could not log activity.');
   return {
     ok: true,
     logged: true,

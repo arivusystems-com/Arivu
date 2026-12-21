@@ -19,6 +19,7 @@ const { getSalesParticipationFields, flattenPeopleForResponse } = require('./peo
 const { validatePeopleType } = require('../utils/tenantMetadata');
 const appRegistry = require('../constants/appRegistry');
 const People = require('../models/People');
+const { logRecordActivity } = require('../utils/recordActivityLogger');
 const User = require('../models/User');
 const {
   helpdeskTypeAliasViolation,
@@ -719,28 +720,32 @@ exports.createOrAttach = async (req, res) => {
         const attachedFieldKeys = Object.keys(updateData);
         const appDisplay = getAppDisplayName(normalizedAppKey);
         const roleForMsg = validatedRole || normalizedType || null;
-        const activityEntry = {
-          user: userName,
-          userId: req.user._id,
-          action: 'participation_attached',
-          message: roleForMsg
-            ? `Joined ${appDisplay} as ${roleForMsg}`
-            : `Joined ${appDisplay}`,
-          details: {
-            appKey: normalizedAppKey,
-            type: 'attach',
-            participationType: roleForMsg,
-            attachedFields: attachedFieldKeys
-          },
-          appContext: normalizedAppKey,
-          timestamp: new Date()
-        };
-
         result = await People.findOneAndUpdate(
           { _id: existingPerson._id, organizationId: req.user.organizationId },
-          { $set: updateData, $push: { activityLogs: activityEntry } },
+          { $set: updateData },
           { new: true, runValidators: true }
         );
+        if (result) {
+          await logRecordActivity({
+            organizationId: req.user.organizationId,
+            moduleKey: 'people',
+            recordId: result._id,
+            actorId: req.user._id,
+            actorName: userName,
+            action: 'participation_attached',
+            message: roleForMsg
+              ? `Joined ${appDisplay} as ${roleForMsg}`
+              : `Joined ${appDisplay}`,
+            details: {
+              appKey: normalizedAppKey,
+              type: 'attach',
+              participationType: roleForMsg,
+              attachedFields: attachedFieldKeys,
+              appContext: normalizedAppKey
+            },
+            timestamp: new Date()
+          });
+        }
       } else {
         result = existingPerson;
       }
@@ -772,24 +777,27 @@ exports.createOrAttach = async (req, res) => {
         // appFields will be set via Attach-to-App after creation
         organizationId: req.user.organizationId,
         createdBy: req.user._id,
-        assignedTo: req.user._id, // Default to creator
-        activityLogs: [{
-          user: userName,
-          userId: req.user._id,
-          action: 'record_created',
-          message: 'Created this person',
-          details: {
-            type: 'create',
-            appKey: normalizedAppKey,
-            peopleType: normalizedType
-          },
-          appContext: normalizedAppKey,
-          timestamp: new Date()
-        }]
+        assignedTo: req.user._id // Default to creator
       };
 
       assignResolvedSource(newPersonData, 'ui');
       result = await People.create(newPersonData);
+      await logRecordActivity({
+        organizationId: req.user.organizationId,
+        moduleKey: 'people',
+        recordId: result._id,
+        actorId: req.user._id,
+        actorName: userName,
+        action: 'record_created',
+        message: 'Created this person',
+        details: {
+          type: 'create',
+          appKey: normalizedAppKey,
+          peopleType: normalizedType,
+          appContext: normalizedAppKey
+        },
+        timestamp: new Date()
+      });
       
       // Debug: Log what was created
       console.log('[createOrAttach] ✅ Created identity-only person:', {
@@ -831,31 +839,31 @@ exports.createOrAttach = async (req, res) => {
           console.log('[createOrAttach] 🔗 Attaching participation fields:', Object.keys(attachUpdateData));
           const appDisplay = getAppDisplayName(normalizedAppKey);
           const roleForMsg = validatedRole || normalizedType || null;
+          const createdPersonId = result._id;
           result = await People.findOneAndUpdate(
-            { _id: result._id, organizationId: req.user.organizationId },
-            {
-              $set: attachUpdateData,
-              $push: {
-                activityLogs: {
-                  user: userName,
-                  userId: req.user._id,
-                  action: 'participation_attached',
-                  message: roleForMsg
-                    ? `Joined ${appDisplay} as ${roleForMsg}`
-                    : `Joined ${appDisplay}`,
-                  details: {
-                    type: 'attach',
-                    appKey: normalizedAppKey,
-                    participationType: roleForMsg,
-                    attachedFields: Object.keys(attachUpdateData)
-                  },
-                  appContext: normalizedAppKey,
-                  timestamp: new Date()
-                }
-              }
-            },
+            { _id: createdPersonId, organizationId: req.user.organizationId },
+            { $set: attachUpdateData },
             { new: true, runValidators: true }
           );
+          await logRecordActivity({
+            organizationId: req.user.organizationId,
+            moduleKey: 'people',
+            recordId: createdPersonId,
+            actorId: req.user._id,
+            actorName: userName,
+            action: 'participation_attached',
+            message: roleForMsg
+              ? `Joined ${appDisplay} as ${roleForMsg}`
+              : `Joined ${appDisplay}`,
+            details: {
+              type: 'attach',
+              appKey: normalizedAppKey,
+              participationType: roleForMsg,
+              attachedFields: Object.keys(attachUpdateData),
+              appContext: normalizedAppKey
+            },
+            timestamp: new Date()
+          });
           
           wasAttached = true; // Mark as attached since we set participation fields
           
@@ -1138,32 +1146,31 @@ exports.attachAppParticipation = async (req, res) => {
       ? `Joined ${appDisplay} as ${normalizedType}`
       : `Joined ${appDisplay}`;
 
-    const updateObject = {
-      $set: fieldsToSet,
-      $push: {
-        activityLogs: {
-          user: userName,
-          userId: req.user._id,
-          action: 'participation_attached',
-          message: attachMessage,
-          details: {
-            type: 'attach',
-            appKey: normalizedAppKey,
-            participationType: normalizedType || null,
-            attachedFields: Object.keys(fieldsToSet)
-          },
-          appContext: normalizedAppKey,
-          timestamp: new Date()
-        }
-      }
-    };
-
     // Update person with app-specific fields
     const updatedPerson = await People.findOneAndUpdate(
       { _id: personId, organizationId: req.user.organizationId },
-      updateObject,
+      { $set: fieldsToSet },
       { new: true, runValidators: true }
     );
+    if (updatedPerson) {
+      await logRecordActivity({
+        organizationId: req.user.organizationId,
+        moduleKey: 'people',
+        recordId: updatedPerson._id,
+        actorId: req.user._id,
+        actorName: userName,
+        action: 'participation_attached',
+        message: attachMessage,
+        details: {
+          type: 'attach',
+          appKey: normalizedAppKey,
+          participationType: normalizedType || null,
+          attachedFields: Object.keys(fieldsToSet),
+          appContext: normalizedAppKey
+        },
+        timestamp: new Date()
+      });
+    }
 
     // Populate references
     const populated = await People.findById(updatedPerson._id)
@@ -1350,16 +1357,16 @@ exports.updateCore = async (req, res) => {
       userAppAccess: userAppAccess
     });
 
-    updatedPerson.activityLogs.push({
-      user: userName,
-      userId: req.user._id,
+    await logRecordActivity({
+      organizationId: req.user.organizationId,
+      moduleKey: 'people',
+      recordId: updatedPerson._id,
+      actorId: req.user._id,
+      actorName: userName,
       action: 'updated core information',
-      details: { updatedFields: Object.keys(updateData) },
-      appContext: appContextResult.appKey, // Include app context
+      details: { updatedFields: Object.keys(updateData), appContext: appContextResult.appKey },
       timestamp: new Date()
     });
-
-    await updatedPerson.save({ runValidators: true });
 
     res.json({
       success: true,
@@ -1554,16 +1561,16 @@ exports.updateAppFields = async (req, res) => {
     const user = await User.findById(req.user._id).select('firstName lastName username');
     const userName = user ? (user.firstName || user.lastName ? `${user.firstName || ''} ${user.lastName || ''}`.trim() : user.username) || 'User' : 'System';
 
-    updatedPerson.activityLogs.push({
-      user: userName,
-      userId: req.user._id,
+    await logRecordActivity({
+      organizationId: req.user.organizationId,
+      moduleKey: 'people',
+      recordId: updatedPerson._id,
+      actorId: req.user._id,
+      actorName: userName,
       action: `updated ${normalizedAppKey} app-specific fields`,
-      details: { appKey: normalizedAppKey, updatedFields: Object.keys(updateData) },
-      appContext: normalizedAppKey, // Include app context (already normalized)
+      details: { appKey: normalizedAppKey, updatedFields: Object.keys(updateData), appContext: normalizedAppKey },
       timestamp: new Date()
     });
-
-    await updatedPerson.save({ runValidators: true });
 
     res.json({
       success: true,
@@ -1695,29 +1702,9 @@ exports.convertLeadToContact = async (req, res) => {
     });
 
     // Build activity log entry
-    const activityLogEntry = {
-      user: userName,
-      userId: req.user._id,
-      action: 'converted_sales_lead_to_contact',
-      details: { 
-        appKey: 'SALES',
-        from: 'Lead',
-        to: 'Contact',
-        convertedAt: new Date()
-      },
-      appContext: 'SALES',
-      timestamp: new Date()
-    };
-
-    // Use findOneAndUpdate with $set and $push to ensure both updates happen atomically
     const updatedPerson = await People.findOneAndUpdate(
       { _id: personId, organizationId: req.user.organizationId },
-      {
-        $set: updateData,
-        $push: {
-          activityLogs: activityLogEntry
-        }
-      },
+      { $set: updateData },
       { new: true, runValidators: true }
     );
 
@@ -1729,20 +1716,22 @@ exports.convertLeadToContact = async (req, res) => {
       });
     }
 
-    // Verify activity log was saved
-    const verifyPerson = await People.findById(personId).select('activityLogs').lean();
-    if (verifyPerson && verifyPerson.activityLogs) {
-      const lastLog = verifyPerson.activityLogs[verifyPerson.activityLogs.length - 1];
-      console.log('[Convert Lead to Contact] Activity log verification:', {
-        totalLogs: verifyPerson.activityLogs.length,
-        lastLogAction: lastLog?.action,
-        lastLogAppContext: lastLog?.appContext,
-        lastLogUser: lastLog?.user,
-        lastLogTimestamp: lastLog?.timestamp
-      });
-    } else {
-      console.error('[Convert Lead to Contact] Activity log was not saved! Person ID:', personId);
-    }
+    await logRecordActivity({
+      organizationId: req.user.organizationId,
+      moduleKey: 'people',
+      recordId: updatedPerson._id,
+      actorId: req.user._id,
+      actorName: userName,
+      action: 'converted_sales_lead_to_contact',
+      details: { 
+        appKey: 'SALES',
+        from: 'Lead',
+        to: 'Contact',
+        convertedAt: new Date(),
+        appContext: 'SALES'
+      },
+      timestamp: new Date()
+    });
 
     // Populate references
     const populated = await People.findById(updatedPerson._id)
@@ -1964,29 +1953,10 @@ exports.detachFromApp = async (req, res) => {
       (user.firstName || user.lastName ? `${user.firstName || ''} ${user.lastName || ''}`.trim() : user.username) || 'User' 
       : 'System';
 
-    // Build activity log entry
-    const activityLogEntry = {
-      user: userName,
-      userId: req.user._id,
-      action: 'detached_from_app',
-      details: { 
-        appKey: normalizedAppKey,
-        detachedAt: new Date(),
-        clearedFields: appFieldKeys
-      },
-      appContext: normalizedAppKey,
-      timestamp: new Date()
-    };
-
     // Perform soft detach: clear participation fields, preserve history
     const updatedPerson = await People.findOneAndUpdate(
       { _id: personId, organizationId: req.user.organizationId },
-      {
-        $set: updateData,
-        $push: {
-          activityLogs: activityLogEntry
-        }
-      },
+      { $set: updateData },
       { new: true, runValidators: true }
     );
 
@@ -1997,6 +1967,22 @@ exports.detachFromApp = async (req, res) => {
         code: 'PERSON_NOT_FOUND'
       });
     }
+
+    await logRecordActivity({
+      organizationId: req.user.organizationId,
+      moduleKey: 'people',
+      recordId: updatedPerson._id,
+      actorId: req.user._id,
+      actorName: userName,
+      action: 'detached_from_app',
+      details: { 
+        appKey: normalizedAppKey,
+        detachedAt: new Date(),
+        clearedFields: appFieldKeys,
+        appContext: normalizedAppKey
+      },
+      timestamp: new Date()
+    });
 
     // Populate references
     const populated = await People.findById(updatedPerson._id)

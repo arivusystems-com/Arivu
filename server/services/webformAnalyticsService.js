@@ -3,12 +3,11 @@
 const mongoose = require('mongoose');
 const Webform = require('../models/Webform');
 const WebformSubmission = require('../models/WebformSubmission');
+const { startOfDay, addCalendar } = require('../utils/timeZone');
 
 function parseDateRange(query = {}) {
   const now = new Date();
-  const defaultFrom = new Date(now);
-  defaultFrom.setDate(defaultFrom.getDate() - 30);
-  defaultFrom.setHours(0, 0, 0, 0);
+  const defaultFrom = addCalendar(startOfDay(now), -30, 'days');
 
   const from = query.from ? new Date(String(query.from)) : defaultFrom;
   const to = query.to ? new Date(String(query.to)) : now;

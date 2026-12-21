@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const Schema = mongoose.Schema;
 const { RECORD_SOURCE_VALUES, DEFAULT_RECORD_SOURCE } = require('../constants/recordSource');
 const { wrapTenantModel } = require('../utils/tenantModelProxy');
+const { nbaRefreshPlugin } = require('../services/astra/nba/nbaRefreshPlugin');
 
 const TaskSchema = new Schema({
   organizationId: {
@@ -145,14 +146,6 @@ const TaskSchema = new Schema({
     default: false
   },
 
-  // Activity logs (field-level change history)
-  activityLogs: [{
-    user: { type: String, required: true },
-    userId: { type: Schema.Types.ObjectId, ref: 'User' },
-    action: { type: String, required: true },
-    details: { type: Schema.Types.Mixed, default: {} },
-    timestamp: { type: Date, default: Date.now, required: true }
-  }],
 
   // Description version history (for restore); retained up to 365 days
   descriptionVersions: [{
@@ -259,5 +252,7 @@ TaskSchema.pre('validate', async function assignTaskNumber(next) {
     return next(err);
   }
 });
+
+TaskSchema.plugin(nbaRefreshPlugin, { moduleKey: 'tasks' });
 
 module.exports = wrapTenantModel(mongoose.model('Task', TaskSchema));

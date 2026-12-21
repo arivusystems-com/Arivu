@@ -27,6 +27,7 @@ const SECURITY_DISABLED = process.env.DISABLE_SECURITY === 'true';
 const Organization = require('../models/Organization');
 const dbConnectionManager = require('../utils/databaseConnectionManager');
 const { enterTenantContext } = require('../utils/tenantContext');
+const { resolveTimeZone, runWithTimeZone } = require('../utils/timeZone');
 
 /** Omit large arrays from every request-scoped org load. */
 const ORG_CONTEXT_OMIT = '-activityLogs -descriptionVersions';
@@ -43,7 +44,12 @@ async function loadOrganizationForRequest(organizationId) {
  * For organizations without `database.name` / `database.initialized`, this is
  * a no-op pass-through and tenant models continue to fall back to master.
  */
-async function continueWithTenantContext(req, res, next, organization) {
+function continueWithTenantContext(req, res, next, organization) {
+    req.timeZone = resolveTimeZone(req.user, organization);
+    return runWithTimeZone(req.timeZone, () => continueWithTenantDb(req, res, next, organization));
+}
+
+async function continueWithTenantDb(req, res, next, organization) {
     const dbName = organization?.database?.name;
     const initialized = organization?.database?.initialized;
 

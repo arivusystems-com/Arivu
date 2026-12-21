@@ -325,6 +325,7 @@
 <script setup>
 defineOptions({ name: 'DashboardView' });
 import { useI18n } from 'vue-i18n';
+import { getLocalTimeOfDay } from '@/utils/platformHomeGreeting';
 
 const { t } = useI18n();
 import { ref, computed, onMounted } from 'vue';
@@ -391,12 +392,7 @@ const chartAreaPoints = computed(() => {
 });
 
 // Methods
-const getTimeOfDay = () => {
-  const hour = new Date().getHours();
-  if (hour < 12) return 'morning';
-  if (hour < 18) return 'afternoon';
-  return 'evening';
-};
+const getTimeOfDay = () => getLocalTimeOfDay();
 
 const getInitials = (contact) => {
   return `${contact.first_name?.[0] || ''}${contact.last_name?.[0] || ''}`.toUpperCase();

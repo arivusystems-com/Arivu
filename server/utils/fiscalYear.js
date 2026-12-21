@@ -3,6 +3,8 @@
  * Prefer settings.fiscalYearStartMonth; fall back to settings.analytics.fiscalYearStartMonth.
  */
 
+const { toZoned, zonedNow } = require('./timeZone');
+
 function clampMonth(value, fallback = 1) {
   const n = Number(value);
   if (!Number.isFinite(n) || n < 1 || n > 12) return fallback;
@@ -50,13 +52,13 @@ function applyFiscalYearStartMonth(org, month) {
 function getFiscalQuarterRange(fyYear, quarter, startMonth = 1) {
   const q = Math.min(4, Math.max(1, Math.trunc(Number(quarter) || 1)));
   const sm = clampMonth(startMonth, 1);
-  const year = Number.isFinite(Number(fyYear)) ? Math.trunc(Number(fyYear)) : new Date().getFullYear();
+  const year = Number.isFinite(Number(fyYear)) ? Math.trunc(Number(fyYear)) : zonedNow().year;
   const offsetMonths = sm - 1 + (q - 1) * 3;
   const startMonthIndex = offsetMonths % 12;
   const yearOffset = Math.floor(offsetMonths / 12);
-  const start = new Date(year + yearOffset, startMonthIndex, 1);
-  const end = new Date(year + yearOffset, startMonthIndex + 3, 0);
-  end.setHours(23, 59, 59, 999);
+  const startDt = zonedNow().set({ year: year + yearOffset, month: startMonthIndex + 1, day: 1 }).startOf('day');
+  const start = startDt.toJSDate();
+  const end = startDt.plus({ months: 3 }).minus({ days: 1 }).endOf('day').toJSDate();
   return { start, end };
 }
 
@@ -67,7 +69,7 @@ function getFiscalQuarterRange(fyYear, quarter, startMonth = 1) {
  */
 function currentFiscalQuarter(date = new Date(), startMonth = 1) {
   const sm = clampMonth(startMonth, 1) - 1;
-  const month = date instanceof Date ? date.getMonth() : new Date(date).getMonth();
+  const month = toZoned(date).month - 1;
   const monthsIntoFy = (month - sm + 12) % 12;
   return Math.floor(monthsIntoFy / 3) + 1;
 }
@@ -80,9 +82,9 @@ function currentFiscalQuarter(date = new Date(), startMonth = 1) {
  */
 function currentFiscalYear(date = new Date(), startMonth = 1) {
   const sm = clampMonth(startMonth, 1);
-  const d = date instanceof Date ? date : new Date(date);
-  const month = d.getMonth() + 1;
-  const year = d.getFullYear();
+  const d = toZoned(date);
+  const month = d.month;
+  const year = d.year;
   return month < sm ? year - 1 : year;
 }
 

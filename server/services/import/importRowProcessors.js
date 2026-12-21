@@ -8,6 +8,7 @@ const User = require('../../models/User');
 const { prepareCaseCreate, persistNewCase } = require('../caseCreationService');
 const { prepareItemCreate, persistNewItem } = require('../itemCreationService');
 const { assignResolvedSource, stripClientSource } = require('../sourceResolver');
+const { logRecordActivity } = require('../../utils/recordActivityLogger');
 const {
   mapRowToPeopleImportPayload,
   buildPeopleCreatePayload,
@@ -307,13 +308,6 @@ async function processOrganizationsRow(ctx) {
     isTenant: false,
     createdBy: userId,
     assignedTo: userId,
-    activityLogs: [{
-      user: orgContext.userName,
-      userId,
-      action: 'created this record',
-      details: { type: 'create', source: 'import' },
-      timestamp: new Date(),
-    }],
   };
 
   Object.entries(fieldMapping).forEach(([csvField, orgField]) => {
@@ -360,7 +354,7 @@ async function processOrganizationsRow(ctx) {
     });
     if (match) {
       if (updateExisting) {
-        const { activityLogs, createdBy, isTenant, ...updates } = orgData;
+        const { createdBy, isTenant, ...updates } = orgData;
         await Organization.updateOne({ _id: match.existing._id }, updates);
         results.updated += 1;
         pushUpdatedId(results, match.existing._id);
@@ -374,6 +368,16 @@ async function processOrganizationsRow(ctx) {
   assignResolvedSource(orgData, 'import');
   if (importHistoryId) orgData.importHistoryId = importHistoryId;
   const newOrg = await Organization.create(orgData);
+  await logRecordActivity({
+    organizationId,
+    moduleKey: 'organizations',
+    recordId: newOrg._id,
+    actorId: userId,
+    actorName: orgContext.userName,
+    action: 'created this record',
+    details: { type: 'create', source: 'import' },
+    timestamp: new Date(),
+  });
   results.created += 1;
   pushCreatedId(results, newOrg._id);
 }

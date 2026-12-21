@@ -11,6 +11,7 @@
 
 const mongoose = require('mongoose');
 const { wrapTenantModel } = require('../utils/tenantModelProxy');
+const { nbaRefreshPlugin } = require('../services/astra/nba/nbaRefreshPlugin');
 const Schema = mongoose.Schema;
 
 // Attachment size limits (plan: 10MB per file, 25MB total)
@@ -150,6 +151,8 @@ CommunicationSchema.index(
     }
   }
 );
+
+CommunicationSchema.plugin(nbaRefreshPlugin, { moduleKey: 'communications' });
 
 const Communication = mongoose.model('Communication', CommunicationSchema);
 

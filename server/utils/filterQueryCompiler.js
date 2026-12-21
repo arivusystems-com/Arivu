@@ -238,6 +238,10 @@ function compileRuleToMongo(rule, moduleKey, context = {}) {
     return { [fieldKey]: { $in: resolved } };
   }
 
+  if (operator === 'is_none_of' && Array.isArray(value)) {
+    return value.length ? { [fieldKey]: { $nin: value } } : null;
+  }
+
   if (operator === 'is_not') {
     if (value === null || value === 'null') {
       return { [fieldKey]: { $ne: null, $exists: true } };

@@ -1727,8 +1727,7 @@ export const MODULE_LIST_REGISTRY: Record<string, ModuleListConfig> = {
       { id: 'my-deals', name: 'My Deals', filters: { assignedTo: 'me' } },
       { id: 'open', name: 'Open', filters: { status: 'Open' } },
       { id: 'won', name: 'Won', filters: { status: 'Won' } },
-      { id: 'lost', name: 'Lost', filters: { status: 'Lost' } },
-      { id: 'closed-lifecycle', name: 'Closed Deals', filters: { lifecycleState: 'closed' } }
+      { id: 'lost', name: 'Lost', filters: { status: 'Lost' } }
     ],
     apiEndpoint: '/deals',
     normalizeFilters: normalizeDealsFilters,

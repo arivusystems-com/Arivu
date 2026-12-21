@@ -9,6 +9,7 @@ const { writeInvoiceActivity } = require('../services/invoiceActivityService');
 const { getInvoiceBranding, formatCreditReasonLabel } = require('../services/invoiceBrandingService');
 const { safeFilePart } = require('./quoteDocumentController');
 const fileStorage = require('../services/fileStorageService');
+const { formatDate } = require('../utils/timeZone');
 
 function formatMoney(n) {
   const x = Number(n);
@@ -185,8 +186,8 @@ function renderInvoicePdf({
       const top = Math.max(headerBlockBottom + 8, p.top + (companyName ? 44 : 30));
       const leftColX = p.left;
       const rightColX = p.left + Math.min(320, Math.floor(p.width / 2));
-      const invoiceDateStr = invoice.invoiceDate ? new Date(invoice.invoiceDate).toLocaleDateString() : '—';
-      const dueDateStr = invoice.dueDate ? new Date(invoice.dueDate).toLocaleDateString() : '—';
+      const invoiceDateStr = invoice.invoiceDate ? formatDate(invoice.invoiceDate) : '—';
+      const dueDateStr = invoice.dueDate ? formatDate(invoice.dueDate) : '—';
 
       doc.text(`${isCreditNote ? 'Credit Note' : 'Invoice'} #: ${invoice.invoiceNumber || invoice._id}`, leftColX, top);
       doc.text(`Status: ${invoice.status || 'Draft'}`, leftColX, top + 14);

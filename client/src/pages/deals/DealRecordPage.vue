@@ -223,12 +223,6 @@
       </template>
 
       <template v-if="deal" #left>
-        <RecordAiPanel
-          v-if="deal?._id && aiSuiteEntitled"
-          module-key="deals"
-          source-type="deal"
-          :record-id="String(deal._id)"
-        />
         <div
           v-if="expandedLeftSection"
           :class="[
@@ -1322,7 +1316,6 @@ import { FLOATING_OVERLAY_Z_CLASS } from '@/constants/zIndexLayers';
 import { useRecordTags } from '@/components/record-page/composables/useRecordTags';
 import EditableTitle from '@/components/record-page/EditableTitle.vue';
 import RecordPresenceAvatars from '@/components/record-page/RecordPresenceAvatars.vue';
-import RecordAiPanel from '@/astra/surfaces/RecordAiPanel.vue';
 import { useRecordPresence } from '@/composables/useRecordPresence';
 import { useArivuDataChangeRefresh } from '@/composables/useArivuDataChangeRefresh';
 import { createActivityTimelineRefSetter } from '@/components/activity/useRecordActivityAdapter';
@@ -1378,7 +1371,6 @@ import Avatar from '@/components/common/Avatar.vue';
 import { useTabs } from '@/composables/useTabs';
 import { useRecordModuleBack } from '@/components/record-page/composables/useRecordModuleBack';
 import { useAuthStore } from '@/stores/authRegistry';
-import { isAiSuiteEntitled } from '@/utils/aiSuiteEntitlement';
 import apiClient from '@/utils/apiClient';
 import { isAddonEntitled } from '@/utils/addonEntitlement';
 import { openRecordDiscussChat } from '@/utils/internalChatApi';
@@ -1421,7 +1413,6 @@ const router = useRouter();
 const { openTab, replaceActiveTab, activeTabId, updateTabTitle, findTabById } = useTabs();
 const { goBackToModuleList } = useRecordModuleBack();
 const authStore = useAuthStore();
-const aiSuiteEntitled = computed(() => isAiSuiteEntitled(authStore.user));
 const notifications = useNotifications();
 const recordLayoutIsMobile = inject('recordLayoutIsMobile', ref(false));
 const quickPreviewNav = inject('quickPreviewNav', null);
@@ -1577,6 +1568,7 @@ const persistRecordTagsForDeal = async (cleaned) => {
   } else {
     deal.value.tags = cleaned;
   }
+  await fetchActivityLogs();
   dispatchRecordUpdated({ moduleKey: 'deals', recordId: deal.value._id, record: deal.value });
 };
 
@@ -1957,6 +1949,7 @@ const restoreDescriptionVersion = async () => {
     });
     if (response?.data) {
       deal.value = response.data;
+      await fetchActivityLogs();
       selectedDescriptionVersionIndex.value = 0;
       closeExpandedLeftSection();
     }
@@ -2000,6 +1993,7 @@ const dealSectionContext = computed(() => ({
       linesGrandTotal: payload.deal.linesGrandTotal ?? deal.value.linesGrandTotal
     };
     dispatchRecordUpdated({ moduleKey: 'deals', recordId: deal.value._id, record: deal.value });
+    void fetchActivityLogs();
   },
   openTagsEditor: (...args) => openTagPopoverFromField(...args),
   getTagChipClass: getDealTagChipClass,
@@ -2091,6 +2085,7 @@ const handleDealTitleSave = async (value) => {
     });
     if (response?.success && response?.data) {
       deal.value = response.data;
+      await fetchActivityLogs();
     } else {
       await fetchDeal();
     }
@@ -2143,6 +2138,7 @@ const handleDealDetailFieldSave = async (fieldKey, value) => {
     });
     if (response?.success && response?.data) {
       deal.value = response.data;
+      await fetchActivityLogs();
     } else {
       await fetchDeal();
     }
@@ -2994,6 +2990,8 @@ const formatActivityLog = (log) => {
     return `${actor} unlinked a ${moduleLabel}${relatedPart(details)}`;
   }
 
+  const subject = details.lineName || details.actionLabel;
+  if (subject) return `${actor} ${action} "${subject}"`;
   return `${actor} ${action}`;
 };
 

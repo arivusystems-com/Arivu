@@ -2,6 +2,9 @@ const procurementService = require('../services/procurementService');
 const { protect } = require('../middleware/authMiddleware');
 const { organizationIsolation, checkTrialStatus } = require('../middleware/organizationMiddleware');
 const { checkPermission } = require('../middleware/permissionMiddleware');
+const { logRecordUpdateActivity } = require('../middleware/recordUpdateActivityMiddleware');
+
+const logPurchaseOrderUpdate = logRecordUpdateActivity('purchase_orders', () => require('../models/PurchaseOrder').PurchaseOrder);
 const { resolveAppContext } = require('../middleware/resolveAppContextMiddleware');
 const { requireAppEntitlement } = require('../middleware/requireAppEntitlementMiddleware');
 const { requireInventoryApp } = require('../middleware/requireInventoryAppMiddleware');
@@ -112,8 +115,8 @@ async function updateHeader(req, res) {
   }
 }
 
-router.put('/:id', checkPermission('inventory', 'adjust'), updateHeader);
-router.patch('/:id', checkPermission('inventory', 'adjust'), updateHeader);
+router.put('/:id', checkPermission('inventory', 'adjust'), logPurchaseOrderUpdate, updateHeader);
+router.patch('/:id', checkPermission('inventory', 'adjust'), logPurchaseOrderUpdate, updateHeader);
 
 router.post('/:id/lines', checkPermission('inventory', 'adjust'), async (req, res) => {
   try {

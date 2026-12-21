@@ -107,6 +107,10 @@ async function run() {
   aiEmbedQueueService.startWorker();
   console.log(`[worker] AI embed worker is running (Bull: ${aiEmbedQueueService.AI_EMBED_QUEUE_NAME})`);
 
+  const nbaQueueService = require('./services/astra/nba/nbaQueueService');
+  nbaQueueService.startWorker();
+  console.log(`[worker] Astra NBA worker is running (Bull: ${nbaQueueService.NBA_QUEUE_NAME})`);
+
   const tallySyncQueueService = require('./services/connectors/tally/tallySyncQueueService');
   tallySyncQueueService.startWorker();
   console.log(`[worker] Tally sync worker is running (Bull: ${tallySyncQueueService.TALLY_SYNC_QUEUE_NAME})`);
@@ -207,6 +211,12 @@ async function stop(signal) {
     await aiEmbedQueueService.closeQueue();
   } catch (e) {
     console.error('[worker] ai embed queue close', e.message);
+  }
+  try {
+    const nbaQueueService = require('./services/astra/nba/nbaQueueService');
+    await nbaQueueService.closeQueue();
+  } catch (e) {
+    console.error('[worker] astra nba queue close', e.message);
   }
   try {
     const tallySyncQueueService = require('./services/connectors/tally/tallySyncQueueService');

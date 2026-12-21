@@ -51,9 +51,10 @@ function hasLifecycleOrTypeChanged(entity, record, updateData = null) {
            updateData.partnerStatus !== undefined ||
            updateData.vendorStatus !== undefined;
   } else if (entity === 'deal') {
-    // Check if stage or pipeline changed
+    // Status is stage-derived; direct status edits are re-derived to prevent drift
     return updateData.stage !== undefined ||
-           updateData.pipeline !== undefined;
+           updateData.pipeline !== undefined ||
+           updateData.status !== undefined;
   }
   
   return false;
