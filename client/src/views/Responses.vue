@@ -24,6 +24,7 @@
         ? 'View responses linked to your audit assignments'
         : 'View and manage all form responses across all forms'"
       module-key="forms"
+      actions-module-key="responses"
       search-:placeholder="t('forms.hubResponsesSearchPlaceholder')"
       :data="responses"
       :columns="columns"
@@ -386,6 +387,7 @@ import BadgeCell from '@/components/common/table/BadgeCell.vue';
 import Avatar from '@/components/common/Avatar.vue';
 import DateCell from '@/components/common/table/DateCell.vue';
 import { formatUserDate } from '@/utils/localeFormat';
+import { exportModuleCsv } from '@/utils/moduleCsvExport';
 
 const route = useRoute();
 const router = useRouter();
@@ -783,20 +785,7 @@ const handleDelete = async (response) => {
   }
 };
 
-const exportResponses = async () => {
-  try {
-    const params = new URLSearchParams({
-      ...filters.value,
-      search: searchQuery.value
-    });
-    
-    // Note: This would need a new export endpoint for all responses
-    notifications.error(t('common.responsesToastExportFunctionalityForAllResponses'));
-  } catch (error) {
-    console.error('Error exporting responses:', error);
-    notifications.error(t('common.responsesToastAnErrorOccurredDuringExport'));
-  }
-};
+const exportResponses = () => exportModuleCsv('responses');
 
 // Format date helper
 const formatDate = (date) => {

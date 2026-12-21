@@ -1,4 +1,45 @@
 {
+  "exportStarted": {
+    "message": "Export gestart. De download begint zo — je kunt doorwerken.",
+    "description": "CSV export status message"
+  },
+  "exportAlreadyRunning": {
+    "message": "Er loopt al een export voor deze module.",
+    "description": "CSV export status message"
+  },
+  "exportEmpty": "Geen records om te exporteren.",
+  "exportQueued": {
+    "message": "Grote export ({count} records) wordt op de achtergrond voorbereid. We laten het je weten zodra deze klaar is.",
+    "description": "CSV export status message"
+  },
+  "exportReady": {
+    "message": "Je export is klaar. Bezig met downloaden.",
+    "description": "CSV export status message"
+  },
+  "exportFailed": {
+    "message": "Export mislukt. Probeer het opnieuw.",
+    "description": "CSV export status message"
+  },
+  "exportPreparing": {
+    "message": "Export wordt voorbereid…",
+    "description": "CSV export status message"
+  },
+  "exportExpired": {
+    "message": "Deze export is verlopen. Exporteer opnieuw.",
+    "description": "CSV export status message"
+  },
+  "exportDownload": {
+    "message": "CSV downloaden",
+    "description": "CSV export status message"
+  },
+  "exportPageTitle": {
+    "message": "Export",
+    "description": "CSV export status message"
+  },
+  "exportNotFound": {
+    "message": "Export niet gevonden.",
+    "description": "CSV export status message"
+  },
   "recordsCount": {
     "message": "{count} record | {count} records",
     "description": "Record list count with ICU pluralization"

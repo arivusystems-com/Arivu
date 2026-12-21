@@ -11,11 +11,16 @@
 const express = require('express');
 const { protect } = require('../middleware/authMiddleware');
 const { organizationIsolation } = require('../middleware/organizationMiddleware');
-const { checkPermissionFromParam, checkPermission } = require('../middleware/permissionMiddleware');
+const {
+  checkPermissionFromParam,
+  checkPermission,
+  applyExportSharingFilter,
+} = require('../middleware/permissionMiddleware');
 const { resolveAppContext } = require('../middleware/resolveAppContextMiddleware');
 const { uploadSingle } = require('../middleware/uploadMiddleware');
 const controller = require('../controllers/moduleRecordController');
 const documentController = require('../controllers/documentController');
+const { exportModule } = require('../controllers/csvController');
 const { sessionBootstrapLimiter } = require('../middleware/rateLimitMiddleware');
 
 const router = express.Router();
@@ -30,6 +35,14 @@ router.post(
   checkPermissionFromParam('moduleKey', 'view'),
   controller.getRecordsBatch
 );
+const exportGuards = [
+  checkPermissionFromParam('moduleKey', 'export'),
+  applyExportSharingFilter('moduleKey', { fromParam: true }),
+];
+router
+  .route('/:moduleKey/export')
+  .get(...exportGuards, exportModule)
+  .post(...exportGuards, exportModule);
 router.post(
   '/:moduleKey/records/bulk-delete',
   checkPermissionFromParam('moduleKey', 'delete'),

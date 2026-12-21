@@ -9259,6 +9259,22 @@
     "message": "Generate a new temporary password and send it to the user's email",
     "description": "Reset password hint"
   },
+  "editUserLoginAs": {
+    "message": "Login as User",
+    "description": "Admin impersonation action"
+  },
+  "editUserLoginAsHint": {
+    "message": "Sign in as {email} with their permissions. Log out to return to the login screen.",
+    "description": "Admin impersonation hint"
+  },
+  "editUserLoginAsConfirm": {
+    "message": "Log in as {email}? Your admin session will end.",
+    "description": "Admin impersonation confirm"
+  },
+  "editUserLoginAsFailed": {
+    "message": "Unable to log in as this user",
+    "description": "Admin impersonation error"
+  },
   "editUserReset": {
     "message": "Reset",
     "description": "Reset button"

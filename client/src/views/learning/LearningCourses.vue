@@ -4,6 +4,13 @@
       <template v-if="canAuthor" #actions>
         <button
           type="button"
+          class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+          @click="exportModuleCsv('learning_courses', { path: '/api/lms/export/courses' })"
+        >
+          {{ t('actions.export') }}
+        </button>
+        <button
+          type="button"
           class="inline-flex items-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500"
           @click="createOpen = true"
         >
@@ -131,6 +138,7 @@ import LearningPageHeader from './components/LearningPageHeader.vue';
 import LearningCourseCard from './components/LearningCourseCard.vue';
 import { isLearningCourseId, learningCourseId } from '@/utils/learningIds';
 import { useLearningRole } from '@/composables/useLearningRole';
+import { exportModuleCsv } from '@/utils/moduleCsvExport';
 
 const { t } = useI18n();
 const router = useRouter();

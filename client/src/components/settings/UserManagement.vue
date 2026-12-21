@@ -89,6 +89,18 @@
             <PencilSquareIcon class="h-4 w-4" />
           </button>
 
+          <HoverTooltip v-if="canLoginAsUser(row)" :content="t('settings.editUserLoginAs')">
+            <button
+              type="button"
+              class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 bg-white text-indigo-600 transition-colors hover:bg-indigo-50 hover:text-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-white"
+              :aria-label="t('settings.editUserLoginAs')"
+              :disabled="loggingInAsUserId === row._id"
+              @click.stop="loginAsUserFromList(row)"
+            >
+              <ArrowRightEndOnRectangleIcon class="h-4 w-4" />
+            </button>
+          </HoverTooltip>
+
           <template v-if="!row.isOwner && row.status !== 'deleted'">
             <button
               v-if="canDeactivateUser(row)"
@@ -283,11 +295,14 @@ defineProps({
 
 import { ref, onMounted, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { PencilSquareIcon, NoSymbolIcon, ArrowPathIcon, ArrowsRightLeftIcon, TrashIcon } from '@heroicons/vue/24/outline';
+import { PencilSquareIcon, NoSymbolIcon, ArrowPathIcon, ArrowsRightLeftIcon, TrashIcon, ArrowRightEndOnRectangleIcon } from '@heroicons/vue/24/outline';
 import apiClient from '@/utils/apiClient';
+import { useAuthStore } from '@/stores/authRegistry';
+import { confirmAction } from '@/composables/useConfirmAction';
 import ListView from '@/components/common/ListView.vue';
 import PermissionButton from '@/components/common/PermissionButton.vue';
 import BadgeCell from '@/components/common/table/BadgeCell.vue';
+import HoverTooltip from '@/components/common/HoverTooltip.vue';
 import InviteUserDrawer from './InviteUserDrawer.vue';
 import UserImportModal from './UserImportModal.vue';
 import EditUserModal from './EditUserModal.vue';
@@ -298,7 +313,9 @@ import { dateFilterValueToParams, parseDateFilterValue } from '@/utils/dateFilte
 import { formatUserDate } from '@/utils/localeFormat';
 
 const { t } = useI18n();
+const authStore = useAuthStore();
 const { success: notifySuccess, error: notifyError } = useNotifications();
+const loggingInAsUserId = ref(null);
 
 const users = ref([]);
 const loading = ref(false);
@@ -794,6 +811,28 @@ function closeLifecycleModal() {
 function canDeactivateUser(row) {
   const status = row?.status || 'active';
   return ['active', 'invited', 'suspended'].includes(status);
+}
+
+function canLoginAsUser(row) {
+  return Boolean(row)
+    && (row.status || 'active') === 'active'
+    && String(row._id) !== String(authStore.user?._id)
+    && (authStore.user?.isOwner || (authStore.isAdminLike && !row.isOwner));
+}
+
+async function loginAsUserFromList(row) {
+  if (!row?._id) return;
+  if (!await confirmAction(t('settings.editUserLoginAsConfirm', { email: row.email }))) return;
+  loggingInAsUserId.value = row._id;
+  try {
+    const response = await apiClient.post(`/users/${row._id}/impersonate`);
+    if (!response.success) throw new Error(response.message);
+    await authStore.loginAsUser(response.data);
+  } catch (err) {
+    console.error('Error logging in as user:', err);
+    notifyError(err.message || t('settings.editUserLoginAsFailed'));
+    loggingInAsUserId.value = null;
+  }
 }
 
 async function reactivateUserFromList(row) {

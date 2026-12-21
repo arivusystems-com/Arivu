@@ -7,6 +7,14 @@
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <button
+          v-if="canExport"
+          type="button"
+          class="inline-flex items-center rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+          @click="exportModuleCsv('blog')"
+        >
+          {{ t('actions.export') }}
+        </button>
+        <button
           type="button"
           class="inline-flex items-center rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
           @click="goCategories"
@@ -97,14 +105,18 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { listContentDocuments } from '@/modules/contentStudio/services/contentStudioApi';
 import { captureBlogModuleVisited } from '@/config/posthogBlog';
 import { formatUserDate } from '@/utils/localeFormat';
+import { exportModuleCsv } from '@/utils/moduleCsvExport';
+import { useAuthStore } from '@/stores/authRegistry';
 
 const { t } = useI18n();
+const authStore = useAuthStore();
+const canExport = computed(() => authStore.can('blog', 'exportData'));
 const router = useRouter();
 
 const loading = ref(true);

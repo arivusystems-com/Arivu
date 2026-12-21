@@ -3244,6 +3244,87 @@ exports.resetUserPassword = async (req, res) => {
     }
 };
 
+// --- Login as user (admin impersonation) ---
+// POST /api/users/:id/impersonate
+exports.impersonateUser = async (req, res) => {
+    try {
+        if (!isTenantPrivilegedUser(req.user)) {
+            return res.status(403).json({
+                success: false,
+                message: 'Only administrators can log in as another user',
+                code: 'IMPERSONATION_FORBIDDEN'
+            });
+        }
+        if (String(req.params.id) === String(req.user._id)) {
+            return res.status(400).json({
+                success: false,
+                message: 'You are already logged in as this user',
+                code: 'IMPERSONATION_SELF'
+            });
+        }
+
+        const organization = await Organization.findById(req.user.organizationId);
+        if (!organization) {
+            return res.status(404).json({ success: false, message: 'Organization not found' });
+        }
+
+        const ScopedUser = await getScopedUserModel(organization);
+        const user = await ScopedUser.findOne({
+            _id: req.params.id,
+            ...buildUserScopeQuery(req, organization)
+        });
+        if (!user) {
+            return res.status(404).json({ success: false, message: 'User not found' });
+        }
+        if (user.status !== 'active') {
+            return res.status(400).json({
+                success: false,
+                message: 'Only active users can be impersonated',
+                code: 'IMPERSONATION_USER_INACTIVE'
+            });
+        }
+        if (user.isOwner && !req.user.isOwner) {
+            return res.status(403).json({
+                success: false,
+                message: 'Cannot log in as the organization owner',
+                code: 'IMPERSONATION_OWNER_FORBIDDEN'
+            });
+        }
+
+        const { buildAuthenticatedSessionResponse } = require('../services/authSessionService');
+        const payload = await buildAuthenticatedSessionResponse(user, organization, {
+            markLogin: false,
+            sessionMeta: { ip: req.ip, userAgent: req.get('user-agent') }
+        });
+
+        console.info('[Impersonation] admin login as user', {
+            organizationId: String(organization._id),
+            actorUserId: String(req.user._id),
+            actorEmail: req.user.email,
+            targetUserId: String(user._id),
+            targetEmail: user.email
+        });
+
+        res.json({
+            success: true,
+            data: {
+                ...payload,
+                impersonatedBy: { _id: req.user._id, email: req.user.email }
+            }
+        });
+    } catch (error) {
+        if (error?.code === 'SESSION_LIMIT') {
+            return res.status(409).json({
+                success: false,
+                message: 'The selected user has reached the active session limit',
+                code: 'SESSION_LIMIT'
+            });
+        }
+        console.error('Impersonate user error:', error);
+        res.status(500).json({ success: false, message: 'Server error logging in as user' });
+    }
+};
+
 // --- Upload current user's avatar ---
 // POST /api/users/profile/avatar (multipart: avatar)
 exports.uploadAvatar = async (req, res) => {

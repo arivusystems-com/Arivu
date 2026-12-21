@@ -369,8 +369,9 @@ import { getModuleListConfig } from '@/platform/modules/moduleListRegistry';
 import { CalendarIcon, CalendarDaysIcon, ListBulletIcon, ViewColumnsIcon, ArrowsRightLeftIcon, PlusIcon, MapPinIcon } from '@heroicons/vue/24/outline';
 import { appointmentSourceLabel, appointmentTypeLabel } from '@/utils/appointmentFormatters';
 import { useNotifications } from '@/composables/useNotifications';
-import { useBusinessHours } from '@/composables/useBusinessHours';
+import { downloadModuleCsv } from '@/utils/moduleCsvExport';
 import { toDateTimeLocal } from '@/utils/datePickerUtils';
+import { getDefaultEventDateTimes } from '@/utils/eventUtils';
 
 import { APP_NAME_KEYS } from '@/utils/navigationLabels';
 import { startBulkDelete } from '@/utils/runBulkDelete';
@@ -381,12 +382,7 @@ const calendarRef = ref(null);
 const moduleListRef = ref(null);
 const showCalendarSyncModal = ref(false);
 const notifications = useNotifications();
-const { resolveSchedule, fetchSet, fetchSets } = useBusinessHours();
-/** Cached availability schedule for calendar create defaults (future-day start). */
-const calendarBusinessHourSet = ref(null);
-let calendarBusinessHourSetPromise = null;
 const DEFAULT_EVENT_DURATION_MS = 30 * 60 * 1000;
-const DEFAULT_BUSINESS_START = { hours: 9, minutes: 0 };
 
 // Initialize tabs composable
 const { openTab, findTabByPath, closeTab } = useTabs();
@@ -1110,76 +1106,9 @@ const handleEventClick = (info) => {
   }
 };
 
-function isSameCalendarDay(a, b) {
-  return (
-    a.getFullYear() === b.getFullYear()
-    && a.getMonth() === b.getMonth()
-    && a.getDate() === b.getDate()
-  );
-}
-
-/** Strictly next 15-minute boundary (1:30 → 1:45, 1:31 → 1:45, 1:00 → 1:15). */
-function nextQuarterHour(from = new Date()) {
-  const d = new Date(from);
-  d.setSeconds(0, 0);
-  const minutes = d.getMinutes();
-  const rem = minutes % 15;
-  if (rem === 0) {
-    d.setMinutes(minutes + 15);
-  } else {
-    d.setMinutes(minutes + (15 - rem));
-  }
-  return d;
-}
-
-async function ensureCalendarBusinessHourSet() {
-  if (calendarBusinessHourSet.value) return calendarBusinessHourSet.value;
-  if (calendarBusinessHourSetPromise) return calendarBusinessHourSetPromise;
-  calendarBusinessHourSetPromise = (async () => {
-    try {
-      const userId = authStore.user?._id || authStore.user?.id;
-      const resolved = await resolveSchedule(userId ? String(userId) : undefined);
-      if (resolved?.setId) {
-        calendarBusinessHourSet.value = await fetchSet(resolved.setId);
-      } else {
-        const sets = await fetchSets();
-        calendarBusinessHourSet.value =
-          (Array.isArray(sets) && (sets.find((s) => s.isDefault) || sets[0])) || null;
-      }
-    } catch (err) {
-      console.warn('[Events] Failed to load business hours for calendar create:', err);
-      calendarBusinessHourSet.value = null;
-    } finally {
-      calendarBusinessHourSetPromise = null;
-    }
-    return calendarBusinessHourSet.value;
-  })();
-  return calendarBusinessHourSetPromise;
-}
-
-function getBusinessStartForDate(date, set) {
-  const day = date.getDay();
-  const weekDay = Array.isArray(set?.week)
-    ? set.week.find((entry) => Number(entry?.day) === day && entry?.enabled !== false)
-    : null;
-  const windowStart = weekDay?.windows?.[0]?.start;
-  if (typeof windowStart === 'string' && /^\d{1,2}:\d{2}/.test(windowStart)) {
-    const [hours, minutes] = windowStart.split(':').map((part) => parseInt(part, 10));
-    if (Number.isFinite(hours) && Number.isFinite(minutes)) {
-      return { hours, minutes };
-    }
-  }
-  return { ...DEFAULT_BUSINESS_START };
-}
-
-function atBusinessStartOnDay(dayDate, set) {
-  const { hours, minutes } = getBusinessStartForDate(dayDate, set);
-  return new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate(), hours, minutes, 0, 0);
-}
-
 /**
- * Month / all-day: today → next quarter-hour from now; other days → business-hours start.
- * Week / Day timed: use selected range; if start is today and already past, bump to next quarter-hour.
+ * Month / all-day: clicked day at the same time-of-day as the New Event default (next half-hour).
+ * Week / Day timed: use the exact selected range (including past slots).
  */
 async function resolveCalendarCreateDateTimes(selectInfo) {
   const now = new Date();
@@ -1199,17 +1128,15 @@ async function resolveCalendarCreateDateTimes(selectInfo) {
   let startDt;
   if (allDay) {
     const dayAnchor = Number.isNaN(rawStart.getTime()) ? now : rawStart;
-    if (isSameCalendarDay(dayAnchor, now)) {
-      startDt = nextQuarterHour(now);
-    } else {
-      const set = await ensureCalendarBusinessHourSet();
-      startDt = atBusinessStartOnDay(dayAnchor, set);
-    }
+    const defaultStart = new Date(getDefaultEventDateTimes(now).startDateTime);
+    startDt = new Date(
+      dayAnchor.getFullYear(), dayAnchor.getMonth(), dayAnchor.getDate(),
+      defaultStart.getHours(), defaultStart.getMinutes(), 0, 0,
+    );
   } else {
-    startDt = Number.isNaN(rawStart.getTime()) ? nextQuarterHour(now) : new Date(rawStart);
-    if (isSameCalendarDay(startDt, now) && startDt.getTime() <= now.getTime()) {
-      startDt = nextQuarterHour(now);
-    }
+    startDt = Number.isNaN(rawStart.getTime())
+      ? new Date(getDefaultEventDateTimes(now).startDateTime)
+      : new Date(rawStart);
   }
 
   let endDt;
@@ -1302,8 +1229,8 @@ const handleBulkAction = async (action, rows) => {
     if (action === 'delete' || action === 'bulk-delete') {
       return;
     }
-    if (action === 'export') {
-      // Export functionality handled by ModuleList
+    if (action === 'export' || action === 'bulk-export') {
+      await exportEvents(eventIds);
     }
   } catch (error) {
     console.error('Error performing bulk action:', error);
@@ -1369,25 +1296,9 @@ const handleInlineDelete = async (row) => {
   });
 };
 
-const exportEvents = async () => {
+const exportEvents = async (ids) => {
   try {
-    const response = await fetch('/api/csv/export/events', {
-      headers: {
-        'Authorization': `Bearer ${authStore.user?.token}`
-      }
-    });
-    
-    if (!response.ok) throw new Error('Export failed');
-    
-    const blob = await response.blob();
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `events_${new Date().toISOString().split('T')[0]}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.URL.revokeObjectURL(url);
+    await downloadModuleCsv('/api/csv/export/events', { ids, filePrefix: 'events' });
   } catch (error) {
     console.error('Error exporting events:', error);
     notifications.error(t('common.eventsToastErrorExportingEventsPleaseTry'));
@@ -1583,7 +1494,6 @@ onMounted(() => {
   checkDarkMode();
   initializeView();
   consumeCalendarSyncQuery();
-  void ensureCalendarBusinessHourSet();
   void fetchEventStagesAndColors();
   if (currentView.value === 'kanban') {
     void fetchKanbanEvents();

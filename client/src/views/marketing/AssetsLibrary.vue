@@ -34,6 +34,14 @@
       >
         {{ t('actions.search') }}
       </button>
+      <button
+        type="button"
+        v-if="canExport"
+        class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+        @click="exportModuleCsv('assets')"
+      >
+        {{ t('actions.export') }}
+      </button>
     </div>
 
     <div v-if="loading" class="py-16 text-center text-sm text-gray-500">
@@ -110,6 +118,7 @@ import { useAuthStore } from '@/stores/authRegistry';
 import { useMarketingAssets } from '@/composables/useMarketingAssets';
 import { useNotifications } from '@/composables/useNotifications';
 import { getApiUrlForFetch } from '@/config/apiBase';
+import { exportModuleCsv } from '@/utils/moduleCsvExport';
 import { captureMarketingAssetDeleted, captureMarketingAssetUploaded, captureMarketingModuleVisited } from '@/config/posthogMarketing';
 
 import { confirmAction } from '@/composables/useConfirmAction';
@@ -122,6 +131,7 @@ const { assets, loading, pagination, fetchAssets, uploadAsset, deleteAsset } = u
 
 const canCreate = computed(() => authStore.can('assets', 'create'));
 const canDelete = computed(() => authStore.can('assets', 'delete'));
+const canExport = computed(() => authStore.can('assets', 'exportData'));
 
 const imageAssets = computed(() =>
   assets.value.filter((asset) => String(asset.mimeType || '').startsWith('image/'))

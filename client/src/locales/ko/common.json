@@ -1,4 +1,45 @@
 {
+  "exportStarted": {
+    "message": "내보내기가 시작되었습니다. 곧 다운로드가 시작되며 계속 작업할 수 있습니다.",
+    "description": "CSV export status message"
+  },
+  "exportAlreadyRunning": {
+    "message": "이 모듈의 내보내기가 이미 진행 중입니다.",
+    "description": "CSV export status message"
+  },
+  "exportEmpty": "내보낼 레코드가 없습니다.",
+  "exportQueued": {
+    "message": "대용량 내보내기({count}개 레코드)를 백그라운드에서 준비 중입니다. 준비되면 알려 드립니다.",
+    "description": "CSV export status message"
+  },
+  "exportReady": {
+    "message": "내보내기가 준비되었습니다. 다운로드 중입니다.",
+    "description": "CSV export status message"
+  },
+  "exportFailed": {
+    "message": "내보내기에 실패했습니다. 다시 시도하세요.",
+    "description": "CSV export status message"
+  },
+  "exportPreparing": {
+    "message": "내보내기를 준비하는 중…",
+    "description": "CSV export status message"
+  },
+  "exportExpired": {
+    "message": "이 내보내기는 만료되었습니다. 다시 내보내세요.",
+    "description": "CSV export status message"
+  },
+  "exportDownload": {
+    "message": "CSV 다운로드",
+    "description": "CSV export status message"
+  },
+  "exportPageTitle": {
+    "message": "내보내기",
+    "description": "CSV export status message"
+  },
+  "exportNotFound": {
+    "message": "내보내기를 찾을 수 없습니다.",
+    "description": "CSV export status message"
+  },
   "recordsCount": {
     "message": "{count} record | {count} records",
     "description": "Record list count with ICU pluralization"

@@ -17,6 +17,7 @@ initSentryNode();
 const emailQueueService = require('./services/emailQueueService');
 const inboundEmailQueueService = require('./services/inboundEmailQueueService');
 const importQueueService = require('./services/import/importQueueService');
+const exportQueueService = require('./services/export/exportQueueService');
 const dbConnectionManager = require('./utils/databaseConnectionManager');
 
 let exiting = false;
@@ -86,6 +87,9 @@ async function run() {
 
   importQueueService.startWorker();
   console.log(`[worker] Import CSV worker is running (Bull: ${importQueueService.IMPORT_QUEUE_NAME})`);
+
+  exportQueueService.startWorker();
+  console.log(`[worker] Export CSV worker is running (Bull: ${exportQueueService.EXPORT_QUEUE_NAME})`);
 
   const analyticsQueueService = require('./services/analytics/analyticsQueueService');
   analyticsQueueService.startWorker();
@@ -174,6 +178,11 @@ async function stop(signal) {
     await importQueueService.closeQueue();
   } catch (e) {
     console.error('[worker] import queue close', e.message);
+  }
+  try {
+    await exportQueueService.closeQueue();
+  } catch (e) {
+    console.error('[worker] export queue close', e.message);
   }
   try {
     const analyticsQueueService = require('./services/analytics/analyticsQueueService');

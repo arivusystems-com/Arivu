@@ -133,13 +133,29 @@ async function resolveMatchingRecordIds({
   afterId
 }) {
   const mk = String(moduleKey || '').toLowerCase().trim();
-  const Model = MODEL_BY_KEY[mk]?.();
-  if (!Model) {
-    throw new Error(`Bulk delete by query is not supported for module: ${mk}`);
+  let Model = MODEL_BY_KEY[mk]?.();
+  let query;
+  if (Model) {
+    query = await buildBaseQuery(mk, organizationId, listQuery, user, appKey);
+  } else {
+    const ModuleDefinition = require('../models/ModuleDefinition');
+    const definition = await ModuleDefinition.findOne({ organizationId, key: mk, type: 'custom' })
+      .select('fields')
+      .lean();
+    if (!definition) {
+      throw new Error(`Bulk delete by query is not supported for module: ${mk}`);
+    }
+    const { buildCustomRecordListQuery } = require('../controllers/customModuleRecordController');
+    Model = require('../models/CustomModuleRecord');
+    query = buildCustomRecordListQuery({
+      organizationId,
+      moduleKey: mk,
+      fields: definition.fields,
+      search: listQuery?.search,
+    });
   }
 
   const excluded = new Set((excludedIds || []).map(String));
-  const query = await buildBaseQuery(mk, organizationId, listQuery, user, appKey);
 
   const batchLimit = Number(limit);
   const useBatch = Number.isFinite(batchLimit) && batchLimit > 0;

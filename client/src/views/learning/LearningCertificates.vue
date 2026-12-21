@@ -1,6 +1,16 @@
 <template>
   <div class="mx-auto max-w-6xl">
-    <LearningPageHeader :title="t('learning.certificates')" :subtitle="t('learning.certificatesBlurb')" />
+    <LearningPageHeader :title="t('learning.certificates')" :subtitle="t('learning.certificatesBlurb')">
+      <template v-if="canAdmin" #actions>
+        <button
+          type="button"
+          class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+          @click="exportModuleCsv('learning_certificates', { path: '/api/lms/export/certificates' })"
+        >
+          {{ t('actions.export') }}
+        </button>
+      </template>
+    </LearningPageHeader>
 
     <div v-if="loading" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       <div v-for="i in 3" :key="i" class="h-40 animate-pulse rounded-xl bg-gray-200 dark:bg-gray-800" />
@@ -32,8 +42,11 @@ import { TrophyIcon } from '@heroicons/vue/24/outline';
 import apiClient from '@/utils/apiClient';
 import { formatUserDate } from '@/utils/localeFormat';
 import LearningPageHeader from './components/LearningPageHeader.vue';
+import { useLearningRole } from '@/composables/useLearningRole';
+import { exportModuleCsv } from '@/utils/moduleCsvExport';
 
 const { t } = useI18n();
+const { canAdmin } = useLearningRole();
 const loading = ref(true);
 const rows = ref([]);
 
