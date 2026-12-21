@@ -1,4 +1,4 @@
-import { formatUserDate } from '@/utils/localeFormat';
+import { formatUserDate, getZonedParts, wallTimeToUtc } from '@/utils/localeFormat';
 /**
  * Date filter option groups and helpers for list view date filters.
  * Used by ListView and ModuleList for Quick Filters, Relative, Specific Date, and Data Status.
@@ -88,80 +88,75 @@ export function parseDateFilterValue(value: unknown): DateFilterValue | null {
   return null;
 }
 
-/** Get start and end of today (UTC-like local) */
-export function getTodayRange(): { from: Date; to: Date } {
-  const from = new Date();
-  from.setHours(0, 0, 0, 0);
-  const to = new Date(from);
-  to.setDate(to.getDate() + 1);
-  to.setMilliseconds(-1);
-  return { from, to };
+/** Today's calendar parts in the user's profile time zone (not the browser's). */
+function todayParts(): { year: number; month: number; day: number } {
+  const p = getZonedParts(new Date());
+  if (p) return p;
+  const d = new Date();
+  return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
 }
 
-/** Get start and end of yesterday (local) */
+/** Start of a calendar day in the profile zone; month/day may overflow (Date.UTC normalizes). */
+function zonedDayStart(year: number, month: number, day: number): Date {
+  return wallTimeToUtc({ year, month, day });
+}
+
+function rangeUntil(from: Date, nextFrom: Date): { from: Date; to: Date } {
+  return { from, to: new Date(nextFrom.getTime() - 1) };
+}
+
+/** Get start and end of today (profile time zone) */
+export function getTodayRange(): { from: Date; to: Date } {
+  const { year, month, day } = todayParts();
+  return rangeUntil(zonedDayStart(year, month, day), zonedDayStart(year, month, day + 1));
+}
+
+/** Get start and end of yesterday (profile time zone) */
 export function getYesterdayRange(): { from: Date; to: Date } {
-  const { from: todayStart } = getTodayRange();
-  const from = new Date(todayStart);
-  from.setDate(from.getDate() - 1);
-  const to = new Date(todayStart);
-  to.setMilliseconds(-1);
-  return { from, to };
+  const { year, month, day } = todayParts();
+  return rangeUntil(zonedDayStart(year, month, day - 1), zonedDayStart(year, month, day));
 }
 
 /** Get start and end of this week (Sun–Sat) */
 export function getThisWeekRange(): { from: Date; to: Date } {
-  const now = new Date();
-  const day = now.getDay();
-  const from = new Date(now);
-  from.setDate(now.getDate() - day);
-  from.setHours(0, 0, 0, 0);
-  const to = new Date(from);
-  to.setDate(from.getDate() + 7);
-  to.setMilliseconds(-1);
-  return { from, to };
+  const { year, month, day } = todayParts();
+  const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  return rangeUntil(
+    zonedDayStart(year, month, day - weekday),
+    zonedDayStart(year, month, day - weekday + 7)
+  );
 }
 
 /** Get start and end of this month */
 export function getThisMonthRange(): { from: Date; to: Date } {
-  const now = new Date();
-  const from = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-  const to = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
-  return { from, to };
+  const { year, month } = todayParts();
+  return rangeUntil(zonedDayStart(year, month, 1), zonedDayStart(year, month + 1, 1));
 }
 
 /** Get start and end of this quarter */
 export function getThisQuarterRange(): { from: Date; to: Date } {
-  const now = new Date();
-  const q = Math.floor(now.getMonth() / 3) + 1;
-  const from = new Date(now.getFullYear(), (q - 1) * 3, 1, 0, 0, 0, 0);
-  const to = new Date(now.getFullYear(), q * 3, 0, 23, 59, 59, 999);
-  return { from, to };
+  const { year, month } = todayParts();
+  const qStart = Math.floor((month - 1) / 3) * 3 + 1;
+  return rangeUntil(zonedDayStart(year, qStart, 1), zonedDayStart(year, qStart + 3, 1));
 }
 
 /** Get start and end of this year */
 export function getThisYearRange(): { from: Date; to: Date } {
-  const now = new Date();
-  const from = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0);
-  const to = new Date(now.getFullYear(), 11, 31, 23, 59, 59, 999);
-  return { from, to };
+  const { year } = todayParts();
+  return rangeUntil(zonedDayStart(year, 1, 1), zonedDayStart(year + 1, 1, 1));
 }
 
 function sameCalendarDay(aIso: string | undefined, b: Date): boolean {
   if (!aIso) return false;
-  const a = new Date(aIso);
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
+  const a = getZonedParts(aIso);
+  const c = getZonedParts(b);
+  return !!a && !!c && a.year === c.year && a.month === c.month && a.day === c.day;
 }
 
-/** Start of tomorrow (local) — used with server `after` ($gte start-of-day of date). */
+/** Start of tomorrow (profile time zone) — used with server `after` ($gte start-of-day of date). */
 export function getTomorrowStart(): Date {
-  const { from: todayStart } = getTodayRange();
-  const tomorrow = new Date(todayStart);
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  return tomorrow;
+  const { year, month, day } = todayParts();
+  return zonedDayStart(year, month, day + 1);
 }
 
 /**

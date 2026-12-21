@@ -7,6 +7,7 @@
 const Organization = require('../models/Organization');
 const dbConnectionManager = require('./databaseConnectionManager');
 const { runWithTenantContext } = require('./tenantContext');
+const { resolveTimeZone, runWithTimeZone } = require('./timeZone');
 
 /**
  * @param {string|import('mongoose').Types.ObjectId} organizationId
@@ -17,27 +18,29 @@ async function runWithOrganizationTenantContext(organizationId, fn) {
     throw new Error('organizationId is required for tenant context');
   }
 
-  const organization = await Organization.findById(organizationId).select('database').lean();
+  const organization = await Organization.findById(organizationId).select('database settings.timeZone').lean();
   const dbName = organization?.database?.name;
   const initialized = organization?.database?.initialized;
 
-  if (!dbName || !initialized) {
-    return fn();
-  }
+  return runWithTimeZone(resolveTimeZone(null, organization), async () => {
+    if (!dbName || !initialized) {
+      return fn();
+    }
 
-  const connection = await dbConnectionManager.getOrganizationConnection(dbName);
-  if (connection.readyState !== 1 && typeof connection.asPromise === 'function') {
-    await connection.asPromise();
-  }
+    const connection = await dbConnectionManager.getOrganizationConnection(dbName);
+    if (connection.readyState !== 1 && typeof connection.asPromise === 'function') {
+      await connection.asPromise();
+    }
 
-  return runWithTenantContext(
-    {
-      organizationId,
-      connection,
-      databaseName: dbName
-    },
-    fn
-  );
+    return runWithTenantContext(
+      {
+        organizationId,
+        connection,
+        databaseName: dbName
+      },
+      fn
+    );
+  });
 }
 
 module.exports = {

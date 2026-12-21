@@ -6,6 +6,7 @@ const Event = require('../models/Event');
 const Deal = require('../models/Deal');
 const RelationshipInstance = require('../models/RelationshipInstance');
 const { assignResolvedSource } = require('./sourceResolver');
+const { logRecordActivity } = require('../utils/recordActivityLogger');
 const {
   loadDealsPipelineSettings,
   resolveStageByKey,
@@ -18,6 +19,7 @@ const {
   shouldAutoCreateOnDelay
 } = require('../utils/playbookTriggerUtils');
 const { evaluateCustomPlaybookExitCriteria } = require('../utils/playbookExitCriteriaEvaluator');
+const { isOpenDealStatus } = require('../constants/dealStatus');
 
 const TASK_COMPLETED_STATUSES = new Set(['completed', 'done', 'closed', 'complete']);
 const EVENT_ACTION_TYPES = new Set(['event', 'meeting']);
@@ -260,12 +262,12 @@ async function maybeAutoAdvanceDealFromPlaybook(deal, resolvedPlaybook, pipeline
     changedBy: options.actorId || null
   });
 
-  if (!Array.isArray(deal.activityLogs)) {
-    deal.activityLogs = [];
-  }
-  deal.activityLogs.push({
-    user: 'System',
-    userId: options.actorId || null,
+  await logRecordActivity({
+    organizationId: deal.organizationId,
+    moduleKey: 'deals',
+    recordId: deal._id,
+    actorId: options.actorId || null,
+    actorName: 'System',
     action: 'playbook auto-advance',
     details: {
       from: previousStage,
@@ -273,8 +275,7 @@ async function maybeAutoAdvanceDealFromPlaybook(deal, resolvedPlaybook, pipeline
       fromStageKey: resolvedPlaybook.stageKey,
       toStageKey: nextStageKey,
       exitCriteriaType: deal.playbookState.exitCriteriaType || null
-    },
-    timestamp: new Date()
+    }
   });
 
   if (options.actorId) {
@@ -289,7 +290,6 @@ async function maybeAutoAdvanceDealFromPlaybook(deal, resolvedPlaybook, pipeline
 
   deal.markModified('stage');
   deal.markModified('stageHistory');
-  deal.markModified('activityLogs');
   deal.markModified('playbookState');
 
   return true;
@@ -457,17 +457,19 @@ async function createPlaybookTask({ deal, action, assigneeId, actorId, dueAt }) 
     status: 'todo',
     priority: 'medium',
     dueDate: dueAt,
-    createdBy: actorId || assigneeId,
-    activityLogs: [{
-      user: 'System',
-      userId: actorId || null,
-      action: 'created',
-      details: { source: 'playbook', actionKey: action.key },
-      timestamp: new Date()
-    }]
+    createdBy: actorId || assigneeId
   };
   assignResolvedSource(taskPayload, 'automation');
   const task = await Task.create(taskPayload);
+  await logRecordActivity({
+    organizationId: deal.organizationId,
+    moduleKey: 'tasks',
+    recordId: task._id,
+    actorId: actorId || null,
+    actorName: 'System',
+    action: 'created',
+    details: { source: 'playbook', actionKey: action.key }
+  });
 
   try {
     await ensureTaskDealRelationshipLink({
@@ -773,9 +775,46 @@ async function autoCreateUnblockedPlaybookActivities({
   };
 }
 
+async function cancelPlaybookJobsForDeal(deal, reason) {
+  try {
+    const { cancelPendingPlaybookDelayJobsForDeal } = require('./playbookSchedulingService');
+    const { cancelPendingPlaybookAlertJobsForDeal } = require('./playbookAlertSchedulingService');
+    await cancelPendingPlaybookDelayJobsForDeal(deal.organizationId, deal._id, { reason });
+    await cancelPendingPlaybookAlertJobsForDeal(deal.organizationId, deal._id, { reason });
+  } catch (scheduleErr) {
+    console.error('[playbookExecutionService] cancel playbook jobs failed:', scheduleErr?.message || scheduleErr);
+  }
+}
+
+// Closed deals keep completed actions for history; unfinished actions are dropped.
+async function clearPendingPlaybookForClosedDeal(deal) {
+  const actions = Array.isArray(deal.playbookState?.actions) ? deal.playbookState.actions : [];
+  const completedActions = actions.filter((action) => action.status === 'completed');
+  if (completedActions.length === actions.length) {
+    return false;
+  }
+
+  const executionLog = Array.isArray(deal.playbookState?.executionLog)
+    ? deal.playbookState.executionLog
+    : [];
+  if (completedActions.length) {
+    deal.playbookState.actions = completedActions;
+    deal.playbookState.exitCriteriaMet = true;
+  } else {
+    deal.playbookState = executionLog.length ? { executionLog } : null;
+  }
+  deal.markModified('playbookState');
+  await cancelPlaybookJobsForDeal(deal, 'deal_closed');
+  return true;
+}
+
 async function reconcilePlaybookForDeal(deal, options = {}) {
   if (!deal?.playbookState?.actions?.length) {
     return false;
+  }
+
+  if (!isOpenDealStatus(deal.status)) {
+    return clearPendingPlaybookForClosedDeal(deal);
   }
 
   const organizationId = deal.organizationId;
@@ -929,6 +968,11 @@ async function refreshPlaybookStatesForDealList(deals, organizationId, options =
 async function executePlaybookForDeal(deal, options = {}) {
   if (!deal) return null;
 
+  if (!isOpenDealStatus(deal.status)) {
+    await clearPendingPlaybookForClosedDeal(deal);
+    return deal.playbookState;
+  }
+
   const organizationId = deal.organizationId;
   const pipelineSettings = options.pipelineSettings
     || await loadDealsPipelineSettings(organizationId);
@@ -945,22 +989,7 @@ async function executePlaybookForDeal(deal, options = {}) {
       : [];
     deal.playbookState = priorLog.length ? { executionLog: priorLog } : null;
     deal.markModified('playbookState');
-    try {
-      const { cancelPendingPlaybookDelayJobsForDeal } = require('./playbookSchedulingService');
-      const { cancelPendingPlaybookAlertJobsForDeal } = require('./playbookAlertSchedulingService');
-      await cancelPendingPlaybookDelayJobsForDeal(
-        deal.organizationId,
-        deal._id,
-        { reason: 'playbook_disabled' }
-      );
-      await cancelPendingPlaybookAlertJobsForDeal(
-        deal.organizationId,
-        deal._id,
-        { reason: 'playbook_disabled' }
-      );
-    } catch (scheduleErr) {
-      console.error('[playbookExecutionService] cancel playbook jobs failed:', scheduleErr?.message || scheduleErr);
-    }
+    await cancelPlaybookJobsForDeal(deal, 'playbook_disabled');
     return deal.playbookState;
   }
 
@@ -1100,6 +1129,23 @@ async function refreshPlaybookStateFromActivities(deal) {
   return reconcilePlaybookForDeal(deal);
 }
 
+async function getIncompleteRequiredPlaybookActions(deal) {
+  const playbookState = deal?.playbookState;
+  if (!Array.isArray(playbookState?.actions) || playbookState.exitCriteriaMet === true) {
+    return [];
+  }
+
+  const incomplete = [];
+  for (const action of playbookState.actions) {
+    if (action.required === false || action.status === 'completed') continue;
+    const synced = await syncActionStatusFromActivity(action, deal.organizationId);
+    if (synced?.status !== 'completed') {
+      incomplete.push(action);
+    }
+  }
+  return incomplete;
+}
+
 module.exports = {
   TASK_COMPLETED_STATUSES,
   EVENT_ACTION_TYPES,
@@ -1121,6 +1167,7 @@ module.exports = {
   maybeAutoAdvanceDealFromPlaybook,
   autoCreateUnblockedPlaybookActivities,
   reconcilePlaybookForDeal,
+  getIncompleteRequiredPlaybookActions,
   buildPlaybookStateForStage,
   executePlaybookForDeal,
   updatePlaybookActionStatus,

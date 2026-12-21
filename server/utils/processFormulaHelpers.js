@@ -6,6 +6,7 @@
  */
 
 const crypto = require('crypto');
+const { toZoned, addCalendar, startOfDay: zonedStartOfDay } = require('./timeZone');
 
 function isNull(v) {
   return v === null || v === undefined;
@@ -44,17 +45,13 @@ function parseDate(v) {
 
 function startOfDay(d) {
   if (!(d instanceof Date) || Number.isNaN(d.getTime())) return null;
-  const x = new Date(d.getTime());
-  x.setHours(0, 0, 0, 0);
-  return x;
+  return zonedStartOfDay(d);
 }
 
 function addCalendarDays(date, days) {
   const d = parseDate(date);
   if (!d) return null;
-  const n = toNum(days);
-  d.setDate(d.getDate() + (Number.isFinite(n) ? n : 0));
-  return d;
+  return addCalendar(d, toNum(days), 'days');
 }
 
 function addWeekdays(date, days) {
@@ -62,32 +59,28 @@ function addWeekdays(date, days) {
   if (!d) return null;
   let remaining = Math.trunc(toNum(days) || 0);
   if (!Number.isFinite(remaining)) return d;
+  let dt = toZoned(d);
   // Cap runaway loops (customer typos with huge day counts)
   if (Math.abs(remaining) > 36600) remaining = remaining > 0 ? 36600 : -36600;
   const step = remaining >= 0 ? 1 : -1;
   remaining = Math.abs(remaining);
   while (remaining > 0) {
-    d.setDate(d.getDate() + step);
-    const wd = d.getDay();
-    if (wd !== 0 && wd !== 6) remaining -= 1;
+    dt = dt.plus({ days: step });
+    if (dt.weekday <= 5) remaining -= 1;
   }
-  return d;
+  return dt.toJSDate();
 }
 
 function addMonths(date, months) {
   const d = parseDate(date);
   if (!d) return null;
-  const n = toNum(months);
-  d.setMonth(d.getMonth() + (Number.isFinite(n) ? n : 0));
-  return d;
+  return addCalendar(d, toNum(months), 'months');
 }
 
 function addYears(date, years) {
   const d = parseDate(date);
   if (!d) return null;
-  const n = toNum(years);
-  d.setFullYear(d.getFullYear() + (Number.isFinite(n) ? n : 0));
-  return d;
+  return addCalendar(d, toNum(years), 'years');
 }
 
 function addMinutes(date, minutes) {
@@ -111,14 +104,13 @@ function weekdayCountBetween(a, b) {
     sign = -1;
   }
   let count = 0;
-  const cur = new Date(from.getTime());
+  let cur = toZoned(from);
   // Cap iteration (~100 years)
   let guard = 0;
-  while (cur < to && guard < 36600) {
-    cur.setDate(cur.getDate() + 1);
+  while (cur.toJSDate() < to && guard < 36600) {
+    cur = cur.plus({ days: 1 });
     guard += 1;
-    const wd = cur.getDay();
-    if (wd !== 0 && wd !== 6) count += 1;
+    if (cur.weekday <= 5) count += 1;
   }
   return count * sign;
 }
@@ -126,20 +118,21 @@ function weekdayCountBetween(a, b) {
 function formatDateToken(date, format) {
   const d = parseDate(date);
   if (!d) return '';
+  const z = toZoned(d);
   const pad = (n, len = 2) => String(n).padStart(len, '0');
   const map = {
-    YYYY: String(d.getFullYear()),
-    YY: String(d.getFullYear()).slice(-2),
-    MM: pad(d.getMonth() + 1),
-    M: String(d.getMonth() + 1),
-    DD: pad(d.getDate()),
-    D: String(d.getDate()),
-    HH: pad(d.getHours()),
-    H: String(d.getHours()),
-    mm: pad(d.getMinutes()),
-    m: String(d.getMinutes()),
-    ss: pad(d.getSeconds()),
-    s: String(d.getSeconds())
+    YYYY: String(z.year),
+    YY: String(z.year).slice(-2),
+    MM: pad(z.month),
+    M: String(z.month),
+    DD: pad(z.day),
+    D: String(z.day),
+    HH: pad(z.hour),
+    H: String(z.hour),
+    mm: pad(z.minute),
+    m: String(z.minute),
+    ss: pad(z.second),
+    s: String(z.second)
   };
   let out = String(format || 'YYYY-MM-DD');
   // Replace longer tokens first
@@ -244,21 +237,21 @@ const HELPERS = {
   },
   day_of_date: (date) => {
     const d = parseDate(date);
-    return d ? d.getDate() : null;
+    return d ? toZoned(d).day : null;
   },
   date_format: (date, format) => formatDateToken(date, format),
   now: () => new Date().toISOString(),
   month: (date) => {
     const d = parseDate(date);
-    return d ? d.getMonth() + 1 : null;
+    return d ? toZoned(d).month : null;
   },
   year: (date) => {
     const d = parseDate(date);
-    return d ? d.getFullYear() : null;
+    return d ? toZoned(d).year : null;
   },
   weekday: (date) => {
     const d = parseDate(date);
-    return d ? d.getDay() : null;
+    return d ? toZoned(d).weekday % 7 : null;
   },
 
   // —— Math ——

@@ -4,6 +4,7 @@
 const People = require('../models/People');
 const Organization = require('../models/Organization');
 const emailService = require('./emailService');
+const { formatDate } = require('../utils/timeZone');
 const { getPurchaseReturn } = require('./procurementService');
 const { PR_STATUSES } = require('../constants/procurementLifecycle');
 
@@ -91,7 +92,7 @@ function buildEmailHtml({ pr, message, vendorName }) {
     pr.purchaseReturnNumber ? `<strong>PR #:</strong> ${pr.purchaseReturnNumber}` : '',
     pr.subject ? `<strong>Subject:</strong> ${pr.subject}` : '',
     pr.returnDate
-      ? `<strong>Return date:</strong> ${new Date(pr.returnDate).toLocaleDateString()}`
+      ? `<strong>Return date:</strong> ${formatDate(pr.returnDate)}`
       : '',
     pr.returnReason ? `<strong>Reason:</strong> ${pr.returnReason}` : ''
   ]

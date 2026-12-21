@@ -37,41 +37,14 @@ function isDealEngagementAction(action) {
  * @returns {{ lastActivityDate: Date|null, lastActivityAction: string|null }}
  */
 function resolveDealLastActivity(record) {
-  const logs = Array.isArray(record?.activityLogs) ? record.activityLogs : [];
-  let bestTs = null;
-  let bestAction = null;
-
-  for (const log of logs) {
-    if (!isDealEngagementAction(log?.action)) continue;
-    const ts = log?.timestamp ? new Date(log.timestamp).getTime() : NaN;
-    if (!Number.isFinite(ts)) continue;
-    if (bestTs == null || ts > bestTs) {
-      bestTs = ts;
-      bestAction = typeof log.action === 'string' ? log.action : null;
-    }
-  }
-
   const storedTs = record?.lastActivityDate
     ? new Date(record.lastActivityDate).getTime()
     : NaN;
 
-  if (bestTs != null) {
-    if (Number.isFinite(storedTs) && storedTs > bestTs) {
-      return {
-        lastActivityDate: new Date(storedTs),
-        lastActivityAction: bestAction,
-      };
-    }
-    return {
-      lastActivityDate: new Date(bestTs),
-      lastActivityAction: bestAction,
-    };
-  }
-
   if (Number.isFinite(storedTs)) {
     return {
       lastActivityDate: new Date(storedTs),
-      lastActivityAction: null,
+      lastActivityAction: record?.lastActivityAction || null,
     };
   }
 

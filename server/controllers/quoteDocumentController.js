@@ -8,6 +8,7 @@ const { listQuoteSections } = require('../services/quoteSectionService');
 const { writeQuoteActivity } = require('../services/quoteActivityService');
 const { getQuoteBranding } = require('../services/quoteBrandingService');
 const fileStorage = require('../services/fileStorageService');
+const { formatDate } = require('../utils/timeZone');
 
 function safeFilePart(value) {
   return String(value || '')
@@ -175,8 +176,8 @@ function renderQuotePdf({ quote, lines, sections = [], watermark = null, brandin
       const top = Math.max(headerBlockBottom + 8, p.top + (companyName ? 44 : 30));
       const leftColX = p.left;
       const rightColX = p.left + Math.min(320, Math.floor(p.width / 2));
-      const quoteDateStr = quote.quoteDate ? new Date(quote.quoteDate).toLocaleDateString() : '—';
-      const validUntilStr = quote.validUntil ? new Date(quote.validUntil).toLocaleDateString() : '—';
+      const quoteDateStr = quote.quoteDate ? formatDate(quote.quoteDate) : '—';
+      const validUntilStr = quote.validUntil ? formatDate(quote.validUntil) : '—';
 
       doc.text(`Quote #: ${quote.quoteNumber || quote._id}`, leftColX, top);
       doc.text(`Revision: ${quote.revisionNumber || 1}`, leftColX, top + 14);

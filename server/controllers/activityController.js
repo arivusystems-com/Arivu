@@ -13,6 +13,8 @@ const { resolvePeopleAppContext } = require('../utils/peopleAppContextResolver')
 const { resolveActivities, normalizeActivity } = require('../utils/activityResolver');
 const People = require('../models/People');
 const Organization = require('../models/Organization');
+const { getRecordActivityLogs } = require('../utils/recordActivityLogger');
+const { findTenantAccessibleCrmOrganization } = require('../utils/crmOrganizationAccess');
 const { performance } = require('perf_hooks');
 
 const formatServerTiming = (timings) => {
@@ -51,19 +53,13 @@ exports.getEntityActivities = async (req, res) => {
       });
     }
 
-    let rawActivities = [];
     const dbStartedAt = performance.now();
-    const entityQuery = et === 'person'
-      ? People.findOne({
+    const entityRecord = et === 'person'
+      ? await People.exists({
         _id: entityId,
         organizationId: req.user.organizationId
-      }).select('activityLogs').lean()
-      : Organization.findOne({
-        _id: entityId,
-        organizationId: req.user.organizationId,
-        isTenant: false
-      }).select('activityLogs').lean();
-    const entityRecord = await entityQuery;
+      })
+      : await findTenantAccessibleCrmOrganization(req.user.organizationId, entityId);
     timings.push({ name: 'db', duration: performance.now() - dbStartedAt, description: 'Activity entity lookup' });
 
     if (!entityRecord) {
@@ -72,7 +68,11 @@ exports.getEntityActivities = async (req, res) => {
         message: et === 'person' ? 'Person not found.' : 'Organization not found.'
       });
     }
-    rawActivities = entityRecord.activityLogs || [];
+    const rawActivities = await getRecordActivityLogs({
+      organizationId: req.user.organizationId,
+      moduleKey: et === 'person' ? 'people' : 'organizations',
+      recordId: entityRecord._id
+    });
 
     // Get enabled apps for the organization
     const appStartedAt = performance.now();

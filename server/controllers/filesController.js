@@ -12,6 +12,7 @@
 const { resolvePeopleAppContext } = require('../utils/peopleAppContextResolver');
 const { resolveFiles, normalizeFile } = require('../utils/filesResolver');
 const People = require('../models/People');
+const { logRecordActivity } = require('../utils/recordActivityLogger');
 const PersonFileAttachment = require('../models/PersonFileAttachment');
 const Organization = require('../models/Organization');
 const User = require('../models/User');
@@ -259,26 +260,24 @@ exports.uploadFile = async (req, res) => {
       appContext: appContextResult.appKey
     });
 
-    await People.updateOne(
-      { _id: entityId, organizationId: req.user.organizationId, deletedAt: null },
-      {
-        $push: {
-          activityLogs: {
-            user: userName,
-            userId: req.user._id,
-            action: 'uploaded a file',
-            details: {
-              appKey: appContextResult.appKey,
-              fileName: req.file.originalname,
-              fileSize: req.file.size,
-              fileType: req.file.mimetype
-            },
-            appContext: appContextResult.appKey,
-            timestamp: new Date()
-          }
-        }
-      }
-    );
+    if (await People.exists({ _id: entityId, organizationId: req.user.organizationId, deletedAt: null })) {
+      await logRecordActivity({
+        organizationId: req.user.organizationId,
+        moduleKey: 'people',
+        recordId: entityId,
+        actorId: req.user._id,
+        actorName: userName,
+        action: 'uploaded a file',
+        details: {
+          appKey: appContextResult.appKey,
+          fileName: req.file.originalname,
+          fileSize: req.file.size,
+          fileType: req.file.mimetype,
+          appContext: appContextResult.appKey
+        },
+        timestamp: new Date()
+      });
+    }
 
     const newFile = doc.toObject ? doc.toObject() : doc;
     const normalizedFile = normalizeFile(newFile);

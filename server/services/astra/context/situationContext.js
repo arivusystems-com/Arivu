@@ -10,6 +10,8 @@
 
 const { getRecordContext } = require('../../recordContextService');
 const { resolveModel, getModule, recordPathFor } = require('../tools/moduleCatalog');
+const { getRecordActivityLogs } = require('../../../utils/recordActivityLogger');
+
 const { expandRelatedRecords } = require('./expandRelatedRecords');
 
 const APP_KEY_BY_MODULE = Object.freeze({
@@ -140,57 +142,14 @@ function compactActivity(entry, source) {
 }
 
 async function loadNativeActivityLogs(moduleKey, recordId, organizationId, deps = {}, limit = 12) {
-  const model = resolveModel(moduleKey, deps);
-  if (!model || typeof model.findOne !== 'function') return [];
   try {
-    // Prefer tenant-scoped, then fall back without org filter (some embeds omit it in query edge cases).
-    let row = null;
-    try {
-      let q = model.findOne({ _id: recordId, organizationId, deletedAt: null }).select('activityLogs email first_name last_name name');
-      if (q && typeof q.lean === 'function') q = q.lean();
-      row = await q;
-    } catch {
-      row = null;
-    }
-    if (!row) {
-      let q2 = model.findOne({ _id: recordId, deletedAt: null }).select('activityLogs');
-      if (q2 && typeof q2.lean === 'function') q2 = q2.lean();
-      row = await q2;
-    }
-    const logs = Array.isArray(row?.activityLogs) ? row.activityLogs : [];
+    const logs = await getRecordActivityLogs({ organizationId, moduleKey, recordId, limit });
     return logs
-      .slice()
-      .sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0))
-      .slice(0, limit)
+      .reverse()
       .map((e) => compactActivity({
         ...e,
         message: e.message || e.action || '',
       }, moduleKey));
-  } catch {
-    return [];
-  }
-}
-
-async function loadRecordActivityCollection(moduleKey, recordId, organizationId, deps = {}, limit = 16) {
-  try {
-    const RecordActivity = deps?.models?.RecordActivity || require('../../../models/RecordActivity');
-    // Schema stores recordId as String (see RecordActivity model).
-    const rows = await RecordActivity.find({
-      organizationId,
-      moduleKey,
-      recordId: String(recordId),
-      type: 'activity',
-    })
-      .sort({ createdAt: -1 })
-      .limit(limit)
-      .select('action message details createdAt type content')
-      .lean();
-    return (rows || []).map((r) => compactActivity({
-      timestamp: r.createdAt,
-      action: r.action || r.type || 'activity',
-      message: r.message || r.content || r.action || '',
-      details: r.details,
-    }, moduleKey));
   } catch {
     return [];
   }
@@ -305,6 +264,29 @@ function isClosedDeal(row) {
   return /won|lost|closed/i.test(String(row?.status || ''));
 }
 
+async function isFocusClosed(moduleKey, record, organizationId) {
+  if (!record || !Object.keys(record).length) return false;
+  try {
+    const { isLifecycleClosed } = require('../../closedRecordsService');
+    if (await isLifecycleClosed(moduleKey, record, { organizationId })) return true;
+  } catch {
+    /* config unavailable — fall back to status text */
+  }
+  return moduleKey === 'deals' ? isClosedDeal({ status: `${record.stage || ''} ${record.status || ''}` }) : false;
+}
+
+/** `moduleKey:id` reference used for read-time permission checks. */
+function refOf(row) {
+  return `${String(row?.moduleKey || '').toLowerCase()}:${String(row?.id || '')}`;
+}
+
+function outcomeOf(record) {
+  const text = `${record?.stage || ''} ${record?.status || ''}`;
+  if (/\bwon\b/i.test(text)) return 'won';
+  if (/\blost\b/i.test(text)) return 'lost';
+  return null;
+}
+
 function focusRow(focus) {
   if (!focus) return null;
   return {
@@ -344,8 +326,12 @@ function deriveSignals(focus, related, activities, communications) {
   const quietDays = daysSince(recentActivity?.at || recentEmail?.at);
   const dueMs = focus?.dueDate ? new Date(focus.dueDate).getTime() : NaN;
   return {
+    focusId: focus?.id ? String(focus.id) : null,
     focusTitle: focus?.title || focus?.name || 'this record',
     focusModule,
+    focusClosed: Boolean(focus?.closed),
+    focusOutcome: focus?.outcome || null,
+    focusUpdatedAt: focus?.updatedAt || null,
     focusStatus: focus?.status || null,
     focusStage: focus?.stage || null,
     focusDueDate: focus?.dueDate || null,
@@ -384,10 +370,13 @@ function derivePracticalSuggestionCards(signals) {
   /** @type {Array<{ id: string, title: string, prompt: string, rationale: string, priority: number, risk: string, iconKey: string }>} */
   const items = [];
 
+  const closed = Boolean(signals.focusClosed);
+  const focusRef = signals.focusId ? [refOf({ moduleKey, id: signals.focusId })] : [];
   const push = (item) => {
     if (!item?.prompt || !item?.title) return;
     if (items.some((x) => x.prompt === item.prompt || x.id === item.id)) return;
-    items.push(item);
+    const refs = [...new Set([...focusRef, ...(item.refRecordIds || [])])];
+    items.push({ ...item, refRecordIds: refs });
   };
 
   if (moduleKey === 'tasks' && !isDoneStatus(signals.focusStatus)) {
@@ -446,7 +435,68 @@ function derivePracticalSuggestionCards(signals) {
     });
   }
 
-  if (moduleKey === 'deals') {
+  if (moduleKey === 'cases' && closed) {
+    push({
+      id: 'closed-case-csat',
+      title: `Check satisfaction on ${shortLabel(name, 24)}`,
+      prompt: `Case "${name}" is closed. Draft a short customer satisfaction follow-up confirming the issue is resolved.`,
+      rationale: `Case closed${signals.focusStatus ? ` (${signals.focusStatus})` : ''} — confirm the customer is happy.`,
+      priority: 108,
+      risk: 'write',
+      iconKey: 'ticket',
+    });
+  }
+
+  if (moduleKey === 'deals' && closed && signals.focusOutcome === 'won') {
+    push({
+      id: 'won-handoff',
+      title: `Kick off onboarding for ${shortLabel(name, 24)}`,
+      prompt: `Deal "${name}" is Closed Won. Create a handoff/onboarding plan using related contacts, quotes, and recent activity.`,
+      rationale: 'Deal won — a clean handoff protects the relationship.',
+      priority: 110,
+      risk: 'read',
+      iconKey: 'briefcase',
+    });
+    push({
+      id: 'won-thanks',
+      title: `Thank ${partyName} for the win`,
+      prompt: `Draft a short thank-you email for closing deal "${name}" and outline the next steps for onboarding.`,
+      rationale: 'Deal won — confirm next steps with the customer.',
+      priority: 100,
+      risk: 'write',
+      iconKey: 'envelope',
+    });
+    push({
+      id: 'won-renewal',
+      title: `Plan renewal for ${shortLabel(name, 24)}`,
+      prompt: `Deal "${name}" is Closed Won. Recommend a renewal or upsell follow-up date and create a task for it.`,
+      rationale: 'Set the next commercial touchpoint early.',
+      priority: 90,
+      risk: 'write',
+      iconKey: 'task',
+    });
+  } else if (moduleKey === 'deals' && closed && signals.focusOutcome === 'lost') {
+    push({
+      id: 'lost-reason',
+      title: `Record loss reason for ${shortLabel(name, 24)}`,
+      prompt: `Deal "${name}" is Closed Lost. Summarize the likely loss reason from activity and emails, and draft a note for the record.`,
+      rationale: 'Deal lost — capture why while it is fresh.',
+      priority: 110,
+      risk: 'write',
+      iconKey: 'briefcase',
+    });
+    push({
+      id: 'lost-reengage',
+      title: `Set re-engage date for ${partyName}`,
+      prompt: `Deal "${name}" is Closed Lost. Recommend a sensible re-engagement date and create a follow-up task.`,
+      rationale: 'Keep the door open for a future opportunity.',
+      priority: 88,
+      risk: 'write',
+      iconKey: 'task',
+    });
+  }
+
+  if (moduleKey === 'deals' && !closed) {
     const stage = signals.focusStage || signals.focusStatus || 'open';
     push({
       id: 'focus-deal',
@@ -471,6 +521,7 @@ function derivePracticalSuggestionCards(signals) {
         title: `Email ${partyName} about ${label}`,
         prompt: `Draft an email about the expired quote "${q.title}"${num} on ${name}. Reference the quote, propose revising or renewing it, and suggest a short call.`,
         rationale: 'Quote expired — reopen the conversation before the deal cools.',
+        refRecordIds: [refOf(q)],
         priority: moduleKey === 'quotes' ? 108 : 100,
         risk: 'write',
         iconKey: 'envelope',
@@ -480,6 +531,7 @@ function derivePracticalSuggestionCards(signals) {
         title: `Next step for ${label}`,
         prompt: `Given expired quote "${q.title}"${num} on ${name}, what is the best practical next step — revise, re-send, discount, or close it out?`,
         rationale: 'Decide disposition before pipeline stalls.',
+        refRecordIds: [refOf(q)],
         priority: moduleKey === 'quotes' ? 106 : 96,
         risk: 'read',
         iconKey: 'document',
@@ -497,12 +549,13 @@ function derivePracticalSuggestionCards(signals) {
         title: `Open related deal ${label}`,
         prompt: `What's blocking related deal "${d.title}" while I am on ${name}? Recommend the single best next action.`,
         rationale: d.subtitle || d.stage || d.status || 'Related deal needs a push.',
+        refRecordIds: [refOf(d)],
         priority: 70,
         risk: 'read',
         iconKey: 'briefcase',
       });
     }
-  } else if (moduleKey === 'deals') {
+  } else if (moduleKey === 'deals' && !closed) {
     push({
       id: 'deal-update-focus',
       title: `Update email on ${shortLabel(name, 24)}`,
@@ -523,6 +576,7 @@ function derivePracticalSuggestionCards(signals) {
         title: `Reply on case ${label}`,
         prompt: `Suggest a customer-ready reply for open case "${c.title}" related to ${name}, grounded on recent activity.`,
         rationale: 'Open case still needs a response.',
+        refRecordIds: [refOf(c)],
         priority: 88,
         risk: 'write',
         iconKey: 'ticket',
@@ -541,6 +595,7 @@ function derivePracticalSuggestionCards(signals) {
         title: `Prep for ${label}`,
         prompt: `Help me prepare for "${e.title}" with ${name}. Use related deals, quotes, and recent emails for talking points.`,
         rationale: 'Upcoming conversation — walk in prepared.',
+        refRecordIds: [refOf(e)],
         priority: 86,
         risk: 'read',
         iconKey: 'calendar',
@@ -594,6 +649,7 @@ function derivePracticalSuggestionCards(signals) {
       title: `Check ${shortLabel(org.title, 26)}`,
       prompt: `How does ${org.title} look overall for ${name}? Summarize open deals, quotes, and risks.`,
       rationale: 'Account context behind this contact.',
+      refRecordIds: [refOf(org)],
       priority: 70,
       risk: 'read',
       iconKey: 'building',
@@ -606,34 +662,13 @@ function derivePracticalSuggestionCards(signals) {
         id: `task-${t.id}`,
         title: `Finish: ${shortLabel(t.title, 28)}`,
         prompt: `What's the status of open task "${t.title}" related to ${name}, and what should I do next?`,
-        rationale: 'Open task still on the board.',
+        rationale: closed ? 'Record is closed but this task is still open.' : 'Open task still on the board.',
+        refRecordIds: [refOf(t)],
         priority: 72,
         risk: 'read',
         iconKey: 'task',
       });
     }
-  }
-
-  const signalCount = items.length;
-  if (signalCount === 0) {
-    push({
-      id: 'situation-brief',
-      title: `Situation brief: ${shortLabel(name, 24)}`,
-      prompt: `Summarize the current situation for ${name} using related records, recent emails, and activity. End with the single best next action.`,
-      rationale: 'Full picture before you act.',
-      priority: 65,
-      risk: 'read',
-      iconKey: 'sparkles',
-    });
-    push({
-      id: 'nba',
-      title: `Best next action for ${shortLabel(name, 24)}`,
-      prompt: `What is the single best practical next action for ${name} right now, given related deals, quotes, cases, and recent activity?`,
-      rationale: 'One clear move — not a list dump.',
-      priority: 60,
-      risk: 'read',
-      iconKey: 'bolt',
-    });
   }
 
   items.sort((a, b) => b.priority - a.priority);
@@ -703,6 +738,9 @@ function formatSituationForLlm(situation) {
     const when = Number.isFinite(startMs) && startMs < now.getTime() ? 'past' : 'upcoming';
     const end = f.endDateTime ? ` – ${String(f.endDateTime).slice(0, 16)}` : '';
     lines.push(`FOCUS DATE: ${String(f.startDateTime).slice(0, 16)}${end} (${when})`);
+  }
+  if (f.closed) {
+    lines.push(`FOCUS LIFECYCLE: CLOSED${f.outcome ? ` (${f.outcome.toUpperCase()})` : ''} — do not suggest advancing or pushing this record forward.`);
   }
   if (f.description) lines.push(`FOCUS NOTES: ${String(f.description).slice(0, 280)}`);
   if (f.stage || f.amount != null) {
@@ -886,18 +924,20 @@ async function buildSituationContext(input = {}) {
     endDateTime: focusRecord.endDateTime || null,
     dueDate: focusRecord.dueDate || null,
     description: focusRecord.description || focusRecord.notes || null,
+    closed: await isFocusClosed(moduleKey, focusRecord, organizationId),
+    outcome: outcomeOf(focusRecord),
+    updatedAt: focusRecord.updatedAt ? new Date(focusRecord.updatedAt).toISOString() : null,
   };
 
   const deepRelated = pickRelatedForDeepActivity(related);
-  const [focusEmbedded, focusCollection, communications, ...relatedActivities] = await Promise.all([
-    loadNativeActivityLogs(moduleKey, recordId, organizationId, deps, 12),
-    loadRecordActivityCollection(moduleKey, recordId, organizationId, deps, 16),
+  const [focusEmbedded, communications, ...relatedActivities] = await Promise.all([
+    loadNativeActivityLogs(moduleKey, recordId, organizationId, deps, 16),
     loadCommunications(moduleKey, recordId, organizationId, deps, 10),
     ...deepRelated.map((r) => loadNativeActivityLogs(r.moduleKey, r.id, organizationId, deps, 4)),
   ]);
 
   // Promote email subjects from activity messages when Communication rows are sparse.
-  const activities = [...focusCollection, ...focusEmbedded, ...relatedActivities.flat()]
+  const activities = [...focusEmbedded, ...relatedActivities.flat()]
     .filter((a) => a && (a.message || a.action))
     .sort((a, b) => new Date(b.at || 0) - new Date(a.at || 0))
     .slice(0, 24);

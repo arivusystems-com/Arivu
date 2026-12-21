@@ -27,6 +27,7 @@
  */
 
 const Organization = require('../models/Organization');
+const { logRecordActivity } = require('../utils/recordActivityLogger');
 const { getOrganizationTypesConfig } = require('../utils/tenantMetadata');
 const {
   filterOrganizationSubmitPayloadByTypes,
@@ -210,15 +211,7 @@ exports.create = async (req, res) => {
       // Set createdBy from authenticated user
       createdBy: req.user?._id || null,
       // Default assignedTo to creator if not provided
-      assignedTo: req.user?._id || null,
-      // Add initial activity log for record creation
-      activityLogs: [{
-        user: userName,
-        userId: req.user?._id || null,
-        action: 'created this record',
-        details: { type: 'create' },
-        timestamp: new Date()
-      }]
+      assignedTo: req.user?._id || null
     };
 
     assignResolvedSource(body, 'ui');
@@ -251,6 +244,16 @@ exports.create = async (req, res) => {
     
     // Create organization
     const org = await Organization.create(body);
+    await logRecordActivity({
+      organizationId: req.user.organizationId,
+      moduleKey: 'organizations',
+      recordId: org._id,
+      actorId: req.user?._id || null,
+      actorName: userName,
+      action: 'created this record',
+      details: { type: 'create' },
+      timestamp: new Date()
+    });
 
     // Vendor Catalog: optional payload when creating an Inventory Vendor
     if (Array.isArray(req.body.vendorCatalog) && req.body.vendorCatalog.length > 0) {

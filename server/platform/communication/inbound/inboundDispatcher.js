@@ -25,6 +25,7 @@ const replyToTokenService = require('../../../services/replyToTokenService');
 const { handleInboundEmailForHelpdesk } = require('../../../services/helpdeskChannelIngestionService');
 const { MAX_ATTACHMENT_SIZE_BYTES } = require('../../../models/Communication');
 const { appendCommunicationEvent } = require('../../../services/communicationEventWriter');
+const { logRecordActivity } = require('../../../utils/recordActivityLogger');
 const { resolveMailboxIdForInbound } = require('../../../services/mailboxRoutingService');
 const { runWithOrganizationTenantContext } = require('../../../utils/runWithOrganizationTenant');
 
@@ -235,9 +236,14 @@ async function persistAttachments({ orgId, parsedMessage }) {
 }
 
 async function appendActivityLogForPerson({ orgId, recordId, communicationDoc, parsedMessage }) {
-  const newLog = {
-    user: parsedMessage.fromAddress || 'Unknown',
-    userId: null,
+  const person = await People.exists({ _id: recordId, organizationId: orgId, deletedAt: null });
+  if (!person) return;
+  await logRecordActivity({
+    organizationId: orgId,
+    moduleKey: 'people',
+    recordId: person._id,
+    actorId: null,
+    actorName: parsedMessage.fromAddress || 'Unknown',
     action: 'email_received',
     details: {
       communicationId: communicationDoc._id,
@@ -246,24 +252,7 @@ async function appendActivityLogForPerson({ orgId, recordId, communicationDoc, p
       status: 'delivered'
     },
     timestamp: new Date()
-  };
-  const personForUpdate = await People.findOne(
-    { _id: recordId, organizationId: orgId, deletedAt: null }
-  ).select('activityLogs').lean();
-  if (!personForUpdate) return;
-  if (!Array.isArray(personForUpdate.activityLogs)) {
-    await People.findOneAndUpdate(
-      { _id: recordId, organizationId: orgId, deletedAt: null },
-      { $set: { activityLogs: [newLog] } },
-      { runValidators: false }
-    );
-  } else {
-    await People.findOneAndUpdate(
-      { _id: recordId, organizationId: orgId, deletedAt: null },
-      { $push: { activityLogs: newLog } },
-      { runValidators: false }
-    );
-  }
+  });
 }
 
 /**

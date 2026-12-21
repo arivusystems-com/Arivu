@@ -14,6 +14,7 @@ const User = require('../models/User');
 const mongoose = require('mongoose');
 const { persistMulterUpload } = require('../middleware/uploadMiddleware');
 const { processCommentMentions } = require('../services/commentMentionNotifications');
+const { resolveActivityActorName } = require('../utils/recordActivityLogger');
 
 const MODULES_WITH_NATIVE_ACTIVITY = new Set(['deals', 'tasks']);
 const MODULES_WITH_NATIVE_COMMENTS = new Set(['deals', 'tasks']);
@@ -171,7 +172,7 @@ function normalizeReactionEmoji(value) {
 const { getAppDisplayName } = require('../utils/personProfileComposer');
 
 /**
- * Fallback message for legacy People.activityLogs entries (no `message` field).
+ * Fallback message for People activity entries without a `message` field.
  * @param {Record<string, any>} log
  * @returns {string}
  */
@@ -213,12 +214,6 @@ function peopleEmbeddedActivityMessage(log) {
   return '';
 }
 
-/**
- * Merge embedded People.activityLogs into unified activity events (ModuleRecordPage).
- * @param {Array<Record<string, any>>} events
- * @param {string} recordId
- * @param {import('mongoose').Types.ObjectId} organizationId
- */
 /**
  * Merge embedded Case.activities into unified activity (ModuleRecordPage Activity tab).
  * Case CRUD writes timeline entries here; they are not stored in RecordActivity.
@@ -279,55 +274,6 @@ async function mergeCaseEmbeddedActivities(events, recordId, organizationId) {
   }
 }
 
-async function mergePeopleEmbeddedActivity(events, recordId, organizationId) {
-  const People = require('../models/People');
-  const person = await People.findOne({
-    _id: recordId,
-    organizationId,
-    deletedAt: null
-  })
-    .select('activityLogs')
-    .lean();
-  if (!person || !Array.isArray(person.activityLogs)) return;
-  const userIds = [...new Set(person.activityLogs.map((l) => l.userId).filter(Boolean))];
-  let usersMap = {};
-  if (userIds.length > 0) {
-    const users = await User.find({ _id: { $in: userIds } }).select('firstName lastName username email').lean();
-    usersMap = users.reduce((acc, u) => {
-      acc[u._id.toString()] = u;
-      return acc;
-    }, {});
-  }
-  for (const log of person.activityLogs) {
-    const u = log.userId && usersMap[log.userId.toString()];
-    const actor = u
-      ? `${(u.firstName || '').trim()} ${(u.lastName || '').trim()}`.trim() || u.username || u.email || 'Unknown'
-      : (log.user || 'Unknown');
-    const actorProfile = u
-      ? {
-          _id: u._id?.toString(),
-          firstName: u.firstName,
-          lastName: u.lastName,
-          email: u.email,
-          username: u.username
-        }
-      : null;
-    const message = peopleEmbeddedActivityMessage(log);
-    events.push({
-      id: `people-embedded-${log.timestamp}-${log._id || ''}`,
-      type: 'system',
-      actor,
-      actorProfile,
-      createdAt: log.timestamp ? new Date(log.timestamp).toISOString() : null,
-      payload: {
-        action: log.action || 'updated',
-        message: message || '',
-        details: log.details || {}
-      }
-    });
-  }
-}
-
 /**
  * GET /api/modules/:moduleKey/records/:recordId/activity
  * Returns merged activity logs + comments for the record (all modules).
@@ -346,33 +292,6 @@ exports.getActivity = async (req, res) => {
 
     if (MODULES_WITH_NATIVE_ACTIVITY.has(moduleKey)) {
       if (moduleKey === 'deals') {
-        const deal = await Deal.findOne({
-          _id: recordId,
-          organizationId,
-          deletedAt: null
-        }).select('activityLogs').lean();
-        if (deal && Array.isArray(deal.activityLogs)) {
-          const userIds = [...new Set(deal.activityLogs.map((l) => l.userId).filter(Boolean))];
-          let usersMap = {};
-          if (userIds.length > 0) {
-            const users = await User.find({ _id: { $in: userIds } }).select('firstName lastName username email').lean();
-            usersMap = users.reduce((acc, u) => {
-              acc[u._id.toString()] = u;
-              return acc;
-            }, {});
-          }
-          for (const log of deal.activityLogs) {
-            const user = log.userId && usersMap[log.userId.toString()];
-            const actor = user ? `${(user.firstName || '').trim()} ${(user.lastName || '').trim()}`.trim() || user.username || user.email || 'Unknown' : (log.user || 'Unknown');
-            events.push({
-              id: `activity-${log.timestamp}-${log._id || ''}`,
-              type: 'system',
-              actor: log.user && log.user !== 'Unknown' ? log.user : actor,
-              createdAt: log.timestamp ? new Date(log.timestamp).toISOString() : null,
-              payload: { action: log.action || 'updated', message: log.message || '', details: log.details || {} }
-            });
-          }
-        }
         const comments = await DealComment.find({ dealId: recordId, organizationId })
           .populate('author', 'firstName lastName email username')
           .sort({ createdAt: 1 })
@@ -397,45 +316,6 @@ exports.getActivity = async (req, res) => {
           });
         }
       } else if (moduleKey === 'tasks') {
-        const task = await Task.findOne({
-          _id: recordId,
-          organizationId,
-          deletedAt: null
-        })
-          .populate('activityLogs.userId', 'firstName lastName username email')
-          .select('activityLogs createdAt updatedAt createdBy')
-          .lean();
-        if (task) {
-          const getUserName = (u) => {
-            if (!u) return 'System';
-            if (typeof u === 'string') return u;
-            const name = [(u.firstName || ''), (u.lastName || '')].filter(Boolean).join(' ').trim();
-            return name || u.username || u.email || 'User';
-          };
-          const logs = (task.activityLogs || []).map((entry) => ({
-            timestamp: entry.timestamp || task.updatedAt || task.createdAt,
-            user: getUserName(entry.userId),
-            action: entry.action || 'updated',
-            details: entry.details || {}
-          }));
-          if (logs.length === 0 && task.createdAt) {
-            logs.push({
-              timestamp: task.createdAt,
-              user: getUserName(task.createdBy),
-              action: 'created',
-              details: {}
-            });
-          }
-          for (const log of logs) {
-            events.push({
-              id: `activity-${log.timestamp}-${Math.random()}`,
-              type: 'system',
-              actor: log.user,
-              createdAt: log.timestamp ? new Date(log.timestamp).toISOString() : null,
-              payload: { action: log.action, message: '', details: log.details }
-            });
-          }
-        }
         const comments = await TaskComment.find({ taskId: recordId, organizationId })
           .populate('author', 'firstName lastName email username')
           .sort({ createdAt: 1 })
@@ -460,23 +340,17 @@ exports.getActivity = async (req, res) => {
           });
         }
       }
-    } else {
-      const generic = await RecordActivity.find({
-        organizationId,
-        moduleKey,
-        recordId: new mongoose.Types.ObjectId(recordId)
-      })
+    }
+    {
+      const genericQuery = { organizationId, moduleKey, recordId: String(recordId) };
+      if (MODULES_WITH_NATIVE_ACTIVITY.has(moduleKey)) genericQuery.type = 'activity';
+      const generic = await RecordActivity.find(genericQuery)
         .populate('author', 'firstName lastName email username')
         .sort({ createdAt: 1 })
         .lean();
       for (const entry of generic) {
         const author = entry.author;
-        const actorLabel = entry.details?.actorLabel;
-        const actorDisplay = actorLabel === 'customer'
-          ? 'Customer'
-          : author
-            ? `${(author.firstName || '').trim()} ${(author.lastName || '').trim()}`.trim() || author.username || author.email
-            : 'Unknown';
+        const actorDisplay = resolveActivityActorName(entry);
         const actorProfile = author ? {
           _id: author._id?.toString(),
           firstName: author.firstName,
@@ -491,7 +365,11 @@ exports.getActivity = async (req, res) => {
             actor: actorDisplay,
             actorProfile,
             createdAt: entry.createdAt ? new Date(entry.createdAt).toISOString() : null,
-            payload: { action: entry.action || 'updated', message: entry.message || '', details: entry.details || {} }
+            payload: {
+              action: entry.action || 'updated',
+              message: moduleKey === 'people' ? peopleEmbeddedActivityMessage(entry) : (entry.message || ''),
+              details: entry.details || {}
+            }
           });
         } else {
           events.push({
@@ -513,9 +391,6 @@ exports.getActivity = async (req, res) => {
         }
       }
 
-      if (moduleKey === 'people') {
-        await mergePeopleEmbeddedActivity(events, recordId, organizationId);
-      }
       if (moduleKey === 'cases') {
         await mergeCaseEmbeddedActivities(events, recordId, organizationId);
       }

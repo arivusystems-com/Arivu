@@ -1,5 +1,6 @@
 const FormResponse = require('../models/FormResponse');
 const Form = require('../models/Form');
+const { formatInTimeZone } = require('../utils/timeZone');
 
 function getSectionScoreEntries(sectionScores) {
     if (!sectionScores) return [];
@@ -201,7 +202,7 @@ const fileStorage = require('./fileStorageService');
         doc.moveDown();
         
         doc.fontSize(12).text(`Submitted by: ${reportData.submittedBy || 'N/A'}`, { align: 'left' });
-        doc.text(`Submitted at: ${new Date(reportData.submittedAt).toLocaleString()}`, { align: 'left' });
+        doc.text(`Submitted at: ${formatInTimeZone(reportData.submittedAt, { dateStyle: 'short', timeStyle: 'short' })}`, { align: 'left' });
         doc.moveDown();
         
         // Overall Score
@@ -297,8 +298,8 @@ exports.exportToExcel = async (reportData, organizationId) => {
         
         // Report metadata
         worksheet.addRow(['Submitted by:', reportData.submittedBy || 'N/A']);
-        worksheet.addRow(['Submitted at:', new Date(reportData.submittedAt).toLocaleString()]);
-        worksheet.addRow(['Report generated:', new Date().toLocaleString()]);
+        worksheet.addRow(['Submitted at:', formatInTimeZone(reportData.submittedAt, { dateStyle: 'short', timeStyle: 'short' })]);
+        worksheet.addRow(['Report generated:', formatInTimeZone(new Date(), { dateStyle: 'short', timeStyle: 'short' })]);
         worksheet.addRow([]);
         
         // Summary KPIs section

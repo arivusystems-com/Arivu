@@ -285,6 +285,7 @@ async function processSendJobInner(communicationId) {
   const { appendCommunicationEvent } = require('./communicationEventWriter');
   const caseExecutionService = require('./caseExecutionService');
   const { applyCaseActivitySideEffects } = require('./caseAutoStatusService');
+  const { logRecordActivity } = require('../utils/recordActivityLogger');
 
   let doc = await Communication.findById(communicationId).lean();
   if (!doc) return;
@@ -388,9 +389,33 @@ async function processSendJobInner(communicationId) {
   if (moduleKey === 'workspace') {
     await pushActivityLog(Organization, { _id: organizationId, deletedAt: null });
   } else if (moduleKey === 'people') {
-    await pushActivityLog(People, { _id: recordId, organizationId, deletedAt: null });
+    if (await People.exists({ _id: recordId, organizationId, deletedAt: null })) {
+      await logRecordActivity({
+        organizationId,
+        moduleKey: 'people',
+        recordId,
+        actorId: newLog.userId,
+        actorName: newLog.user,
+        action: newLog.action,
+        details: newLog.details,
+        timestamp: newLog.timestamp
+      });
+    }
   } else if (moduleKey === 'organizations') {
-    await pushActivityLog(Organization, { _id: recordId, organizationId, isTenant: false, deletedAt: null });
+    const { findTenantAccessibleCrmOrganization } = require('../utils/crmOrganizationAccess');
+    const org = await findTenantAccessibleCrmOrganization(organizationId, recordId);
+    if (org) {
+      await logRecordActivity({
+        organizationId,
+        moduleKey: 'organizations',
+        recordId: org._id,
+        actorId: newLog.userId,
+        actorName: newLog.user,
+        action: newLog.action,
+        details: newLog.details,
+        timestamp: newLog.timestamp
+      });
+    }
   } else if (moduleKey === 'cases') {
     const caseRow = await Case.findOne({ _id: recordId, organizationId, deletedAt: null });
     if (caseRow) {
@@ -460,6 +485,17 @@ async function processSendJobInner(communicationId) {
         }
       }
     }
+  } else if (moduleKey && recordId) {
+    await logRecordActivity({
+      organizationId,
+      moduleKey,
+      recordId,
+      actorId: newLog.userId,
+      actorName: newLog.user,
+      action: newLog.action,
+      details: newLog.details,
+      timestamp: newLog.timestamp
+    });
   }
 }
 

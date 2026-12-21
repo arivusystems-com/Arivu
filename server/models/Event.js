@@ -3,6 +3,7 @@ const Schema = mongoose.Schema;
 const { v4: uuidv4 } = require('uuid');
 const { RECORD_SOURCE_VALUES, DEFAULT_RECORD_SOURCE } = require('../constants/recordSource');
 const { wrapTenantModel } = require('../utils/tenantModelProxy');
+const { nbaRefreshPlugin } = require('../services/astra/nba/nbaRefreshPlugin');
 
 // Audit history entry schema
 const auditHistoryEntrySchema = new Schema({
@@ -830,5 +831,7 @@ eventSchema.post('save', async function (doc) {
         console.error('[Event Model] Error in post-save sync hook:', error.message);
     }
 });
+
+eventSchema.plugin(nbaRefreshPlugin, { moduleKey: 'events' });
 
 module.exports = wrapTenantModel(mongoose.model('Event', eventSchema));

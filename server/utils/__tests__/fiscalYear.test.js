@@ -34,14 +34,14 @@ describe('fiscalYear', () => {
 
   it('computes April FY quarters', () => {
     const q1 = getFiscalQuarterRange(2025, 1, 4);
-    assert.equal(q1.start.getFullYear(), 2025);
-    assert.equal(q1.start.getMonth(), 3);
-    assert.equal(q1.end.getMonth(), 5);
+    assert.equal(q1.start.getUTCFullYear(), 2025);
+    assert.equal(q1.start.getUTCMonth(), 3);
+    assert.equal(q1.end.getUTCMonth(), 5);
 
     const q4 = getFiscalQuarterRange(2025, 4, 4);
-    assert.equal(q4.start.getFullYear(), 2026);
-    assert.equal(q4.start.getMonth(), 0);
-    assert.equal(q4.end.getMonth(), 2);
+    assert.equal(q4.start.getUTCFullYear(), 2026);
+    assert.equal(q4.start.getUTCMonth(), 0);
+    assert.equal(q4.end.getUTCMonth(), 2);
   });
 
   it('resolves current fiscal quarter and year', () => {

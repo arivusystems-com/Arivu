@@ -2165,6 +2165,7 @@ const persistRecordTags = async (cleaned) => {
     if (supportsDedicatedTagsEndpoint) {
       notifyListRecordUpdated(record.value);
     }
+    await refreshRecordActivity();
   } catch (e) {
     console.error('Save record tags error:', e);
     await fetchRecord();
@@ -5107,6 +5108,7 @@ function handleTitleSave(value) {
       if (firstName !== undefined) record.value.first_name = firstName;
       if (lastName !== undefined) record.value.last_name = lastName;
       notifyListRecordUpdated(record.value);
+      void refreshRecordActivity();
     }).catch((e) => console.error('Save people title error:', e));
     return;
   }
@@ -5117,6 +5119,7 @@ function handleTitleSave(value) {
       .then(() => {
         if (record.value) record.value.title = title;
         notifyListRecordUpdated(record.value);
+        void refreshRecordActivity();
       })
       .catch((e) => console.error('Save case title error:', e));
     return;
@@ -5126,6 +5129,7 @@ function handleTitleSave(value) {
     updateRecordFields({ title })
       .then(() => {
         if (record.value) record.value.title = title;
+        void refreshRecordActivity();
       })
       .catch((e) => console.error('Save document title error:', e));
     return;
@@ -5140,6 +5144,7 @@ function handleTitleSave(value) {
       .put(`${recordCrudPathBase.value}/${props.recordId}`, { item_name: title })
       .then(() => {
         notifyListRecordUpdated(record.value);
+        void refreshRecordActivity();
       })
       .catch((e) => {
         console.error('Save item title error:', e);
@@ -5160,6 +5165,7 @@ function handleTitleSave(value) {
       .put(`${recordCrudPathBase.value}/${props.recordId}`, { eventName: title })
       .then(() => {
         notifyListRecordUpdated(record.value);
+        void refreshRecordActivity();
       })
       .catch((e) => {
         console.error('Save event title error:', e);
@@ -5181,6 +5187,7 @@ function handleTitleSave(value) {
       .put(`${recordCrudPathBase.value}/${props.recordId}`, { [titleKey]: title })
       .then(() => {
         notifyListRecordUpdated(record.value);
+        void refreshRecordActivity();
       })
       .catch((e) => {
         console.error(`Save ${moduleKeyLower} title error:`, e);
@@ -5193,6 +5200,7 @@ function handleTitleSave(value) {
   apiClient.put(`${recordCrudPathBase.value}/${props.recordId}`, { name: title }).then(() => {
     if (record.value) record.value.name = title;
     notifyListRecordUpdated(record.value);
+    void refreshRecordActivity();
   }).catch((e) => console.error('Save title error:', e));
 }
 

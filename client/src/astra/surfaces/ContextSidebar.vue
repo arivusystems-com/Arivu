@@ -8,9 +8,14 @@
 
     <div class="arivu-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-4">
       <section>
-        <p class="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-          {{ t('astra.nbaHeading') }}
-        </p>
+        <div class="flex items-center justify-between gap-2">
+          <p class="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+            {{ t('astra.nbaHeading') }}
+          </p>
+          <p v-if="props.recordId && items.length" class="truncate text-[10px] text-gray-400">
+            {{ source === 'ai' ? t('astra.nbaSourceAi') : t('astra.nbaSourceRules') }}
+          </p>
+        </div>
 
         <div v-if="loading" class="mt-3 text-xs text-gray-400 dark:text-gray-500">
           {{ t('astra.thinking') }}
@@ -33,7 +38,7 @@
         </ul>
 
         <p v-else class="mt-3 text-xs text-gray-400 dark:text-gray-500">
-          {{ t('astra.emptyFirstTime') }}
+          {{ props.recordId ? t('astra.nbaCaughtUp') : t('astra.emptyFirstTime') }}
         </p>
       </section>
 
@@ -43,9 +48,9 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useAstraAsk, type AstraNbaItem } from '@/astra/composables/useAstraAsk';
+import { useAstraAsk, type AstraNbaItem, type AstraNbaSource } from '@/astra/composables/useAstraAsk';
 
 const props = defineProps<{
   moduleKey?: string;
@@ -53,16 +58,43 @@ const props = defineProps<{
 }>();
 
 const { t } = useI18n();
-const { confirming, error, fetchNba, confirmProposal } = useAstraAsk('context_sidebar');
+const { confirming, error, fetchNbaResult, confirmProposal } = useAstraAsk('context_sidebar');
 
 const items = ref<AstraNbaItem[]>([]);
+const source = ref<AstraNbaSource>('rules');
 const loading = ref(false);
+const AI_WAIT_MS = 5000;
+const AI_WAIT_STEP_MS = 1200;
+let loadSeq = 0;
 
 async function load() {
+  const seq = ++loadSeq;
+  const params = {
+    moduleKey: props.moduleKey,
+    recordId: props.recordId,
+    surface: props.recordId ? 'record' : props.moduleKey || 'home',
+  };
   loading.value = true;
-  items.value = await fetchNba({ moduleKey: props.moduleKey, recordId: props.recordId });
-  loading.value = false;
+  try {
+    const deadline = Date.now() + AI_WAIT_MS;
+    let result = await fetchNbaResult(params);
+    // AI still computing: keep the loading state briefly instead of swapping cards later.
+    while (props.recordId && result.pending && result.source !== 'ai' && Date.now() < deadline) {
+      await new Promise<void>((resolve) => setTimeout(resolve, AI_WAIT_STEP_MS));
+      if (seq !== loadSeq) return;
+      result = await fetchNbaResult(params);
+    }
+    if (seq !== loadSeq) return;
+    items.value = result.items;
+    source.value = result.source;
+  } finally {
+    if (seq === loadSeq) loading.value = false;
+  }
 }
+
+onBeforeUnmount(() => {
+  loadSeq += 1;
+});
 
 async function onRun(item: AstraNbaItem) {
   const result = await confirmProposal({

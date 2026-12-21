@@ -4,8 +4,25 @@ const { emitNotification } = require('./notificationEngine');
 const { aggregateDigest } = require('./notificationDigestService');
 const { ensureDefaultPreferences } = require('./notificationPreferenceBootstrap');
 const domainEvents = require('../constants/domainEvents');
+const Organization = require('../models/Organization');
+const { startOfDay, getPresetRange, resolveTimeZone, zonedNow } = require('../utils/timeZone');
 
 const NOTIFICATION_DEBUG = process.env.NOTIFICATION_DEBUG === 'true';
+const DIGEST_LOCAL_HOUR = 9;
+
+async function loadOrgsById(users) {
+  const ids = [...new Set(users.map((u) => String(u.organizationId || '')).filter(Boolean))];
+  if (!ids.length) return new Map();
+  const orgs = await Organization.find({ _id: { $in: ids } }).select('settings.timeZone').lean();
+  return new Map(orgs.map((o) => [String(o._id), o]));
+}
+
+/** Digests go out at DIGEST_LOCAL_HOUR in the user's own zone (weekly: local Monday). */
+function isUserDigestTime(user, orgsById, weekly) {
+  const timeZone = resolveTimeZone(user, orgsById.get(String(user.organizationId)));
+  const now = zonedNow(timeZone);
+  return { timeZone, due: now.hour === DIGEST_LOCAL_HOUR && (!weekly || now.weekday === 1) };
+}
 
 function debugLog(event, data) {
   if (NOTIFICATION_DEBUG) {
@@ -27,9 +44,10 @@ async function runDailyDigest() {
     // Get all active users
     const users = await User.find({
       status: 'active'
-    }).select('_id organizationId appAccess allowedApps');
+    }).select('_id organizationId appAccess allowedApps timeZone profile.timeZone');
 
     debugLog('DailyDigestUsers', { userCount: users.length });
+    const orgsById = await loadOrgsById(users);
 
     let processed = 0;
     let skipped = 0;
@@ -37,6 +55,8 @@ async function runDailyDigest() {
 
     for (const user of users) {
       try {
+        const { timeZone, due } = isUserDigestTime(user, orgsById, false);
+        if (!due) continue;
         // Determine which apps this user has access to
         const appKeys = getUserAppKeys(user);
 
@@ -69,8 +89,7 @@ async function runDailyDigest() {
             }
 
             // Check for existing digest today (idempotency guard)
-            const today = new Date();
-            today.setHours(0, 0, 0, 0);
+            const today = startOfDay(new Date(), timeZone);
             const existing = await require('../models/Notification').findOne({
               userId: user._id,
               organizationId: user.organizationId,
@@ -142,9 +161,10 @@ async function runWeeklyDigest() {
     // Get all active users
     const users = await User.find({
       status: 'active'
-    }).select('_id organizationId appAccess allowedApps');
+    }).select('_id organizationId appAccess allowedApps timeZone profile.timeZone');
 
     debugLog('WeeklyDigestUsers', { userCount: users.length });
+    const orgsById = await loadOrgsById(users);
 
     let processed = 0;
     let skipped = 0;
@@ -152,6 +172,8 @@ async function runWeeklyDigest() {
 
     for (const user of users) {
       try {
+        const { timeZone, due } = isUserDigestTime(user, orgsById, true);
+        if (!due) continue;
         // Determine which apps this user has access to
         const appKeys = getUserAppKeys(user);
 
@@ -184,9 +206,7 @@ async function runWeeklyDigest() {
             }
 
             // Check for existing digest this week (idempotency guard)
-            const weekStart = new Date();
-            weekStart.setDate(weekStart.getDate() - weekStart.getDay()); // Start of week (Sunday)
-            weekStart.setHours(0, 0, 0, 0);
+            const weekStart = getPresetRange('thisWeek', timeZone).start;
             const existing = await require('../models/Notification').findOne({
               userId: user._id,
               organizationId: user.organizationId,

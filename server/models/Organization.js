@@ -30,6 +30,7 @@
  */
 
 const mongoose = require('mongoose');
+const { nbaRefreshPlugin } = require('../services/astra/nba/nbaRefreshPlugin');
 const { RECORD_SOURCE_VALUES, DEFAULT_RECORD_SOURCE } = require('../constants/recordSource');
 
 const OrganizationSchema = new mongoose.Schema({
@@ -952,5 +953,7 @@ OrganizationSchema.pre('save', function(next) {
     }
     next();
 });
+
+OrganizationSchema.plugin(nbaRefreshPlugin, { moduleKey: 'organizations' });
 
 module.exports = mongoose.model('Organization', OrganizationSchema);

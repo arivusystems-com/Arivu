@@ -4,15 +4,27 @@ import type {
   PlatformHomeWidgetType
 } from '@/types/platformHome'
 
+/** Hour (0–23) in the profile time zone; device clock when unset/invalid. */
+function hourInTimeZone(date: Date, timeZone?: string): number {
+  if (!timeZone) return date.getHours()
+  try {
+    const hour = new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone })
+      .formatToParts(date)
+      .find((p) => p.type === 'hour')?.value
+    return hour != null ? Number(hour) : date.getHours()
+  } catch {
+    return date.getHours()
+  }
+}
+
 export function formatPlatformGreeting(
   greeting: { firstName?: string; timeOfDay?: string } | null | undefined,
-  fallbackFirstName = ''
+  fallbackFirstName = '',
+  timeZone?: string
 ): string {
   const firstName = (greeting?.firstName || fallbackFirstName || '').trim()
-  const hour = new Date().getHours()
-  const timeOfDay =
-    greeting?.timeOfDay ||
-    (hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening')
+  const hour = hourInTimeZone(new Date(), timeZone)
+  const timeOfDay = hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening'
 
   const prefix =
     timeOfDay === 'morning'

@@ -1,5 +1,6 @@
 const People = require('../models/People');
 const Organization = require('../models/Organization');
+const { logRecordActivity, getRecordActivityLogs } = require('../utils/recordActivityLogger');
 const { flattenPeopleForResponse } = require('./peopleController');
 const {
   PEOPLE_SALES_ROLE_AGG_REF,
@@ -500,7 +501,7 @@ const updateOrganizationById = async (req, res) => {
 // @access  Private (Admin/Owner only)
 const getContactActivityLogs = async (req, res) => {
     try {
-        const contact = await People.findById(req.params.id).select('activityLogs');
+        const contact = await People.exists({ _id: req.params.id, organizationId: req.user.organizationId });
         
         if (!contact) {
             return res.status(404).json({
@@ -509,10 +510,11 @@ const getContactActivityLogs = async (req, res) => {
             });
         }
         
-        // Sort by timestamp (newest first)
-        const logs = (contact.activityLogs || []).sort((a, b) => 
-            new Date(b.timestamp) - new Date(a.timestamp)
-        );
+        const logs = (await getRecordActivityLogs({
+            organizationId: req.user.organizationId,
+            moduleKey: 'people',
+            recordId: contact._id
+        })).reverse();
         
         // Enrich logs with user information from userId
         const User = require('../models/User');
@@ -584,21 +586,7 @@ const addContactActivityLog = async (req, res) => {
             });
         }
         
-        const contact = await People.findByIdAndUpdate(
-            req.params.id,
-            {
-                $push: {
-                    activityLogs: {
-                        user: user,
-                        userId: req.user?._id || null,
-                        action: action,
-                        details: details || null,
-                        timestamp: new Date()
-                    }
-                }
-            },
-            { new: true, runValidators: true }
-        );
+        const contact = await People.exists({ _id: req.params.id, organizationId: req.user.organizationId });
         
         if (!contact) {
             return res.status(404).json({
@@ -607,8 +595,19 @@ const addContactActivityLog = async (req, res) => {
             });
         }
         
-        // Return the newly added log
-        const newLog = contact.activityLogs[contact.activityLogs.length - 1];
+        const timestamp = new Date();
+        const logDetails = typeof details === 'string' ? { note: details } : details || null;
+        const created = await logRecordActivity({
+            organizationId: req.user.organizationId,
+            moduleKey: 'people',
+            recordId: contact._id,
+            actorId: req.user?._id || null,
+            actorName: user,
+            action,
+            details: logDetails,
+            timestamp
+        });
+        const newLog = { _id: created?._id ?? null, user, userId: req.user?._id || null, action, details: logDetails, timestamp };
         
         res.status(200).json({
             success: true,
@@ -630,7 +629,8 @@ const addContactActivityLog = async (req, res) => {
 const getOrganizationActivityLogs = async (req, res) => {
     try {
         // Try SALES organization first
-        let org = await Organization.findOne({ _id: req.params.id, isTenant: false }).select('activityLogs').lean();
+        const crmOrg = await Organization.exists({ _id: req.params.id, isTenant: false });
+        let org = crmOrg;
         
         if (!org) {
             // Try tenant organization (fallback)
@@ -644,10 +644,15 @@ const getOrganizationActivityLogs = async (req, res) => {
             });
         }
         
-        // Sort by timestamp (newest first)
-        const logs = (org.activityLogs || []).sort((a, b) => 
-            new Date(b.timestamp) - new Date(a.timestamp)
-        );
+        const logs = crmOrg
+            ? (await getRecordActivityLogs({
+                organizationId: req.user.organizationId,
+                moduleKey: 'organizations',
+                recordId: crmOrg._id
+            })).reverse()
+            : (org.activityLogs || []).sort((a, b) => 
+                new Date(b.timestamp) - new Date(a.timestamp)
+            );
         
         // Enrich logs with user information from userId
         const User = require('../models/User');
@@ -720,25 +725,26 @@ const addOrganizationActivityLog = async (req, res) => {
         }
         
         // Try SALES organization first
-        let org = await Organization.findOneAndUpdate(
-            { _id: req.params.id, isTenant: false },
-            {
-                $push: {
-                    activityLogs: {
-                        user: user,
-                        userId: req.user?._id || null,
-                        action: action,
-                        details: details || null,
-                        timestamp: new Date()
-                    }
-                }
-            },
-            { new: true, runValidators: true }
-        );
+        const crmOrg = await Organization.exists({ _id: req.params.id, isTenant: false });
+        let newLog;
         
-        if (!org) {
+        if (crmOrg) {
+            const timestamp = new Date();
+            const logDetails = typeof details === 'string' ? { note: details } : details || null;
+            const created = await logRecordActivity({
+                organizationId: req.user.organizationId,
+                moduleKey: 'organizations',
+                recordId: crmOrg._id,
+                actorId: req.user?._id || null,
+                actorName: user,
+                action,
+                details: logDetails,
+                timestamp
+            });
+            newLog = { _id: created?._id ?? null, user, userId: req.user?._id || null, action, details: logDetails, timestamp };
+        } else {
             // Try tenant organization (fallback)
-            org = await Organization.findByIdAndUpdate(
+            const org = await Organization.findByIdAndUpdate(
                 req.params.id,
                 {
                     $push: {
@@ -760,10 +766,9 @@ const addOrganizationActivityLog = async (req, res) => {
                     message: 'Organization not found'
                 });
             }
+            
+            newLog = org.activityLogs[org.activityLogs.length - 1];
         }
-        
-        // Return the newly added log
-        const newLog = org.activityLogs[org.activityLogs.length - 1];
         
         res.status(200).json({
             success: true,

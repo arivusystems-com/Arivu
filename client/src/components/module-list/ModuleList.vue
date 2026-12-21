@@ -1460,6 +1460,10 @@ function resolveStatOverlayKeys(statKey) {
         return ['startDateTime', 'endDateTime'];
       }
       return [];
+    case 'deals':
+      if (['pipelineValue', 'activeDeals', 'wonValue', 'winRate'].includes(statKey)) return ['status'];
+      if (statKey === 'myDeals') return ['assignedTo'];
+      return [];
     case 'quotes':
       if (statKey === 'myQuotes') return ['assignedTo'];
       if (statKey === 'acceptedValue') return ['status'];
@@ -2514,6 +2518,20 @@ const handleStatClick = (statItem) => {
       default:
         newFilters = buildFiltersWithStatOverlay(nextKey, {}, previousKey);
         break;
+    }
+  } else if (props.moduleKey === 'deals') {
+    const dealStatusByStat = {
+      pipelineValue: 'Open',
+      activeDeals: 'Open',
+      wonValue: 'Won',
+      winRate: 'Won,Lost',
+    };
+    if (nextKey === 'myDeals') {
+      newFilters = buildFiltersWithStatOverlay(nextKey, { assignedTo: 'me' }, previousKey);
+    } else if (dealStatusByStat[nextKey]) {
+      newFilters = buildFiltersWithStatOverlay(nextKey, { status: dealStatusByStat[nextKey] }, previousKey);
+    } else {
+      newFilters = buildFiltersWithStatOverlay(nextKey, {}, previousKey);
     }
   } else if (props.moduleKey === 'quotes') {
     const myScope = keepMyScope('my-quotes');

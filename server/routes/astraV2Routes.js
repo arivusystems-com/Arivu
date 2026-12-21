@@ -38,6 +38,7 @@ router.post(
   controller.tryAgent,
 );
 router.get('/next-best-actions', requireAstraV2Access('use'), controller.getNextBestActions);
+router.post('/next-best-actions/dismiss', requireAstraV2Access('use'), controller.dismissNextBestAction);
 router.get('/memory', requireAstraV2Access('use'), controller.getMemory);
 router.put('/memory', requireAstraV2Access('use'), controller.putMemory);
 

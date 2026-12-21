@@ -6,6 +6,7 @@ const {
 } = require('../../../utils/currencyFormat');
 const { fieldKeyVariants } = require('../../../utils/mergeTagRecordNormalizer');
 const { normalizeMergeTagExpression } = require('../../../utils/mergeTagPathNormalizer');
+const { formatDate: formatZonedDate } = require('../../../utils/timeZone');
 
 const MERGE_TAG_PATTERN = /\{\{\s*([^}]+?)\s*\}\}/g;
 
@@ -89,7 +90,7 @@ function formatCurrency(value, currency, context) {
 function formatDate(value) {
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return String(value ?? '');
-  return date.toLocaleDateString(undefined, {
+  return formatZonedDate(date, {
     year: 'numeric',
     month: 'short',
     day: 'numeric'

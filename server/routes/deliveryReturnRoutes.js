@@ -2,6 +2,7 @@ const deliveryReturnService = require('../services/deliveryReturnService');
 const { protect } = require('../middleware/authMiddleware');
 const { organizationIsolation, checkTrialStatus } = require('../middleware/organizationMiddleware');
 const { checkPermission } = require('../middleware/permissionMiddleware');
+const { logRecordUpdateActivity } = require('../middleware/recordUpdateActivityMiddleware');
 const { resolveAppContext } = require('../middleware/resolveAppContextMiddleware');
 const { requireAppEntitlement } = require('../middleware/requireAppEntitlementMiddleware');
 const { requireInventoryApp } = require('../middleware/requireInventoryAppMiddleware');
@@ -109,7 +110,7 @@ router.get('/:id', checkPermission('inventory', 'view'), async (req, res) => {
   }
 });
 
-router.patch('/:id', checkPermission('inventory', 'adjust'), async (req, res) => {
+router.patch('/:id', checkPermission('inventory', 'adjust'), logRecordUpdateActivity('delivery_returns', () => require('../models/DeliveryReturn').DeliveryReturn), async (req, res) => {
   try {
     const data = await deliveryReturnService.updateDeliveryReturn({
       organizationId: req.user.organizationId,

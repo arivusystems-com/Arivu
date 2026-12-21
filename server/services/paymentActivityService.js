@@ -1,4 +1,4 @@
-const RecordActivity = require('../models/RecordActivity');
+const { logRecordActivity } = require('../utils/recordActivityLogger');
 
 async function writePaymentActivity({
   organizationId,
@@ -8,21 +8,15 @@ async function writePaymentActivity({
   message = '',
   details = {}
 }) {
-  try {
-    if (!organizationId || !paymentId) return;
-    await RecordActivity.create({
-      organizationId,
-      moduleKey: 'payments',
-      recordId: paymentId,
-      type: 'activity',
-      action: action || 'updated',
-      message: message || '',
-      details: details || {},
-      author: userId || null
-    });
-  } catch (e) {
-    console.warn('[PaymentActivity] failed to write activity:', e?.message || e);
-  }
+  await logRecordActivity({
+    organizationId,
+    moduleKey: 'payments',
+    recordId: paymentId,
+    actorId: userId || null,
+    action: action || 'updated',
+    message,
+    details
+  });
 }
 
 module.exports = {

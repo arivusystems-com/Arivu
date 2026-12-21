@@ -4,6 +4,7 @@
 const People = require('../models/People');
 const Organization = require('../models/Organization');
 const emailService = require('./emailService');
+const { formatDate } = require('../utils/timeZone');
 const { getDeliveryReturn } = require('./deliveryReturnService');
 const { DR_STATUSES } = require('../constants/deliveryReturnLifecycle');
 
@@ -98,7 +99,7 @@ function buildEmailHtml({ dr, message, customerName }) {
     dr.deliveryReturnNumber ? `<strong>DR #:</strong> ${dr.deliveryReturnNumber}` : '',
     dr.subject ? `<strong>Subject:</strong> ${dr.subject}` : '',
     dr.returnDate
-      ? `<strong>Return date:</strong> ${new Date(dr.returnDate).toLocaleDateString()}`
+      ? `<strong>Return date:</strong> ${formatDate(dr.returnDate)}`
       : '',
     dr.returnReason ? `<strong>Reason:</strong> ${dr.returnReason}` : ''
   ]

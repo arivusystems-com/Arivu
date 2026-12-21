@@ -2,6 +2,7 @@ const deliveryNoteService = require('../services/deliveryNoteService');
 const { protect } = require('../middleware/authMiddleware');
 const { organizationIsolation, checkTrialStatus } = require('../middleware/organizationMiddleware');
 const { checkPermission } = require('../middleware/permissionMiddleware');
+const { logRecordUpdateActivity } = require('../middleware/recordUpdateActivityMiddleware');
 const { resolveAppContext } = require('../middleware/resolveAppContextMiddleware');
 const { requireAppEntitlement } = require('../middleware/requireAppEntitlementMiddleware');
 const { requireInventoryApp } = require('../middleware/requireInventoryAppMiddleware');
@@ -119,7 +120,7 @@ router.get('/:id', checkPermission('inventory', 'view'), async (req, res) => {
   }
 });
 
-router.patch('/:id', checkPermission('inventory', 'adjust'), async (req, res) => {
+router.patch('/:id', checkPermission('inventory', 'adjust'), logRecordUpdateActivity('delivery_notes', () => require('../models/DeliveryNote').DeliveryNote), async (req, res) => {
   try {
     const data = await deliveryNoteService.updateDeliveryNote({
       organizationId: req.user.organizationId,

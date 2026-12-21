@@ -7,6 +7,7 @@
  */
 
 const astra = require('../services/astra');
+const { startOfDay } = require('../utils/timeZone');
 const { runOrchestrator } = require('../services/astra/orchestrator/runOrchestrator');
 const autonomousService = require('../services/astra/autonomous/autonomousService');
 const personalMemoryService = require('../services/astra/memory/personalMemoryService');
@@ -750,6 +751,30 @@ async function getNextBestActions(req, res) {
   }
 }
 
+async function dismissNextBestAction(req, res) {
+  try {
+    const { moduleKey, recordId, cardId } = req.body || {};
+    if (!moduleKey || !recordId || !cardId) {
+      return res.status(400).json({
+        success: false,
+        message: 'moduleKey, recordId and cardId are required',
+        code: 'ASTRA_NBA_DISMISS_REQUIRED',
+      });
+    }
+    const { dismissRecordNba } = require('../services/astra/nba/nbaService');
+    await dismissRecordNba({
+      organizationId: orgId(req),
+      userId: userId(req),
+      moduleKey,
+      recordId,
+      cardKey: cardId,
+    });
+    return res.json({ success: true });
+  } catch (error) {
+    return handleError(res, error);
+  }
+}
+
 async function listGoals(req, res) {
   try {
     const goals = await autonomousService.listGoals({
@@ -881,8 +906,7 @@ async function deleteAllConversations(req, res) {
     if (req.query?.before || req.body?.before) {
       before = new Date(req.query?.before || req.body?.before);
     } else if (scope === 'older' || scope === 'before_today') {
-      const now = new Date();
-      before = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      before = startOfDay();
     }
 
     const deleted = await conversationStore.deleteAllConversations({
@@ -1080,6 +1104,7 @@ module.exports = {
   updateTool,
   revertTool,
   getNextBestActions,
+  dismissNextBestAction,
   getMemory,
   putMemory,
   listGoals,

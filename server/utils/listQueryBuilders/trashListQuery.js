@@ -2,6 +2,8 @@
  * Trash list query builder (shared by list + meta endpoints).
  */
 
+const { startOfDay, endOfDay } = require('../timeZone');
+
 function buildTrashSnapshotFilter(organizationId, source = {}, options = {}) {
   const {
     moduleKey,
@@ -18,12 +20,8 @@ function buildTrashSnapshotFilter(organizationId, source = {}, options = {}) {
 
   if (deletedFrom || deletedTo) {
     const deletedAt = {};
-    if (deletedFrom) deletedAt.$gte = new Date(deletedFrom);
-    if (deletedTo) {
-      const to = new Date(deletedTo);
-      to.setHours(23, 59, 59, 999);
-      deletedAt.$lte = to;
-    }
+    if (deletedFrom) deletedAt.$gte = startOfDay(deletedFrom);
+    if (deletedTo) deletedAt.$lte = endOfDay(deletedTo);
     clauses.push({ deletedAt });
   }
 

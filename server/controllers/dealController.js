@@ -4,6 +4,7 @@ const People = require('../models/People');
 const Task = require('../models/Task');
 const ImportHistory = require('../models/ImportHistory');
 const FormResponse = require('../models/FormResponse');
+const { formatDate, getPresetRange } = require('../utils/timeZone');
 const User = require('../models/User');
 const mongoose = require('mongoose');
 const { buildDealsListQuery } = require('../utils/listQueryBuilders/dealsListQuery');
@@ -27,11 +28,36 @@ const {
   touchDealLastActivity,
   attachDealLastActivity,
 } = require('../utils/dealLastActivity');
+const {
+  logRecordActivity,
+  logRecordActivities,
+  getRecordActivityLogs
+} = require('../utils/recordActivityLogger');
+const RecordActivity = require('../models/RecordActivity');
 const closedRecordsService = require('../services/closedRecordsService');
 const { assertRecordWritable } = require('../services/closedRecordsWriteGuard');
 
 const DESCRIPTION_VERSION_RETENTION_DAYS = 365;
 const CLOSED_TASK_STATUSES = ['completed', 'done', 'closed', 'cancelled'];
+
+// Returns a 400 body when changing stage while required playbook actions are incomplete (Lost is always allowed).
+async function getPlaybookStageMoveBlock(deal, targetStage, appKey) {
+    if (!deal || !targetStage || deal.stage === targetStage) return null;
+    const { computeDealDerivedStatus } = require('../services/configRegistry');
+    const { normalizeDealStatus, DEAL_STATUS } = require('../constants/dealStatus');
+    const target = await computeDealDerivedStatus({ pipeline: deal.pipeline, stage: targetStage }, appKey);
+    if (normalizeDealStatus(target?.derivedStatus) === DEAL_STATUS.LOST) return null;
+
+    const { getIncompleteRequiredPlaybookActions } = require('../services/playbookExecutionService');
+    const incomplete = await getIncompleteRequiredPlaybookActions(deal);
+    if (!incomplete.length) return null;
+    return {
+        success: false,
+        code: 'PLAYBOOK_REQUIRED_ACTIONS_INCOMPLETE',
+        message: `Complete required playbook items before changing stage: ${incomplete.map((a) => a.title || a.actionKey).join(', ')}`,
+        errors: incomplete.map((a) => ({ actionKey: a.actionKey, title: a.title || '' }))
+    };
+}
 
 const getTrendConfig = (range = '12w') => {
     const normalized = String(range || '').toLowerCase();
@@ -161,11 +187,11 @@ const formatDealDateForLog = (value) => {
     if (!value) return 'Empty';
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return 'Empty';
-    return date.toLocaleDateString('en-US', {
+    return formatDate(date, {
         month: 'short',
         day: 'numeric',
         year: 'numeric'
-    });
+    }, undefined, 'en-US');
 };
 
 const formatDealEntityValueForLog = (value) => {
@@ -248,14 +274,7 @@ exports.createDeal = async (req, res) => {
             organizationId: req.user.organizationId,
             assignedTo: req.body.assignedTo || req.user._id,
             createdBy: req.user._id,
-            modifiedBy: req.user._id,
-            activityLogs: [{
-                user: getActorDisplayName(req.user),
-                userId: req.user._id,
-                action: 'created',
-                details: {},
-                timestamp: new Date()
-            }]
+            modifiedBy: req.user._id
         };
 
         const { validateRecordAssignmentRequest } = require('../services/recordAssignmentService');
@@ -398,6 +417,15 @@ exports.createDeal = async (req, res) => {
         }
 
         const newDeal = await Deal.create(payload);
+        await logRecordActivity({
+            organizationId: req.user.organizationId,
+            moduleKey: 'deals',
+            recordId: newDeal._id,
+            actorId: req.user._id,
+            actorName: getActorDisplayName(req.user),
+            action: 'created',
+            details: {}
+        });
 
         await syncLegacyToRoleBased(newDeal, req.user._id);
 
@@ -635,7 +663,7 @@ async function computeDealsListStatistics(query, userId) {
 // @access  Private
 exports.getDeals = async (req, res) => {
     try {
-        const query = buildDealsListQuery(req);
+        const query = await buildDealsListQuery(req);
         
         // Get pagination params
         const page = parseInt(req.query.page) || 1;
@@ -1053,6 +1081,17 @@ exports.updateDeal = async (req, res) => {
             });
         }
 
+        if (Object.prototype.hasOwnProperty.call(req.body || {}, 'stage')) {
+            const playbookBlock = await getPlaybookStageMoveBlock(
+                { ...existingDealForChanges, pipeline: req.body.pipeline ?? existingDealForChanges.pipeline },
+                req.body.stage,
+                appKey
+            );
+            if (playbookBlock) {
+                return res.status(400).json(playbookBlock);
+            }
+        }
+
         const oldValuesByField = requestedFields.reduce((acc, field) => {
             acc[field] = existingDealForChanges[field];
             return acc;
@@ -1178,7 +1217,7 @@ exports.updateDeal = async (req, res) => {
         if (customKeysInBody.length > 0) {
             const { buildFieldChangeLogDetails } = require('../utils/recordActivityLogger');
             const customChangeRows = buildFieldChangeLogDetails({
-                previous: previousForPicklist || {},
+                previous: existingDealForChanges || {},
                 updated: updatedDeal.toObject ? updatedDeal.toObject() : updatedDeal,
                 updateDataKeys: customKeysInBody
             });
@@ -1194,8 +1233,6 @@ exports.updateDeal = async (req, res) => {
         }
 
         if (fieldChangeLogs.length > 0) {
-            if (!Array.isArray(updatedDeal.activityLogs)) updatedDeal.activityLogs = [];
-            updatedDeal.activityLogs.push(...fieldChangeLogs);
             if (fieldChangeLogs.some((entry) => isDealEngagementAction(entry?.action))) {
                 touchDealLastActivity(updatedDeal);
             }
@@ -1224,6 +1261,12 @@ exports.updateDeal = async (req, res) => {
         const stageChangedViaUpdate = Object.prototype.hasOwnProperty.call(req.body || {}, 'stage')
             && existingDealForChanges.stage !== updatedDeal.stage;
         if (stageChangedViaUpdate) {
+            await closedRecordsService.applyLifecycleOnStatusChange('deals', updatedDeal, {
+                previousStatusValue: existingDealForChanges.stage,
+                organizationId: req.user.organizationId,
+                userId: req.user._id,
+                appKey
+            });
             try {
                 const { executePlaybookForDeal } = require('../services/playbookExecutionService');
                 await executePlaybookForDeal(updatedDeal, {
@@ -1247,6 +1290,17 @@ exports.updateDeal = async (req, res) => {
         }
 
         await updatedDeal.save();
+
+        await logRecordActivities(fieldChangeLogs.map((entry) => ({
+            organizationId: req.user.organizationId,
+            moduleKey: 'deals',
+            recordId: updatedDeal._id,
+            actorId: entry.userId,
+            actorName: entry.user,
+            action: entry.action,
+            details: entry.details,
+            timestamp: entry.timestamp
+        })));
 
         try {
             const { runImmediateAssignmentForSalesRecord } = require('../services/assignmentExecutionService');
@@ -1319,12 +1373,17 @@ exports.updateDealTags = async (req, res) => {
             : [];
 
         const { flattenCustomFieldsForResponse } = require('../utils/customFieldsExtractor');
+        const dealFilter = { _id: req.params.id, organizationId: req.user.organizationId, deletedAt: null };
+        const existingDeal = await Deal.findOne(dealFilter).select('tags').lean();
+        const previousTags = Array.isArray(existingDeal?.tags) ? existingDeal.tags : [];
+        const tagsChanged = previousTags.join(', ') !== nextTags.join(', ');
+        const tagsUpdate = {
+            $set: { tags: nextTags, modifiedBy: req.user._id },
+            $unset: { 'customFields.tags': 1 }
+        };
         const updatedDeal = await Deal.findOneAndUpdate(
-            { _id: req.params.id, organizationId: req.user.organizationId, deletedAt: null },
-            {
-                $set: { tags: nextTags, modifiedBy: req.user._id },
-                $unset: { 'customFields.tags': 1 }
-            },
+            dealFilter,
+            tagsUpdate,
             { new: true, runValidators: true }
         )
             .populate('contactId', 'first_name last_name email')
@@ -1337,6 +1396,23 @@ exports.updateDealTags = async (req, res) => {
             return res.status(404).json({
                 success: false,
                 message: 'Deal not found or access denied.'
+            });
+        }
+
+        if (existingDeal && tagsChanged) {
+            await logRecordActivity({
+                organizationId: req.user.organizationId,
+                moduleKey: 'deals',
+                recordId: updatedDeal._id,
+                actorId: req.user._id,
+                actorName: getActorDisplayName(req.user),
+                action: 'field_changed',
+                details: {
+                    field: 'tags',
+                    fieldLabel: DEAL_FIELD_LABELS.tags || 'Tags',
+                    from: previousTags.join(', ') || null,
+                    to: nextTags.join(', ') || null
+                }
             });
         }
 
@@ -1443,30 +1519,17 @@ exports.addNote = async (req, res) => {
             });
         }
 
-        try {
-            await Deal.updateOne(
-                {
-                    _id: req.params.id,
-                    organizationId: req.user.organizationId,
-                    deletedAt: null
-                },
-                {
-                    $push: {
-                        activityLogs: {
-                            user: getActorDisplayName(req.user),
-                            userId: req.user?._id || null,
-                            action: 'added a note',
-                            details: {
-                                notePreview: text.trim().slice(0, 120)
-                            },
-                            timestamp: new Date()
-                        }
-                    }
-                }
-            );
-        } catch (activityLogError) {
-            console.warn('Deal addNote: activity log append failed (note saved):', activityLogError?.message || activityLogError);
-        }
+        await logRecordActivity({
+            organizationId: req.user.organizationId,
+            moduleKey: 'deals',
+            recordId: deal._id,
+            actorId: req.user?._id || null,
+            actorName: getActorDisplayName(req.user),
+            action: 'added a note',
+            details: {
+                notePreview: text.trim().slice(0, 120)
+            }
+        });
         
         res.status(200).json({
             success: true,
@@ -1531,18 +1594,19 @@ exports.updateDealNote = async (req, res) => {
         deal.modifiedBy = req.user._id;
         deal.lastActivityDate = new Date();
 
-        if (!Array.isArray(deal.activityLogs)) deal.activityLogs = [];
-        deal.activityLogs.push({
-            user: getActorDisplayName(req.user),
-            userId: req.user?._id || null,
+        await deal.save();
+
+        await logRecordActivity({
+            organizationId: req.user.organizationId,
+            moduleKey: 'deals',
+            recordId: deal._id,
+            actorId: req.user?._id || null,
+            actorName: getActorDisplayName(req.user),
             action: 'edited a note',
             details: {
                 noteId: String(note._id)
-            },
-            timestamp: new Date()
+            }
         });
-
-        await deal.save();
 
         const populatedDeal = await Deal.findById(deal._id)
             .populate('contactId', 'first_name last_name email')
@@ -1572,7 +1636,7 @@ exports.getActivityLogs = async (req, res) => {
             _id: req.params.id,
             organizationId: req.user.organizationId,
             deletedAt: null
-        }).select('activityLogs');
+        }).select('_id');
 
         if (!deal) {
             return res.status(404).json({
@@ -1581,46 +1645,15 @@ exports.getActivityLogs = async (req, res) => {
             });
         }
 
-        const logs = (deal.activityLogs || []).sort((a, b) =>
-            new Date(b.timestamp) - new Date(a.timestamp)
-        );
-
-        const User = require('../models/User');
-        const userIds = [...new Set(logs.map(log => log.userId).filter(id => id))];
-
-        let usersMap = {};
-        if (userIds.length > 0) {
-            const users = await User.find({ _id: { $in: userIds } })
-                .select('firstName lastName username email')
-                .lean();
-
-            usersMap = users.reduce((acc, user) => {
-                acc[user._id.toString()] = user;
-                return acc;
-            }, {});
-        }
-
-        const enrichedLogs = logs.map(log => {
-            const enrichedLog = { ...log.toObject ? log.toObject() : log };
-            if (log.userId && usersMap[log.userId.toString()]) {
-                const user = usersMap[log.userId.toString()];
-                const fullName = `${user.firstName || ''} ${user.lastName || ''}`.trim();
-
-                if (typeof enrichedLog.user === 'string' && /^[0-9a-fA-F]{24}$/.test(enrichedLog.user)) {
-                    enrichedLog.user = fullName || user.username || user.email || 'Unknown User';
-                } else if (!enrichedLog.user || enrichedLog.user === '') {
-                    enrichedLog.user = fullName || user.username || user.email || 'Unknown User';
-                }
-            } else if (typeof enrichedLog.user === 'string' && /^[0-9a-fA-F]{24}$/.test(enrichedLog.user)) {
-                enrichedLog.user = 'Unknown User';
-            }
-
-            return enrichedLog;
+        const logs = await getRecordActivityLogs({
+            organizationId: req.user.organizationId,
+            moduleKey: 'deals',
+            recordId: deal._id
         });
 
         res.status(200).json({
             success: true,
-            data: enrichedLogs
+            data: logs.reverse()
         });
     } catch (error) {
         console.error('Get deal activity logs error:', error);
@@ -1748,24 +1781,25 @@ exports.restoreDescriptionVersion = async (req, res) => {
             });
         }
 
-        if (!Array.isArray(deal.activityLogs)) deal.activityLogs = [];
-        deal.activityLogs.push({
-            user: getActorDisplayName(req.user),
-            userId: req.user?._id || null,
-            action: 'restored description version',
-            details: {
-                field: 'description',
-                from: previousDescription ?? '',
-                to: deal.description ?? ''
-            },
-            timestamp: new Date()
-        });
-
         const retentionCutoff = new Date();
         retentionCutoff.setDate(retentionCutoff.getDate() - DESCRIPTION_VERSION_RETENTION_DAYS);
         deal.descriptionVersions = deal.descriptionVersions.filter((entry) => entry?.createdAt >= retentionCutoff);
 
         await deal.save();
+
+        await logRecordActivity({
+            organizationId: req.user.organizationId,
+            moduleKey: 'deals',
+            recordId: deal._id,
+            actorId: req.user?._id || null,
+            actorName: getActorDisplayName(req.user),
+            action: 'restored description version',
+            details: {
+                field: 'description',
+                from: previousDescription ?? '',
+                to: deal.description ?? ''
+            }
+        });
 
         const populatedDeal = await Deal.findById(deal._id)
             .populate('contactId', 'first_name last_name email')
@@ -1809,15 +1843,6 @@ exports.addActivityLog = async (req, res) => {
                 deletedAt: null
             },
             {
-                $push: {
-                    activityLogs: {
-                        user,
-                        userId: req.user?._id || null,
-                        action,
-                        details: details || null,
-                        timestamp: new Date()
-                    }
-                },
                 $set: {
                     lastActivityDate: new Date(),
                     modifiedBy: req.user._id
@@ -1833,11 +1858,34 @@ exports.addActivityLog = async (req, res) => {
             });
         }
 
-        const newLog = deal.activityLogs[deal.activityLogs.length - 1];
+        const created = await logRecordActivity({
+            organizationId: req.user.organizationId,
+            moduleKey: 'deals',
+            recordId: deal._id,
+            actorId: req.user?._id || null,
+            actorName: user,
+            action,
+            details: details || {}
+        });
+
+        if (!created) {
+            return res.status(500).json({
+                success: false,
+                message: 'Error adding activity log'
+            });
+        }
 
         res.status(200).json({
             success: true,
-            data: newLog
+            data: {
+                _id: created._id,
+                user,
+                userId: created.author || null,
+                action: created.action,
+                message: created.message || '',
+                details: created.details || {},
+                timestamp: created.createdAt
+            }
         });
     } catch (error) {
         console.error('Add deal activity log error:', error);
@@ -1949,9 +1997,7 @@ exports.getDashboardMetrics = async (req, res) => {
         const closeSoonCutoff = new Date(now.getTime() + (trendConfig.closeSoonDays * 24 * 60 * 60 * 1000));
         const responseCutoff = new Date(now.getTime() - (trendConfig.responseLookbackDays * 24 * 60 * 60 * 1000));
         const importCutoff = new Date(now.getTime() - (trendConfig.importLookbackDays * 24 * 60 * 60 * 1000));
-        const weekStart = new Date(now);
-        weekStart.setDate(now.getDate() - now.getDay());
-        weekStart.setHours(0, 0, 0, 0);
+        const weekStart = getPresetRange('thisWeek').start;
 
         const selectedRepIds = parseCsvParam(req.query.repIds)
             .map(toObjectIdOrNull)
@@ -2181,20 +2227,58 @@ exports.getDashboardMetrics = async (req, res) => {
                 },
                 { $group: { _id: '$assignedTo', revenueClosed: { $sum: '$amount' }, wins: { $sum: 1 } } }
             ]),
-            Deal.aggregate([
-                { $match: commonDealFilter },
-                { $unwind: { path: '$activityLogs', preserveNullAndEmptyArrays: false } },
-                { $match: { 'activityLogs.timestamp': { $gte: currentPeriodStart, $lte: now } } },
-                { $group: { _id: '$assignedTo', activityCount: { $sum: 1 } } }
+            RecordActivity.aggregate([
+                {
+                    $match: {
+                        organizationId,
+                        moduleKey: 'deals',
+                        type: 'activity',
+                        createdAt: { $gte: currentPeriodStart, $lte: now }
+                    }
+                },
+                { $addFields: { dealObjectId: { $convert: { input: '$recordId', to: 'objectId', onError: null, onNull: null } } } },
+                {
+                    $lookup: {
+                        from: Deal.collection.name,
+                        let: { dealId: '$dealObjectId' },
+                        pipeline: [
+                            { $match: { $expr: { $eq: ['$_id', '$$dealId'] } } },
+                            { $match: commonDealFilter },
+                            { $project: { assignedTo: 1 } }
+                        ],
+                        as: 'deal'
+                    }
+                },
+                { $unwind: '$deal' },
+                { $group: { _id: '$deal.assignedTo', activityCount: { $sum: 1 } } }
             ]),
-            Deal.aggregate([
-                { $match: commonDealFilter },
-                { $unwind: { path: '$activityLogs', preserveNullAndEmptyArrays: false } },
-                { $match: { 'activityLogs.timestamp': { $gte: trendStartDate, $lte: now } } },
+            RecordActivity.aggregate([
+                {
+                    $match: {
+                        organizationId,
+                        moduleKey: 'deals',
+                        type: 'activity',
+                        createdAt: { $gte: trendStartDate, $lte: now }
+                    }
+                },
+                { $addFields: { dealObjectId: { $convert: { input: '$recordId', to: 'objectId', onError: null, onNull: null } } } },
+                {
+                    $lookup: {
+                        from: Deal.collection.name,
+                        let: { dealId: '$dealObjectId' },
+                        pipeline: [
+                            { $match: { $expr: { $eq: ['$_id', '$$dealId'] } } },
+                            { $match: commonDealFilter },
+                            { $project: { _id: 1 } }
+                        ],
+                        as: 'deal'
+                    }
+                },
+                { $unwind: '$deal' },
                 {
                     $project: {
-                        week: { $dateToString: { format: '%Y-%U', date: '$activityLogs.timestamp' } },
-                        actionLower: { $toLower: '$activityLogs.action' }
+                        week: { $dateToString: { format: '%Y-%U', date: '$createdAt' } },
+                        actionLower: { $toLower: '$action' }
                     }
                 },
                 {
@@ -2720,9 +2804,15 @@ exports.updateStage = async (req, res) => {
             });
         }
 
+        const playbookBlock = await getPlaybookStageMoveBlock(deal, stage, appKey);
+        if (playbookBlock) {
+            return res.status(400).json(playbookBlock);
+        }
+
         const previousSnapshot = deal.toObject ? deal.toObject() : { ...deal };
         const previousStage = deal.stage;
         const stageChanged = deal.stage !== stage;
+        const stageChangedAt = new Date();
 
         deal.stage = stage;
         if (typeof order === 'number' && order >= 0) {
@@ -2730,22 +2820,9 @@ exports.updateStage = async (req, res) => {
         }
         if (stageChanged) {
             if (!Array.isArray(deal.stageHistory)) deal.stageHistory = [];
-            const historyEntry = { stage, changedAt: new Date() };
+            const historyEntry = { stage, changedAt: stageChangedAt };
             if (req.user && req.user._id) historyEntry.changedBy = req.user._id;
             deal.stageHistory.push(historyEntry);
-
-            if (!Array.isArray(deal.activityLogs)) deal.activityLogs = [];
-            deal.activityLogs.push({
-                user: getActorDisplayName(req.user),
-                userId: req.user?._id || null,
-                action: 'changed stage',
-                details: {
-                    field: 'stage',
-                    from: previousSnapshot?.stage ?? null,
-                    to: stage
-                },
-                timestamp: new Date()
-            });
             touchDealLastActivity(deal);
         }
         deal.modifiedBy = req.user?._id ?? null;
@@ -2779,6 +2856,23 @@ exports.updateStage = async (req, res) => {
         }
 
         await deal.save();
+
+        if (stageChanged) {
+            await logRecordActivity({
+                organizationId: req.user.organizationId,
+                moduleKey: 'deals',
+                recordId: deal._id,
+                actorId: req.user?._id || null,
+                actorName: getActorDisplayName(req.user),
+                action: 'changed stage',
+                details: {
+                    field: 'stage',
+                    from: previousSnapshot?.stage ?? null,
+                    to: stage
+                },
+                timestamp: stageChangedAt
+            });
+        }
 
         // Renormalize stageOrder so the moved deal is at index `order` and the rest are 0,1,2,...
         const inStage = await Deal.find({
@@ -2843,6 +2937,11 @@ exports.updateStage = async (req, res) => {
 exports.reopenDeal = async (req, res) => {
     try {
         const appKey = req.appKey || req.query.appKey || 'SALES';
+        const beforeReopen = await Deal.findOne({
+            _id: req.params.id,
+            organizationId: req.user.organizationId,
+            deletedAt: null
+        }).select('stage status').lean();
         const deal = await closedRecordsService.reopenRecord('deals', {
             recordId: req.params.id,
             reason: req.body?.reason || req.body?.reopenReason || null,
@@ -2860,8 +2959,25 @@ exports.reopenDeal = async (req, res) => {
         } else {
             deal.status = DEAL_STATUS.OPEN;
         }
+        touchDealLastActivity(deal);
         deal.modifiedBy = req.user._id;
         await deal.save();
+
+        await logRecordActivity({
+            organizationId: req.user.organizationId,
+            moduleKey: 'deals',
+            recordId: deal._id,
+            actorId: req.user._id,
+            actorName: getActorDisplayName(req.user),
+            action: 'reopened',
+            details: {
+                field: 'stage',
+                fieldLabel: DEAL_FIELD_LABELS.stage || 'Stage',
+                from: beforeReopen?.stage ?? null,
+                to: deal.stage ?? null,
+                reason: req.body?.reason || req.body?.reopenReason || null
+            }
+        });
 
         const updatedDeal = await Deal.findById(deal._id)
             .populate('contactId', 'first_name last_name email')
@@ -2925,6 +3041,20 @@ exports.updatePlaybookActionStatus = async (req, res) => {
 
         deal.modifiedBy = req.user._id;
         await deal.save();
+
+        await logRecordActivity({
+            organizationId: req.user.organizationId,
+            moduleKey: 'deals',
+            recordId: deal._id,
+            actorId: req.user._id,
+            actorName: getActorDisplayName(req.user),
+            action: status === 'completed' ? 'completed playbook action' : 'reopened playbook action',
+            details: {
+                actionKey,
+                actionLabel: updatedAction?.label || updatedAction?.title || actionKey,
+                status
+            }
+        });
 
         const { flattenCustomFieldsForResponse } = require('../utils/customFieldsExtractor');
         return res.status(200).json({
@@ -3204,17 +3334,20 @@ exports.createDealComment = async (req, res) => {
     // Legacy Astra Super Agent comment-mention trigger removed with Astra v2 cutover.
 
     const engagedAt = new Date();
-    if (!Array.isArray(deal.activityLogs)) deal.activityLogs = [];
-    deal.activityLogs.push({
-      user: getActorDisplayName(req.user),
-      userId: req.user._id,
+    touchDealLastActivity(deal, engagedAt);
+    deal.modifiedBy = req.user._id;
+    await deal.save();
+
+    await logRecordActivity({
+      organizationId: req.user.organizationId,
+      moduleKey: 'deals',
+      recordId: deal._id,
+      actorId: req.user._id,
+      actorName: getActorDisplayName(req.user),
       action: 'added a comment',
       details: { commentId: String(comment._id) },
       timestamp: engagedAt
     });
-    touchDealLastActivity(deal, engagedAt);
-    deal.modifiedBy = req.user._id;
-    await deal.save();
 
     res.status(201).json({
       success: true,
@@ -3294,17 +3427,20 @@ exports.updateDealComment = async (req, res) => {
     }).catch((err) => console.error('Deal comment mention notifications error:', err));
 
     const engagedAt = new Date();
-    if (!Array.isArray(deal.activityLogs)) deal.activityLogs = [];
-    deal.activityLogs.push({
-      user: getActorDisplayName(req.user),
-      userId: req.user._id,
+    touchDealLastActivity(deal, engagedAt);
+    deal.modifiedBy = req.user._id;
+    await deal.save();
+
+    await logRecordActivity({
+      organizationId: req.user.organizationId,
+      moduleKey: 'deals',
+      recordId: deal._id,
+      actorId: req.user._id,
+      actorName: getActorDisplayName(req.user),
       action: 'edited a comment',
       details: { commentId: String(comment._id) },
       timestamp: engagedAt
     });
-    touchDealLastActivity(deal, engagedAt);
-    deal.modifiedBy = req.user._id;
-    await deal.save();
 
     res.json({
       success: true,
@@ -3435,7 +3571,7 @@ exports.deleteDealComment = async (req, res) => {
 
 exports.getDealsListMeta = async (req, res) => {
   try {
-    const query = buildDealsListQuery(req);
+    const query = await buildDealsListQuery(req);
     const meta = await fetchListMeta(Deal, query);
     sendListMetaResponse(res, meta);
   } catch (error) {

@@ -10,6 +10,7 @@ const Organization = require('../../models/Organization');
 const Deal = require('../../models/Deal');
 const Task = require('../../models/Task');
 const RelationshipInstance = require('../../models/RelationshipInstance');
+const RecordActivity = require('../../models/RecordActivity');
 const {
   executePlaybookForDeal,
   syncDealPlaybookFromActivity,
@@ -571,7 +572,12 @@ test('auto-advance moves deal to configured next stage when exit criteria met', 
 
   const reloaded = await Deal.findById(deal._id).lean();
   assert.equal(reloaded.stage, 'Proposal');
-  assert.ok(reloaded.activityLogs.some((entry) => entry.action === 'playbook auto-advance'));
+  assert.ok(await RecordActivity.exists({
+    organizationId: org._id,
+    moduleKey: 'deals',
+    recordId: String(deal._id),
+    action: 'playbook auto-advance',
+  }));
   assert.equal(reloaded.playbookState?.stageKey ?? null, null);
 });
 

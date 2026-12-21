@@ -36,6 +36,7 @@ const Form = require('../models/Form');
 const ModuleDefinition = require('../models/ModuleDefinition');
 const Case = require('../models/Case');
 const Role = require('../models/Role');
+const { logRecordActivity, logRecordActivities } = require('../utils/recordActivityLogger');
 
 const argv = new Set(process.argv.slice(2));
 const ONLY_DATA = argv.has('--skip-org');
@@ -234,11 +235,11 @@ async function seedCrm(organization, owner) {
       participations: {
         SALES: { role: 'Contact', contact_status: 'Active' },
       },
-      activityLogs: [
-        { user: userName, userId: owner._id, action: 'contact_upserted', message: BETA_NOTES, timestamp: daysAgo(3) },
-        { user: userName, userId: owner._id, action: 'email_sent', message: 'Intro call scheduled', timestamp: daysAgo(1) },
-      ],
     });
+    await logRecordActivities([
+      { organizationId: orgId, moduleKey: 'people', recordId: person._id, actorId: owner._id, actorName: userName, action: 'contact_upserted', message: BETA_NOTES, timestamp: daysAgo(3) },
+      { organizationId: orgId, moduleKey: 'people', recordId: person._id, actorId: owner._id, actorName: userName, action: 'email_sent', message: 'Intro call scheduled', timestamp: daysAgo(1) },
+    ]);
     peopleDocs.push(person);
   }
 
@@ -260,10 +261,8 @@ async function seedCrm(organization, owner) {
       customerStatus: a.status,
       createdBy: owner._id,
       assignedTo: owner._id,
-      activityLogs: [
-        { user: userName, userId: owner._id, action: 'created this record', details: { type: 'create', region: a.region, size: a.size }, timestamp: daysAgo(10) },
-      ],
     });
+    await logRecordActivity({ organizationId: orgId, moduleKey: 'organizations', recordId: o._id, actorId: owner._id, actorName: userName, action: 'created this record', details: { type: 'create', region: a.region, size: a.size }, timestamp: daysAgo(10) });
     accountDocs.push(o);
   }
 
@@ -315,11 +314,11 @@ async function seedCrm(organization, owner) {
       nextStep: d.next,
       description: `${BETA_NOTES} Enterprise motion with real stakeholders; pipeline stage ${st}.`,
       lastActivityDate: daysAgo(1),
-      activityLogs: [
-        { user: userName, userId: owner._id, action: 'created', details: { pipeline: pipelineKey }, timestamp: daysAgo(2) },
-        { user: userName, userId: owner._id, action: 'note_added', details: { text: 'Discovery completed; next step: ROI model.' }, timestamp: daysAgo(1) },
-      ],
     });
+    await logRecordActivities([
+      { organizationId: orgId, moduleKey: 'deals', recordId: newDeal._id, actorId: owner._id, actorName: userName, action: 'created', details: { pipeline: pipelineKey }, timestamp: daysAgo(2) },
+      { organizationId: orgId, moduleKey: 'deals', recordId: newDeal._id, actorId: owner._id, actorName: userName, action: 'note_added', details: { text: 'Discovery completed; next step: ROI model.' }, timestamp: daysAgo(1) },
+    ]);
     await syncDealRelationshipInstances({
       organizationId: orgId,
       dealDoc: newDeal,

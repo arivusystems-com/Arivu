@@ -4,29 +4,18 @@ const { compileNode, parseFilterQueryParam } = require('../../utils/filterQueryC
 const { getModelForModuleKey } = require('../../utils/assignmentRecordLoader');
 const { buildModuleBaseQuery, toObjectId } = require('./marketingAudienceLinkResolver');
 const { ID_BATCH_SIZE } = require('./marketingAudienceConstants');
-
-function startOfDay(date) {
-  const d = new Date(date);
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
-
-function endOfDay(date) {
-  const d = new Date(date);
-  d.setHours(23, 59, 59, 999);
-  return d;
-}
+const { startOfDay, endOfDay, getPresetRange, addCalendar, zonedNow } = require('../../utils/timeZone');
 
 function resolveRelativeDateRange(operator, value) {
   const now = new Date();
+  const zNow = zonedNow();
   const op = String(operator || '');
 
   if (op === 'today') {
     return { $gte: startOfDay(now), $lte: endOfDay(now) };
   }
   if (op === 'yesterday') {
-    const y = new Date(now);
-    y.setDate(y.getDate() - 1);
+    const y = addCalendar(now, -1, 'days');
     return { $gte: startOfDay(y), $lte: endOfDay(y) };
   }
   if (op === 'from_now' || op === 'fromNow') {
@@ -36,50 +25,34 @@ function resolveRelativeDateRange(operator, value) {
     return { $lte: new Date(now.getTime() - 1000) };
   }
   if (op === 'this_week' || op === 'thisWeek') {
-    const day = now.getDay();
-    const start = startOfDay(now);
-    start.setDate(start.getDate() - day);
-    const end = new Date(start);
-    end.setDate(end.getDate() + 7);
-    end.setMilliseconds(-1);
+    const { start, end } = getPresetRange('thisWeek');
     return { $gte: start, $lte: end };
   }
   if (op === 'this_quarter' || op === 'thisQuarter') {
-    const q = Math.floor(now.getMonth() / 3);
-    const start = new Date(now.getFullYear(), q * 3, 1);
-    const end = new Date(now.getFullYear(), q * 3 + 3, 0, 23, 59, 59, 999);
-    return { $gte: startOfDay(start), $lte: end };
+    const { start, end } = getPresetRange('thisQuarter');
+    return { $gte: start, $lte: end };
   }
   if (op === 'this_year' || op === 'thisYear') {
-    const start = new Date(now.getFullYear(), 0, 1);
-    const end = new Date(now.getFullYear(), 11, 31, 23, 59, 59, 999);
-    return { $gte: startOfDay(start), $lte: end };
+    const { start, end } = getPresetRange('thisYear');
+    return { $gte: start, $lte: end };
   }
   if (op === 'last_7_days') {
-    const start = new Date(now);
-    start.setDate(start.getDate() - 7);
-    return { $gte: startOfDay(start), $lte: endOfDay(now) };
+    return { $gte: startOfDay(addCalendar(now, -7, 'days')), $lte: endOfDay(now) };
   }
   if (op === 'last_30_days') {
-    const start = new Date(now);
-    start.setDate(start.getDate() - 30);
-    return { $gte: startOfDay(start), $lte: endOfDay(now) };
+    return { $gte: startOfDay(addCalendar(now, -30, 'days')), $lte: endOfDay(now) };
   }
   if (op === 'last_n_days') {
     const days = Math.max(1, parseInt(String(value || '30'), 10) || 30);
-    const start = new Date(now);
-    start.setDate(start.getDate() - days);
-    return { $gte: startOfDay(start), $lte: endOfDay(now) };
+    return { $gte: startOfDay(addCalendar(now, -days, 'days')), $lte: endOfDay(now) };
   }
   if (op === 'this_month') {
-    const start = new Date(now.getFullYear(), now.getMonth(), 1);
-    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-    return { $gte: startOfDay(start), $lte: endOfDay(end) };
+    const { start, end } = getPresetRange('thisMonth');
+    return { $gte: start, $lte: end };
   }
   if (op === 'previous_month') {
-    const start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    const end = new Date(now.getFullYear(), now.getMonth(), 0);
-    return { $gte: startOfDay(start), $lte: endOfDay(end) };
+    const prev = zNow.minus({ months: 1 });
+    return { $gte: prev.startOf('month').toJSDate(), $lte: prev.endOf('month').toJSDate() };
   }
   if (op === 'between_dates' && Array.isArray(value) && value.length === 2) {
     return { $gte: new Date(value[0]), $lte: new Date(value[1]) };

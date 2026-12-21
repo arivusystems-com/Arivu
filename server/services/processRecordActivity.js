@@ -7,7 +7,7 @@ const mongoose = require('mongoose');
 const Deal = require('../models/Deal');
 const People = require('../models/People');
 const Organization = require('../models/Organization');
-const { appendRecordActivityLog } = require('../utils/recordActivityLogger');
+const { logRecordActivity } = require('../utils/recordActivityLogger');
 const { createLogger } = require('./automationLogger');
 
 const log = createLogger('processRecordActivity');
@@ -102,55 +102,17 @@ async function appendProcessRecordActivity({ process, execution, context, status
     const details = buildDetails(process, execution, context, status, error);
     const authorId = resolveAuthorId(context);
 
-    const entry = {
-      user: PROCESS_ACTIVITY_USER,
-      userId: authorId,
+    await logRecordActivity({
+      organizationId: orgOid,
+      moduleKey: mapping.moduleKey,
+      recordId: recordOid,
+      actorId: authorId,
+      actorName: PROCESS_ACTIVITY_USER,
       action,
       message,
       details,
       timestamp: new Date()
-    };
-
-    const query = { _id: recordOid, organizationId: orgOid, deletedAt: null };
-    if (entityType === 'organization') {
-      query.isTenant = false;
-    }
-
-    const updated = await mapping.model.findOneAndUpdate(
-      query,
-      { $push: { activityLogs: entry } },
-      { runValidators: false }
-    );
-
-    if (updated) {
-      log.info('process_record_activity_logged', {
-        moduleKey: mapping.moduleKey,
-        recordId: entityId,
-        status,
-        executionId: details.executionId
-      });
-      return;
-    }
-
-    if (!authorId) {
-      log.warn('process_record_activity_skipped_no_author', {
-        entityType,
-        entityId,
-        status
-      });
-      return;
-    }
-
-    await appendRecordActivityLog({
-      organizationId: orgOid,
-      moduleKey: mapping.moduleKey,
-      recordId: recordOid,
-      authorId,
-      action,
-      message,
-      details
     });
-
     log.info('process_record_activity_logged', {
       moduleKey: mapping.moduleKey,
       recordId: entityId,

@@ -16,6 +16,7 @@ const OrganizationModel = require('../../../models/Organization');
 const { DEAL_STATUS } = require('../../../constants/dealStatus');
 const { CASE_OPEN, TASK_DONE, recordPathFor, getModule } = require('../tools/moduleCatalog');
 const { synthesizeOrgStatusNarrative } = require('./coworkerSynthesis');
+const { formatDate, startOfDay } = require('../../../utils/timeZone');
 
 const BRIEF_WORDS = /\b(status|health|overview|summary|summarise|summarize|brief|details|about|tell me about|how is|how'?s|what'?s going on|pulse|next best action|next step|follow-?up|expired|revive|best next|what'?s the best)\b/i;
 
@@ -146,8 +147,7 @@ async function buildRecordStatusBrief({
       'relatedTo.type': 'organization',
       'relatedTo.id': recordId,
     };
-    const dayStart = new Date();
-    dayStart.setHours(0, 0, 0, 0);
+    const dayStart = startOfDay();
     const overdueFilter = { ...taskFilter, dueDate: { $lt: dayStart, $ne: null } };
 
     const [dealRows, dealTotal, caseRows, caseTotal, peopleRows, peopleTotal, taskRows, taskTotal, overdueTotal] = await Promise.all([
@@ -337,7 +337,7 @@ async function buildRecordStatusBrief({
       related.record.amount != null ? `Amount: $${Math.round(Number(related.record.amount) || 0).toLocaleString()}.` : '',
       related.record.probability != null ? `Probability: ${related.record.probability}%.` : '',
       related.record.expectedCloseDate
-        ? `Expected close: ${new Date(related.record.expectedCloseDate).toLocaleDateString()}.`
+        ? `Expected close: ${formatDate(related.record.expectedCloseDate)}.`
         : '',
       'Brief the user on this deal only (not the whole pipeline): status, risk, and the next best commercial action.',
     ].filter(Boolean).join(' ')
@@ -349,7 +349,7 @@ async function buildRecordStatusBrief({
       related.record.quoteNumber ? `Quote number: ${related.record.quoteNumber}.` : '',
       related.record.amount != null ? `Amount: $${Math.round(Number(related.record.amount) || 0).toLocaleString()}.` : '',
       related.record.expectedCloseDate
-        ? `Expiry/valid until: ${new Date(related.record.expectedCloseDate).toLocaleDateString()}.`
+        ? `Expiry/valid until: ${formatDate(related.record.expectedCloseDate)}.`
         : '',
       related.record.status === 'Expired' || /expir/i.test(String(related.record.status || ''))
         ? 'This quote is expired. Recommend revise, re-send, or close — and offer a short follow-up draft if useful.'

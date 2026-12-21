@@ -5,8 +5,22 @@
  * Client localizes via platform.platformHomeFocus* keys.
  */
 
-function getTimeOfDay(date = new Date()) {
-  const hour = date.getHours();
+function getTimeOfDay(date = new Date(), timeZone = null) {
+  let hour = date.getHours();
+  if (timeZone) {
+    try {
+      const part = new Intl.DateTimeFormat('en-US', {
+        hour: 'numeric',
+        hourCycle: 'h23',
+        timeZone
+      })
+        .formatToParts(date)
+        .find((p) => p.type === 'hour');
+      if (part) hour = Number(part.value);
+    } catch {
+      // Invalid IANA timezone; fall back to server local hour
+    }
+  }
   if (hour < 12) return 'morning';
   if (hour < 17) return 'afternoon';
   return 'evening';
@@ -66,7 +80,7 @@ function buildGreetingPayload(user) {
   const firstName = (user?.firstName || '').trim();
   return {
     firstName,
-    timeOfDay: getTimeOfDay()
+    timeOfDay: getTimeOfDay(new Date(), user?.timeZone || null)
   };
 }
 

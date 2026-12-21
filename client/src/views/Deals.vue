@@ -1116,6 +1116,7 @@ const handleKanbanUpdate = async ({ item, newStage, newIndex, previousStage }) =
     console.error('Error updating stage:', err);
     const msg = err?.response?.data?.message || err?.message || t('deals.dealsStageUpdateFailed');
     notifications.error(msg);
+    await fetchKanbanDeals();
   }
 };
 

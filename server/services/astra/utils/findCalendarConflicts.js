@@ -6,6 +6,7 @@
  */
 
 const mongoose = require('mongoose');
+const { endOfDay, formatInTimeZone, startOfDay } = require('../../../utils/timeZone');
 
 function toObjectId(value) {
   const raw = String(value || '');
@@ -39,7 +40,7 @@ function titlesLookDuplicate(a, b) {
 function formatWhen(iso) {
   if (!iso) return '';
   try {
-    return new Date(iso).toLocaleString(undefined, {
+    return formatInTimeZone(iso, {
       weekday: 'short',
       month: 'short',
       day: 'numeric',
@@ -104,10 +105,8 @@ async function findCalendarConflicts({
   if (typeof overlapQuery.lean === 'function') overlapQuery = overlapQuery.lean();
   const overlapRows = await overlapQuery;
 
-  const dayStart = new Date(start);
-  dayStart.setHours(0, 0, 0, 0);
-  const dayEnd = new Date(start);
-  dayEnd.setHours(23, 59, 59, 999);
+  const dayStart = startOfDay(start);
+  const dayEnd = endOfDay(start);
 
   let sameDayQuery = Event.find({
     ...base,

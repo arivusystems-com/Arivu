@@ -35,6 +35,7 @@ const ContentTemplateModel = require('../../../models/ContentTemplate');
 const ContentDocumentModel = require('../../../models/ContentDocument');
 const InventoryLocationModel = require('../../../models/InventoryLocation');
 const { DEAL_STATUS } = require('../../../constants/dealStatus');
+const { startOfDay, endOfDay, formatDate } = require('../../../utils/timeZone');
 
 const CASE_OPEN = ['New', 'Assigned', 'In Progress', 'On Hold', 'Waiting for Customer'];
 const TASK_DONE = ['completed', 'cancelled', 'done'];
@@ -448,11 +449,11 @@ function assertModuleRegistryComplete(requiredKeys = REQUIRED_PLATFORM_MODULE_KE
 }
 
 function startOfLocalDay(d = new Date()) {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  return startOfDay(d);
 }
 
 function endOfLocalDay(d = new Date()) {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
+  return endOfDay(d);
 }
 
 /**
@@ -575,7 +576,7 @@ function formatShortDate(value) {
   if (!value) return null;
   const d = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(d.getTime())) return null;
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return formatDate(d, { month: 'short', day: 'numeric' });
 }
 
 function normalizeModuleHit(moduleKey, row) {

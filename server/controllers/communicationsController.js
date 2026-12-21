@@ -43,6 +43,7 @@ const { getAmdsClient } = require('../config/amds');
 const { enrichCaseActivitiesWithEmailDelivery } = require('../services/helpdesk/caseEmailDeliveryService');
 const emailQueueService = require('../services/emailQueueService');
 const { appendCommunicationEvent } = require('../services/communicationEventWriter');
+const { logRecordActivity } = require('../utils/recordActivityLogger');
 const {
   findSuppressedAddresses,
   listSuppressedAddresses,
@@ -659,14 +660,45 @@ exports.sendEmail = async (req, res) => {
     if (moduleKey === 'workspace') {
       await pushActivityLog(Organization, { _id: orgId, deletedAt: null });
     } else if (moduleKey === 'people') {
-      await pushActivityLog(People, { _id: recordId, organizationId: orgId, deletedAt: null });
+      if (await People.exists({ _id: recordId, organizationId: orgId, deletedAt: null })) {
+        await logRecordActivity({
+          organizationId: orgId,
+          moduleKey: 'people',
+          recordId,
+          actorId: newLog.userId,
+          actorName: newLog.user,
+          action: newLog.action,
+          details: newLog.details,
+          timestamp: newLog.timestamp
+        });
+      }
     } else if (moduleKey === 'organizations') {
       const org = await findAccessibleOrganizationRecord(orgId, recordId);
       if (org) {
-        await pushActivityLog(Organization, { _id: org._id, isTenant: false, deletedAt: null });
+        await logRecordActivity({
+          organizationId: orgId,
+          moduleKey: 'organizations',
+          recordId: org._id,
+          actorId: newLog.userId,
+          actorName: newLog.user,
+          action: newLog.action,
+          details: newLog.details,
+          timestamp: newLog.timestamp
+        });
       }
     } else if (moduleKey === 'tasks') {
-      await pushActivityLog(Task, { _id: recordId, organizationId: orgId });
+      if (await Task.exists({ _id: recordId, organizationId: orgId })) {
+        await logRecordActivity({
+          organizationId: orgId,
+          moduleKey: 'tasks',
+          recordId,
+          actorId: newLog.userId,
+          actorName: newLog.user,
+          action: newLog.action,
+          details: newLog.details,
+          timestamp: newLog.timestamp
+        });
+      }
     } else if (moduleKey === 'cases') {
       const caseRow = await Case.findOne({ _id: recordId, organizationId: orgId, deletedAt: null });
       if (caseRow) {
@@ -721,6 +753,17 @@ exports.sendEmail = async (req, res) => {
           });
         }
       }
+    } else if (moduleKey && recordId) {
+      await logRecordActivity({
+        organizationId: orgId,
+        moduleKey,
+        recordId,
+        actorId: newLog.userId,
+        actorName: newLog.user,
+        action: newLog.action,
+        details: newLog.details,
+        timestamp: newLog.timestamp
+      });
     }
 
     const updated = await Communication.findById(doc._id).lean();
@@ -2124,17 +2167,19 @@ exports.createTaskFromEmail = async (req, res) => {
       assignedBy: req.user._id,
       status: 'todo',
       priority: 'medium',
-      createdBy: req.user._id,
-      activityLogs: [{
-        user: `${req.user.firstName || ''} ${req.user.lastName || ''}`.trim() || req.user.email,
-        userId: req.user._id,
-        action: 'created',
-        details: { sourceCommunicationId: comm._id },
-        timestamp: new Date()
-      }]
+      createdBy: req.user._id
     };
     assignResolvedSource(taskPayload, 'email');
     const task = await Task.create(taskPayload);
+    await logRecordActivity({
+      organizationId: orgId,
+      moduleKey: 'tasks',
+      recordId: task._id,
+      actorId: req.user._id,
+      actorName: `${req.user.firstName || ''} ${req.user.lastName || ''}`.trim() || req.user.email,
+      action: 'created',
+      details: { sourceCommunicationId: comm._id }
+    });
 
     return res.status(201).json({
       success: true,

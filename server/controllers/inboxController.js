@@ -26,6 +26,7 @@ const Deal = require('../models/Deal');
 const FormResponse = require('../models/FormResponse');
 const mongoose = require('mongoose');
 const { resolveEventRouteTarget } = require('../utils/eventUtils');
+const { startOfDay, addCalendar, toCalendarDate } = require('../utils/timeZone');
 
 /** Map relatedTo.type → model (refPath uses type as model name; "none" must not be populated). */
 const TASK_RELATED_TO_MODEL_MAP = {
@@ -230,18 +231,15 @@ function mapTaskAttentionLabel(task) {
   }
 
   // Check if due today
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const dueDateOnly = new Date(dueDate);
-  dueDateOnly.setHours(0, 0, 0, 0);
+  const today = startOfDay();
+  const dueDateOnly = toCalendarDate(dueDate);
 
-  if (dueDateOnly.getTime() === today.getTime()) {
+  if (dueDateOnly === toCalendarDate(today)) {
     return 'Due today';
   }
 
   // Check if due tomorrow
-  const tomorrow = addDays(today, 1);
-  if (dueDateOnly.getTime() === tomorrow.getTime()) {
+  if (dueDateOnly === toCalendarDate(addCalendar(today, 1, 'days'))) {
     return 'Due tomorrow';
   }
 

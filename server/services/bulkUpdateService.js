@@ -10,16 +10,10 @@ const {
   isBulkUpdateModule,
   filterAllowedBulkUpdates,
 } = require('../utils/bulkUpdateFieldPolicy');
-const {
-  appendFieldChangeLogs,
-  buildFieldChangeLogDetails,
-} = require('../utils/recordActivityLogger');
+const { appendFieldChangeLogs } = require('../utils/recordActivityLogger');
 
 const DEFAULT_BATCH_SIZE = 500;
 const MAX_FIELDS_PER_REQUEST = 10;
-
-/** Modules whose ModuleRecordPage activity reads embedded activityLogs (not RecordActivity). */
-const NATIVE_ACTIVITY_LOG_MODULES = new Set(['deals', 'tasks']);
 
 const MODEL_BY_KEY = {
   people: () => require('../models/People'),
@@ -84,12 +78,6 @@ function validateUpdatesAgainstModule(updates, moduleFields, user, moduleKey) {
   return violations;
 }
 
-function getActorDisplayName(user) {
-  if (!user) return 'System';
-  const name = [user.firstName, user.lastName].filter(Boolean).join(' ').trim();
-  return name || user.username || user.email || 'System';
-}
-
 function selectFieldsForActivity(Model, updateKeys) {
   const paths = Model?.schema?.paths || {};
   const select = new Set(['_id']);
@@ -125,51 +113,9 @@ async function logMassEditActivities({
   if (updateKeys.length === 0) return;
 
   const authorId = user?._id;
-  const actorName = getActorDisplayName(user);
   const detailsExtras = { source: 'mass_edit' };
-  const now = new Date();
 
   try {
-    if (NATIVE_ACTIVITY_LOG_MODULES.has(mk)) {
-      const Model = MODEL_BY_KEY[mk]?.();
-      if (!Model) return;
-
-      const ops = [];
-      for (const prev of previousDocs) {
-        const flatPrev = flattenCustomFieldsForResponse(prev);
-        const flatNext = { ...flatPrev, ...updates };
-        const rows = buildFieldChangeLogDetails({
-          previous: flatPrev,
-          updated: flatNext,
-          updateDataKeys: updateKeys,
-          fieldLabels: moduleFields,
-          detailsExtras,
-        });
-        if (rows.length === 0) continue;
-
-        const logEntries = rows.map((row) => ({
-          user: actorName,
-          userId: authorId,
-          action: row.action,
-          details: row.details,
-          timestamp: now,
-        }));
-
-        ops.push({
-          updateOne: {
-            filter: { _id: prev._id, organizationId },
-            update: { $push: { activityLogs: { $each: logEntries } } },
-          },
-        });
-      }
-
-      if (ops.length > 0) {
-        await Model.bulkWrite(ops, { ordered: false });
-      }
-      return;
-    }
-
-    // people, organizations, events, items, cases, quotes → RecordActivity
     await Promise.all(
       previousDocs.map(async (prev) => {
         const flatPrev = flattenCustomFieldsForResponse(prev);
