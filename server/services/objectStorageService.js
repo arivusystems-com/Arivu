@@ -83,6 +83,7 @@ async function getObjectStream({ key }) {
   const s3 = getS3();
   const Bucket = getBucket();
   const stream = s3.getObject({ Bucket, Key: key }).createReadStream();
+  // Callers must attach an 'error' listener. Missing keys emit NoSuchKey on the stream.
   return { bucket: Bucket, key, stream };
 }
 

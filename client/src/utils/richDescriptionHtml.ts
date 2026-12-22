@@ -97,16 +97,31 @@ export function withResolvedDescriptionImageUrls(html: string): string {
   });
 }
 
-/** Persist token-free download URLs (tokens are display-only). */
+function persistableDescriptionImageSrc(src: string): string {
+  const decoded = decodeAttrAmpersands(src);
+  const stripped = stripAuthTokenFromDownloadUrl(decoded);
+  if (!stripped.includes('/files/download')) return stripped || decoded;
+
+  try {
+    const parsed = new URL(stripped, 'http://local');
+    if (parsed.pathname === '/api/files/download' || parsed.pathname.endsWith('/files/download')) {
+      return `${parsed.pathname}${parsed.search}`;
+    }
+  } catch {
+    return stripped;
+  }
+  return stripped;
+}
+
+/** Persist token-free, origin-free download URLs (host and tokens are display-only). */
 export function stripDescriptionImageAuthTokens(html: string): string {
   const str = String(html || '');
-  if (!str.includes('<img') || !str.includes('token=')) return str;
+  if (!str.includes('<img') || !str.includes('/files/download')) return str;
 
   return str.replace(IMG_SRC_ATTR_PATTERN, (full, quote, src) => {
-    const decoded = decodeAttrAmpersands(src);
-    const stripped = stripAuthTokenFromDownloadUrl(decoded);
-    if (!stripped || stripped === decoded) return full;
-    return ` src=${quote}${encodeAttrAmpersands(stripped)}${quote}`;
+    const persisted = persistableDescriptionImageSrc(src);
+    if (!persisted || persisted === src) return full;
+    return ` src=${quote}${encodeAttrAmpersands(persisted)}${quote}`;
   });
 }
 
