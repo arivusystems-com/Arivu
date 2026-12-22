@@ -1,6 +1,6 @@
 <template>
   <div
-    class="inbox-thread-list flex min-h-0 min-w-0 flex-col overflow-hidden bg-white dark:bg-gray-950"
+    class="inbox-thread-list @container flex min-h-0 min-w-0 flex-col overflow-hidden bg-white dark:bg-gray-950"
     :class="paneClass"
   >
     <!-- Header -->
@@ -21,7 +21,7 @@
     </div>
 
     <!-- Filter bar -->
-    <div class="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[#EBEBEB] px-3 py-2 dark:border-gray-800">
+    <div class="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-[#EBEBEB] px-3 py-1.5 dark:border-gray-800">
       <label
         class="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-black/[0.04] dark:hover:bg-white/5"
         :title="t('inbox.inboxSurfaceSelectAllInView')"
@@ -38,7 +38,7 @@
         v-for="chip in filterChips"
         :key="chip.id"
         type="button"
-        class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] transition"
+        class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[12px] transition"
         :class="chip.active
           ? 'bg-[#2383E2]/10 font-medium text-[#2383E2] dark:bg-blue-500/15 dark:text-blue-300'
           : 'text-[#787774] hover:bg-black/[0.04] dark:text-gray-400 dark:hover:bg-white/5'"
@@ -83,52 +83,67 @@
             :key="row.threadId"
             role="button"
             tabindex="0"
-            class="group relative flex w-full cursor-pointer items-center gap-3 border-b border-[#F1F1EF] px-4 py-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2383E2] dark:border-gray-800/80"
-            :class="rowClasses(row)"
+            class="group relative flex w-full cursor-pointer items-start gap-3 border-b border-[#F1F1EF] px-4 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2383E2] @[36rem]:items-center dark:border-gray-800/80"
+            :class="[rowClasses(row), compact ? 'py-2 @[36rem]:py-3' : 'py-2.5 @[36rem]:py-3']"
             @click="emit('open-thread', row.raw)"
             @keydown.enter="emit('open-thread', row.raw)"
             @keydown.space.prevent="emit('open-thread', row.raw)"
           >
             <span
-              class="relative flex w-5 shrink-0 items-center justify-center"
+              class="relative mt-0.5 flex w-5 shrink-0 items-center justify-center @[36rem]:mt-0"
               @click.stop
             >
-              <span
-                v-if="row.unread"
-                class="h-2 w-2 rounded-full bg-[#2383E2] transition-opacity"
-                :class="selectionActive || isRowSelected(row) ? 'opacity-0' : 'opacity-100 group-hover:opacity-0'"
-                aria-hidden="true"
-              />
               <HeadlessCheckbox
                 size="sm"
-                class="absolute transition-opacity"
-                :class="selectionActive || isRowSelected(row) ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
                 :checked="isRowSelected(row)"
                 @change="onRowSelectChange(row, $event.target.checked)"
                 @click.stop
               />
             </span>
 
-            <span
-              class="w-[140px] shrink-0 truncate text-[13px] sm:w-[160px]"
-              :class="row.unread ? 'font-semibold text-[#37352F] dark:text-white' : 'font-normal text-[#37352F] dark:text-gray-200'"
-            >
-              {{ row.sender }}
-            </span>
-
-            <span class="min-w-0 flex-1 truncate text-[13px]">
-              <span
-                :class="row.unread ? 'font-semibold text-[#37352F] dark:text-white' : 'font-normal text-[#37352F] dark:text-gray-200'"
+            <div class="min-w-0 flex-1 @[36rem]:flex @[36rem]:items-center @[36rem]:gap-3">
+              <div class="flex items-baseline gap-2 @[36rem]:w-[160px] @[36rem]:shrink-0">
+                <span
+                  class="min-w-0 flex-1 truncate text-[13px]"
+                  :class="row.unread ? 'font-semibold text-[#37352F] dark:text-white' : 'font-normal text-[#37352F] dark:text-gray-200'"
+                >
+                  {{ row.sender }}
+                  <span
+                    v-if="(row.messageCount ?? 0) > 1"
+                    class="ml-1 tabular-nums text-[#9B9A97] dark:text-gray-500"
+                  >{{ row.messageCount }}</span>
+                </span>
+                <time
+                  class="w-14 shrink-0 text-right text-[11px] tabular-nums text-[#9B9A97] group-hover:opacity-0 @[36rem]:hidden dark:text-gray-500"
+                  :datetime="row.lastActivityAt"
+                >
+                  {{ row.formattedDate }}
+                </time>
+              </div>
+              <div class="@[36rem]:flex @[36rem]:min-w-0 @[36rem]:flex-1 @[36rem]:items-baseline @[36rem]:gap-1 @[36rem]:truncate">
+                <p
+                  class="mt-0.5 truncate text-[13px] @[36rem]:mt-0 @[36rem]:min-w-0 @[36rem]:max-w-[55%]"
+                  :class="row.unread ? 'font-semibold text-[#37352F] dark:text-white' : 'font-normal text-[#37352F] dark:text-gray-200'"
+                >
+                  {{ row.subject || '(no subject)' }}
+                </p>
+                <p
+                  v-if="row.snippet"
+                  class="mt-0.5 truncate text-[12px] font-normal text-[#9B9A97] @[36rem]:mt-0 @[36rem]:min-w-0 @[36rem]:flex-1 dark:text-gray-500"
+                >
+                  <span class="hidden @[36rem]:inline"> — </span>{{ row.snippet }}
+                </p>
+              </div>
+              <time
+                class="hidden w-14 shrink-0 text-right text-[11px] tabular-nums text-[#9B9A97] group-hover:opacity-0 @[36rem]:block dark:text-gray-500"
+                :datetime="row.lastActivityAt"
               >
-                {{ row.subject || '(no subject)' }}
-              </span>
-              <span class="font-normal text-[#9B9A97] dark:text-gray-500">
-                {{ row.snippet ? ` — ${row.snippet}` : '' }}
-              </span>
-            </span>
+                {{ row.formattedDate }}
+              </time>
+            </div>
 
             <div
-              class="absolute right-14 top-1/2 hidden -translate-y-1/2 items-center gap-0.5 rounded-md bg-white/95 px-1 py-0.5 shadow-sm ring-1 ring-black/5 group-hover:flex dark:bg-gray-900/95 dark:ring-white/10"
+              class="absolute right-3 top-2 hidden items-center gap-0.5 rounded-md bg-white/95 px-1 py-0.5 shadow-sm ring-1 ring-black/5 group-hover:flex @[36rem]:right-14 @[36rem]:top-1/2 @[36rem]:-translate-y-1/2 dark:bg-gray-900/95 dark:ring-white/10"
               @click.stop
             >
               <button
@@ -156,13 +171,6 @@
                 <EnvelopeOpenIcon class="h-3.5 w-3.5" />
               </button>
             </div>
-
-            <time
-              class="w-14 shrink-0 text-right text-[11px] tabular-nums text-[#9B9A97] group-hover:opacity-0 dark:text-gray-500"
-              :datetime="row.lastActivityAt"
-            >
-              {{ row.formattedDate }}
-            </time>
           </div>
         </template>
       </div>
@@ -233,7 +241,6 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { getModuleEmptyIllustrationSrc } from '@/utils/moduleEmptyIllustrations';
 import {
@@ -251,6 +258,7 @@ export interface ThreadListRow {
   sender: string;
   subject: string;
   snippet: string;
+  messageCount?: number;
   unread: boolean;
   done?: boolean;
   lastActivityAt?: string;
@@ -286,11 +294,13 @@ const props = withDefaults(defineProps<{
   someVisibleSelected?: boolean;
   hasMore?: boolean;
   activeThreadId?: string | null;
+  compact?: boolean;
 }>(), {
   selectedCount: 0,
   selectedThreadIds: () => [],
   allVisibleSelected: false,
-  someVisibleSelected: false
+  someVisibleSelected: false,
+  compact: false
 });
 
 const emit = defineEmits<{
@@ -308,8 +318,6 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
-
-const selectionActive = computed(() => props.selectedCount > 0);
 
 function isRowSelected(row: ThreadListRow) {
   return props.selectedThreadIds.includes(String(row.threadId));

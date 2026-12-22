@@ -506,12 +506,12 @@ exports.list = async (req, res) => {
     // Store search condition separately - will be combined after projection filter
     let searchCondition = null;
     let assignedToFilter = null;
-    const { buildSearchOrConditions, resolveListSearchTerm, fetchRankedSearchPage, isSearchActive, SEARCH_FIELD_PRESETS } = require('../utils/searchRelevance');
+    const { buildPeopleNameOrConditions, resolveListSearchTerm, fetchRankedSearchPage, isSearchActive, SEARCH_FIELD_PRESETS } = require('../utils/searchRelevance');
     const { mergeSearchAndAssignedToFilters, buildAssignedToUserFilter } = require('../utils/organizationsListQuery');
     const directSearchTerm = req.query.search && req.query.search.trim() ? req.query.search.trim() : '';
     if (directSearchTerm) {
       searchCondition = {
-        $or: buildSearchOrConditions(directSearchTerm, ['first_name', 'last_name', 'email', 'phone', 'mobile'])
+        $or: buildPeopleNameOrConditions(directSearchTerm)
       };
     }
 

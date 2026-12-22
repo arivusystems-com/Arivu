@@ -129,7 +129,8 @@ function serializeMailbox(doc) {
       provisionedAt: o.parserProvisionedAt || null,
       provisioningError: o.parserProvisioningError
         ? String(o.parserProvisioningError).slice(0, 300)
-        : ''
+        : '',
+      hasReceivedMail: false
     },
     createdAt: o.createdAt,
     updatedAt: o.updatedAt
@@ -140,6 +141,26 @@ function serializeMailbox(doc) {
  * GET /api/mailboxes
  * Lists group mailboxes for the org + the current user's personal + smtp_sender mailboxes.
  */
+async function attachInboundReceivedFlags(orgId, mailboxes) {
+  const ids = mailboxes
+    .filter((mb) => String(mb.inboundParser?.routingAddress || '').trim())
+    .map((mb) => mb.id)
+    .filter((id) => mongoose.Types.ObjectId.isValid(String(id)))
+    .map((id) => new mongoose.Types.ObjectId(String(id)));
+  if (!ids.length) return;
+
+  const received = await Communication.distinct('mailboxId', {
+    organizationId: orgId,
+    mailboxId: { $in: ids },
+    direction: 'inbound'
+  });
+  const receivedSet = new Set((received || []).map((id) => String(id)));
+  for (const mb of mailboxes) {
+    if (!mb.inboundParser) continue;
+    mb.inboundParser.hasReceivedMail = receivedSet.has(String(mb.id));
+  }
+}
+
 async function listMailboxes(req, res) {
   try {
     const orgId = req.user.organizationId;
@@ -165,6 +186,7 @@ async function listMailboxes(req, res) {
       ...smtpSenders.map((m) => serializeMailbox(m)),
       ...groupsVisible.map((m) => serializeMailbox(m))
     ];
+    await attachInboundReceivedFlags(orgId, mailboxes);
 
     const canCreateGroup = isTenantAdmin(req.user);
     const canCreatePersonal = personal.length === 0;
@@ -904,10 +926,11 @@ async function listGmailInboxSyncLabels(req, res) {
     if (result.error) {
       return res.status(502).json({ success: false, message: result.error });
     }
+    const { resolveGmailSyncLabelIds } = require('../services/mailboxGmailInboxSyncService');
     const selected =
       Array.isArray(mailbox.gmailSyncLabelIds) && mailbox.gmailSyncLabelIds.length > 0
-        ? normalizeGmailSyncLabelIds(mailbox.gmailSyncLabelIds)
-        : normalizeGmailSyncLabelIds([]);
+        ? resolveGmailSyncLabelIds(mailbox.gmailSyncLabelIds)
+        : resolveGmailSyncLabelIds([]);
     return res.json({
       success: true,
       data: {
@@ -957,8 +980,9 @@ async function patchGmailInboxSyncSyncLabels(req, res) {
       return res.status(502).json({ success: false, message: listResult.error });
     }
     const allowed = new Set((listResult.labels || []).map((l) => l.id));
-    const requested = normalizeGmailSyncLabelIds(raw).filter((lid) => allowed.has(lid));
-    const finalIds = requested.length ? requested : ['INBOX'];
+    const { resolveGmailSyncLabelIds } = require('../services/mailboxGmailInboxSyncService');
+    const requested = resolveGmailSyncLabelIds(raw).filter((lid) => allowed.has(lid));
+    const finalIds = requested.length ? requested : ['INBOX', 'SENT'];
 
     await Mailbox.updateOne(
       { _id: id, organizationId: orgId },

@@ -90,6 +90,13 @@ function generateMessageId() {
   return `<${uuid}@${domain}>`;
 }
 
+/** RFC Message-ID for MIME headers. Gmail API ids (no @) are not message ids. */
+function formatRfcMessageId(value) {
+  const bare = String(value || '').trim().replace(/^<|>$/g, '');
+  if (!bare || !bare.includes('@')) return null;
+  return `<${bare}>`;
+}
+
 function normalizeIdempotencyKey(value) {
   if (!value) return '';
   const normalized = String(value).trim();
@@ -358,8 +365,12 @@ exports.sendEmail = async (req, res) => {
         .lean();
       if (parent) {
         threadId = parent.threadId || parent._id;
-        inReplyTo = parent.messageId || parent.externalMessageId;
-        references = parent.references ? `${parent.references} ${parent.messageId || parent.externalMessageId}` : (parent.messageId || parent.externalMessageId);
+        const parentRfcId = formatRfcMessageId(parent.messageId) || formatRfcMessageId(parent.externalMessageId);
+        inReplyTo = parentRfcId;
+        const priorRefs = String(parent.references || '').trim();
+        references = parentRfcId
+          ? (priorRefs ? `${priorRefs} ${parentRfcId}` : parentRfcId)
+          : (priorRefs || null);
         // Do not inherit parent mailbox when sender explicitly chose org/user From
         if (parent.mailboxId && !mailboxIdFromBody && !forceOrgFrom) {
           mailboxIdOutbound = parent.mailboxId;
@@ -1853,12 +1864,13 @@ exports.getThreadMessages = async (req, res) => {
     const mailboxIds = [
       ...new Set(messages.map((m) => m.mailboxId).filter(Boolean).map(String))
     ];
+    let mailboxById = new Map();
     if (mailboxIds.length > 0) {
       const mailboxes = await Mailbox.find({
         _id: { $in: mailboxIds },
         organizationId: orgId
       }).lean();
-      const mailboxById = new Map(mailboxes.map((mb) => [String(mb._id), mb]));
+      mailboxById = new Map(mailboxes.map((mb) => [String(mb._id), mb]));
       const allAccessible = mailboxIds.every((id) => {
         const mb = mailboxById.get(id);
         return mb && canUserAccessMailboxThreads(req.user, mb);
@@ -1870,6 +1882,9 @@ exports.getThreadMessages = async (req, res) => {
         });
       }
     }
+
+    const { hydrateMissingInboundAttachments } = require('../platform/communication/inbound/inboundDispatcher');
+    await hydrateMissingInboundAttachments({ messages, mailboxById });
 
     const last = messages[messages.length - 1];
     const first = messages[0];

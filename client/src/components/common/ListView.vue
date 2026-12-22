@@ -1494,6 +1494,7 @@ import {
   resolveListViewLabel,
   resolveListColumnLabel,
   resolveListFilterLabel,
+  resolveModuleDisplayLabel,
 } from '@/utils/moduleListLabels';
 import { APP_NAME_KEYS } from '@/utils/navigationLabels';
 import { getModuleEmptyIllustrationSrc } from '@/utils/moduleEmptyIllustrations';
@@ -3835,7 +3836,11 @@ watch(() => props.data, (newVal) => {
   }
 }, { immediate: true });
 
-const resourceName = computed(() => (typeof props.title === 'string' ? props.title.toLowerCase() : 'records'));
+const resourceName = computed(() => {
+  const label = resolveModuleDisplayLabel(props.moduleKey, t, te);
+  if (label) return String(label).toLowerCase();
+  return typeof props.title === 'string' ? props.title.toLowerCase() : 'records';
+});
 
 /** User-picked default, or the system default view (e.g. All Quotes) when none is set. */
 const effectiveDefaultViewId = computed(() => {

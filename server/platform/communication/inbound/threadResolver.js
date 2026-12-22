@@ -23,11 +23,16 @@ function normalizeSubject(subject) {
   return cleaned.trim().toLowerCase();
 }
 
+function rfcMessageIdVariants(raw) {
+  const bare = String(raw || '').trim().replace(/^<|>$/g, '');
+  if (!bare) return [];
+  return [bare, `<${bare}>`];
+}
+
 async function resolveByRfcHeaders(organizationId, inReplyTo, references = []) {
   const ids = new Set();
-  if (inReplyTo) ids.add(String(inReplyTo).trim());
-  for (const r of references || []) {
-    if (r) ids.add(String(r).trim());
+  for (const raw of [inReplyTo, ...(references || [])]) {
+    for (const variant of rfcMessageIdVariants(raw)) ids.add(variant);
   }
   if (ids.size === 0) return null;
   const candidateList = Array.from(ids);
@@ -39,6 +44,16 @@ async function resolveByRfcHeaders(organizationId, inReplyTo, references = []) {
     ]
   })
     .sort({ createdAt: -1 })
+    .lean();
+}
+
+async function resolveByProviderThreadId(organizationId, providerThreadId, mailboxId) {
+  const providerId = String(providerThreadId || '').trim();
+  if (!providerId) return null;
+  const query = { organizationId, providerThreadId: providerId };
+  if (mailboxId) query.mailboxId = mailboxId;
+  return Communication.findOne(query)
+    .sort({ createdAt: 1 })
     .lean();
 }
 
@@ -83,7 +98,7 @@ async function resolveBySubjectFallback(organizationId, subject, fromAddress) {
  * @returns {Promise<{
  *   parent: object | null,
  *   threadId: any | null,
- *   strategy: 'crm_reply_token' | 'rfc_headers' | 'recent_related' | 'subject_fallback' | 'new_thread'
+ *   strategy: 'crm_reply_token' | 'rfc_headers' | 'provider_thread' | 'recent_related' | 'subject_fallback' | 'new_thread'
  * }>}
  */
 async function resolveThread({
@@ -93,7 +108,9 @@ async function resolveThread({
   relatedTo,
   fromAddress,
   subject,
-  preferredThreadId = null
+  preferredThreadId = null,
+  providerThreadId = null,
+  mailboxId = null
 }) {
   if (preferredThreadId && organizationId) {
     const preferred = await Communication.findOne({
@@ -116,6 +133,11 @@ async function resolveThread({
     return { parent, threadId: parent.threadId || parent._id, strategy: 'rfc_headers' };
   }
 
+  parent = await resolveByProviderThreadId(organizationId, providerThreadId, mailboxId);
+  if (parent) {
+    return { parent, threadId: parent.threadId || parent._id, strategy: 'provider_thread' };
+  }
+
   parent = await resolveByRecentRelatedRecord(organizationId, relatedTo, fromAddress);
   if (parent) {
     return { parent, threadId: parent.threadId || parent._id, strategy: 'recent_related' };
@@ -131,5 +153,6 @@ async function resolveThread({
 
 module.exports = {
   resolveThread,
-  normalizeSubject
+  normalizeSubject,
+  rfcMessageIdVariants
 };

@@ -99,9 +99,32 @@ test('compileNode: people name not_contains negates both name parts', () => {
     { fieldKey: 'name', operator: 'not_contains', value: 'te' },
     'people'
   );
-  assert.equal(clause.$and.length, 2);
-  assert.equal(clause.$and[0].first_name.$not.source, 'te');
-  assert.equal(clause.$and[1].last_name.$not.source, 'te');
+  assert.equal(clause.$nor.length, 1);
+  assert.equal(clause.$nor[0].$or.length, 2);
+  assert.equal(clause.$nor[0].$or[0].first_name.source, 'te');
+  assert.equal(clause.$nor[0].$or[1].last_name.source, 'te');
+});
+
+test('compileNode: people name contains matches full name across first and last', () => {
+  const clause = compileNode(
+    { fieldKey: 'name', operator: 'contains', value: 'Phani Varma' },
+    'people'
+  );
+  const andClause = clause.$or.find((c) => c.$and);
+  assert.ok(andClause, 'expected first+last AND clause for full name');
+  assert.equal(andClause.$and[0].first_name.source, 'Phani');
+  assert.equal(andClause.$and[1].last_name.source, 'Varma');
+});
+
+test('compileNode: people name is matches concatenated first and last', () => {
+  const clause = compileNode(
+    { fieldKey: 'name', operator: 'is', value: 'Phani Varma' },
+    'people'
+  );
+  const andClause = clause.$or.find((c) => c.$and);
+  assert.ok(andClause, 'expected first+last exact AND clause for full name');
+  assert.equal(andClause.$and[0].first_name.source, '^Phani$');
+  assert.equal(andClause.$and[1].last_name.source, '^Varma$');
 });
 
 test('applyFilterQueryToMongoQuery: merges into base query $and', () => {

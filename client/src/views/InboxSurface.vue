@@ -63,6 +63,7 @@
         :some-visible-selected="someVisibleSelected"
         :has-more="Boolean(emailNextCursor)"
         :active-thread-id="openThreadRow ? String(openThreadRow.threadId) : null"
+        :compact="readerPanelExpanded"
         @refresh="refreshInboxThreadsAndCounts"
         @filter-chip="onInboxFilterChip"
         @open-thread="openEmailThreadRecord"
@@ -96,7 +97,7 @@
             </p>
           </div>
           <div
-            v-if="!mailboxFlags.gmailIntegrationEnabled && selectedMailbox?.inboundParser?.routingAddress"
+            v-if="showForwardingSetupBanner"
             class="border-b border-emerald-200 bg-emerald-50/90 px-4 py-3 text-xs text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/25 dark:text-emerald-100"
           >
             <div class="font-semibold">{{ t('inbox.mailboxDetailsForwardingAddress') }}</div>
@@ -185,6 +186,7 @@
               @pop-out-compose="openFloatingCompose"
               @toggle-done="toggleRowDone($event)"
               @toggle-read="markThreadRead"
+              @viewed="onThreadViewed"
               @snooze="snoozeRowTomorrow($event)"
               @assign-to-me="assignRowToMe($event)"
               @open-record="onReaderOpenRecord($event)"
@@ -525,8 +527,23 @@ const mailboxesError = ref(null);
 const mailboxActionLoading = ref(false);
 const mailboxDetailsOpen = ref(false);
 const mailboxDetailsTarget = ref(null);
-const selectedMailboxFilter = ref(null);
-const mailboxScopeAllMail = ref(false);
+const MAILBOX_SELECTION_KEY = 'arivu:inbox-mailbox-selection';
+
+function readStoredMailboxSelection() {
+  if (typeof window === 'undefined') return null;
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(MAILBOX_SELECTION_KEY) || 'null');
+    if (parsed?.all === true) return { all: true };
+    const mailboxId = String(parsed?.mailboxId || '').trim();
+    return mailboxId ? { mailboxId } : null;
+  } catch {
+    return null;
+  }
+}
+
+const storedMailboxSelection = readStoredMailboxSelection();
+const selectedMailboxFilter = ref(storedMailboxSelection?.mailboxId || null);
+const mailboxScopeAllMail = ref(Boolean(storedMailboxSelection?.all));
 const selectedGmailLabelId = ref(null);
 const gmailLabelCatalog = ref([]);
 const gmailLabelsLoading = ref(false);
@@ -565,6 +582,13 @@ const selectedMailbox = computed(() => {
   const id = selectedMailboxFilter.value;
   if (!id) return null;
   return mailboxes.value.find((x) => String(x.id) === String(id)) || null;
+});
+
+const showForwardingSetupBanner = computed(() => {
+  const mb = selectedMailbox.value;
+  if (mailboxFlags.value.gmailIntegrationEnabled) return false;
+  if (!String(mb?.inboundParser?.routingAddress || '').trim()) return false;
+  return mb.inboundParser.hasReceivedMail !== true;
 });
 
 const gmailSidebarMailbox = computed(() => {
@@ -718,28 +742,15 @@ const openThreadRow = ref(null);
 const readerPanelMounted = ref(false);
 const readerPanelExpanded = ref(false);
 
-const CONTEXT_PANEL_OPEN_KEY = 'arivu:inbox-context-panel-open';
-const CONTEXT_PANEL_WIDTH_PX = 300;
+const CONTEXT_PANEL_WIDTH_PX = 280;
 const READER_BODY_MIN_PX = 380;
-
-function loadContextPanelOpenPref() {
-  if (typeof window === 'undefined') return true;
-  return window.localStorage.getItem(CONTEXT_PANEL_OPEN_KEY) !== 'false';
-}
-
-const contextPanelOpen = ref(loadContextPanelOpenPref());
-
-watch(contextPanelOpen, (open) => {
-  if (typeof window !== 'undefined') {
-    window.localStorage.setItem(CONTEXT_PANEL_OPEN_KEY, open ? 'true' : 'false');
-  }
-});
+const contextPanelOpen = ref(false);
 
 const READER_PANEL_WIDTH_PCT_KEY = 'arivu:inbox-reader-panel-width-pct';
 const READER_PANEL_RESIZED_KEY = 'arivu:inbox-reader-panel-user-resized';
 const READER_PANEL_MIN_PCT = 32;
 const READER_PANEL_MAX_PCT = 82;
-const READER_PANEL_DEFAULT_PCT = 60;
+const READER_PANEL_DEFAULT_PCT = 68;
 const READER_LIST_MIN_PX = 280;
 
 function clampReaderPanelPct(value) {
@@ -920,6 +931,13 @@ function resetReaderPanelWidth() {
 }
 
 const openThreadRecordPath = computed(() => recordPathForEmailThread(openThreadRow.value) || '');
+
+watch(
+  () => [openThreadRow.value?.threadId, openThreadRecordPath.value],
+  ([threadId, recordPath]) => {
+    contextPanelOpen.value = Boolean(threadId && recordPath);
+  }
+);
 
 const threadListScopeLabel = computed(() => {
   const opt = emailFilterOptions.value.find((o) => o.value === emailFilter.value);
@@ -1113,6 +1131,7 @@ const inboxThreadListGroups = computed(() =>
       sender: emailSenderLine(row),
       subject: row.subject || '',
       snippet: emailSnippetLine(row),
+      messageCount: Number(row.messageCount) || 0,
       unread: Boolean(row.unread),
       done: Boolean(row.done),
       lastActivityAt: row.lastActivityAt || row.firstActivityAt,
@@ -1392,13 +1411,54 @@ function onInboxSearchInput(value) {
   scheduleEmailSearch();
 }
 
+function applyLocalThreadRead(rowOrId) {
+  const threadId = String(rowOrId?.threadId || rowOrId || '').trim();
+  if (!threadId) return;
+  const listRow = emailThreads.value.find((r) => String(r.threadId) === threadId) || null;
+  const openRow =
+    openThreadRow.value && String(openThreadRow.value.threadId) === threadId
+      ? openThreadRow.value
+      : null;
+  if (!listRow?.unread && !openRow?.unread) return;
+
+  emailThreads.value = emailThreads.value.map((r) =>
+    String(r.threadId) === threadId ? { ...r, unread: false } : r
+  );
+  if (openRow) openThreadRow.value = { ...openRow, unread: false };
+
+  threadCounts.value = {
+    ...threadCounts.value,
+    unread: Math.max(0, (Number(threadCounts.value.unread) || 0) - 1)
+  };
+
+  const mailboxId = listRow?.mailboxId || openRow?.mailboxId || selectedMailboxFilter.value;
+  if (!mailboxId) return;
+  mailboxes.value = mailboxes.value.map((mb) => {
+    if (String(mb.id) !== String(mailboxId)) return mb;
+    return {
+      ...mb,
+      threadUnreadCount: Math.max(0, (Number(mb.threadUnreadCount) || 0) - 1)
+    };
+  });
+}
+
+function onThreadViewed() {
+  void Promise.all([
+    fetchWorkspaceThreadCountsOnly({ silent: true }),
+    fetchMailboxes({ silent: true })
+  ]);
+}
+
 async function markThreadRead(row) {
   if (!row?.threadId || !row.unread) return;
+  applyLocalThreadRead(row);
   try {
     await apiClient.patch(`/communications/threads/${encodeURIComponent(String(row.threadId))}/view`, {});
-    await refreshInboxThreadsAndCounts();
+    onThreadViewed();
   } catch {
     notifications.error('Could not mark as read');
+    await refreshInboxThreadsAndCounts();
+    onThreadViewed();
   }
 }
 
@@ -1434,6 +1494,22 @@ function sidebarFolderActive(filterValue) {
     ? 'bg-primary-100 font-medium text-primary-900 dark:bg-primary-950/70 dark:text-primary-50'
     : 'text-neutral-800 hover:bg-neutral-200/70 dark:text-gray-200 dark:hover:bg-gray-800/70';
 }
+
+function persistMailboxSelection() {
+  if (typeof window === 'undefined') return;
+  if (mailboxScopeAllMail.value && !selectedMailboxFilter.value) {
+    window.localStorage.setItem(MAILBOX_SELECTION_KEY, JSON.stringify({ all: true }));
+    return;
+  }
+  if (selectedMailboxFilter.value) {
+    window.localStorage.setItem(
+      MAILBOX_SELECTION_KEY,
+      JSON.stringify({ mailboxId: String(selectedMailboxFilter.value) })
+    );
+  }
+}
+
+watch([selectedMailboxFilter, mailboxScopeAllMail], persistMailboxSelection);
 
 function applyDefaultMailboxSelection() {
   if (selectedMailboxFilter.value) {
@@ -2146,8 +2222,8 @@ function onMailboxDetailsDelete(mb) {
   else if (mb?.kind === 'group') deleteGroupMailbox(mb);
 }
 
-const fetchMailboxes = async () => {
-  mailboxesLoading.value = true;
+const fetchMailboxes = async ({ silent = false } = {}) => {
+  if (!silent) mailboxesLoading.value = true;
   mailboxesError.value = null;
   try {
     const res = await apiClient('/mailboxes', {
@@ -2170,16 +2246,18 @@ const fetchMailboxes = async () => {
         loadGmailLabelCatalog();
       }
       applyDefaultMailboxSelection();
-    } else {
+    } else if (!silent) {
       mailboxes.value = [];
       mailboxesError.value = res?.message || 'Unable to load mailboxes';
     }
   } catch (err) {
     console.error('[Inbox] mailboxes:', err);
-    mailboxes.value = [];
-    mailboxesError.value = err?.response?.data?.message || err?.message || 'Unable to load mailboxes';
+    if (!silent) {
+      mailboxes.value = [];
+      mailboxesError.value = err?.response?.data?.message || err?.message || 'Unable to load mailboxes';
+    }
   } finally {
-    mailboxesLoading.value = false;
+    if (!silent) mailboxesLoading.value = false;
   }
 };
 
@@ -2298,8 +2376,12 @@ function applyThreadCountsFromPayload(data) {
 /**
  * Updates sidebar badges via GET workspace-thread-counts (no thread list reload).
  */
+let threadCountsRefreshQueued = false;
 const fetchWorkspaceThreadCountsOnly = async ({ silent = true } = {}) => {
-  if (threadCountsRefreshing.value) return;
+  if (threadCountsRefreshing.value) {
+    threadCountsRefreshQueued = true;
+    return;
+  }
   threadCountsRefreshing.value = true;
   try {
     const res = await apiClient('/communications/workspace-thread-counts', {
@@ -2318,6 +2400,10 @@ const fetchWorkspaceThreadCountsOnly = async ({ silent = true } = {}) => {
     }
   } finally {
     threadCountsRefreshing.value = false;
+    if (threadCountsRefreshQueued) {
+      threadCountsRefreshQueued = false;
+      void fetchWorkspaceThreadCountsOnly({ silent: true });
+    }
   }
 };
 
@@ -2402,6 +2488,7 @@ function openEmailThreadRecord(row) {
   const alreadyOpen =
     openThreadRow.value && String(openThreadRow.value.threadId) === threadId;
   openThreadRow.value = row;
+  applyLocalThreadRead(row);
   if (!alreadyOpen) {
     setRouteThreadId(threadId);
     expandReaderPanel();
@@ -2422,6 +2509,7 @@ function syncOpenThreadFromRoute() {
   }
   const match = emailThreads.value.find((r) => String(r.threadId) === threadId);
   openThreadRow.value = match || { threadId };
+  if (match) applyLocalThreadRead(match);
   expandReaderPanel();
 }
 
@@ -2602,7 +2690,11 @@ function scheduleInboxStreamRefresh(event) {
   if (inboxStreamRefreshTimer) clearTimeout(inboxStreamRefreshTimer);
   inboxStreamRefreshTimer = setTimeout(() => {
     inboxStreamRefreshTimer = null;
-    void Promise.all([fetchEmailThreads(), fetchWorkspaceThreadCountsOnly({ silent: true })]);
+    void Promise.all([
+      fetchEmailThreads(),
+      fetchWorkspaceThreadCountsOnly({ silent: true }),
+      fetchMailboxes({ silent: true })
+    ]);
   }, 350);
 }
 

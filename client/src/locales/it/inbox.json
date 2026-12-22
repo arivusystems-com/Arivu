@@ -1982,5 +1982,13 @@
   "connectMailboxModalGmailSmtpFailed": {
     "message": "Could not connect Gmail SMTP",
     "description": "Connect mailbox: Gmail SMTP connection failed toast"
+  },
+  "emailThreadAttachmentDownload": {
+    "message": "Download {name}",
+    "description": "Aria label for downloading an inbox email attachment"
+  },
+  "emailThreadAttachmentDownloadFailed": {
+    "message": "Could not download this attachment.",
+    "description": "Toast when an inbox email attachment download fails"
   }
 }

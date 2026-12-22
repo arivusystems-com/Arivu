@@ -5,7 +5,7 @@
  */
 
 const Mailbox = require('../models/Mailbox');
-const { getGmailApiClientForMailbox, normalizeGmailSyncLabelIds } = require('./mailboxGmailInboxSyncService');
+const { getGmailApiClientForMailbox, resolveGmailSyncLabelIds } = require('./mailboxGmailInboxSyncService');
 
 function isGmailPushEnabled() {
   if (process.env.ENABLE_GMAIL_PUSH === 'false') return false;
@@ -32,10 +32,10 @@ async function registerGmailWatchForMailbox(mailboxLean) {
     return { ok: false, error: clientResult.error, code: clientResult.code };
   }
 
-  const labelIds = normalizeGmailSyncLabelIds(
+  const labelIds = resolveGmailSyncLabelIds(
     Array.isArray(mailboxLean.gmailSyncLabelIds) && mailboxLean.gmailSyncLabelIds.length > 0
       ? mailboxLean.gmailSyncLabelIds
-      : ['INBOX']
+      : ['INBOX', 'SENT']
   );
 
   try {

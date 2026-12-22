@@ -1607,6 +1607,14 @@
     "message": "To me",
     "description": "Email reader recipient line"
   },
+  "emailThreadAttachmentDownload": {
+    "message": "Download {name}",
+    "description": "Aria label for downloading an inbox email attachment"
+  },
+  "emailThreadAttachmentDownloadFailed": {
+    "message": "Could not download this attachment.",
+    "description": "Toast when an inbox email attachment download fails"
+  },
   "inboxReaderResizePanel": {
     "message": "Resize reading panel",
     "description": "Aria label for inbox reader resize handle"

@@ -23,6 +23,7 @@ async function copyDirectory(srcDir, destDir) {
   for (const entry of entries) {
     const srcPath = path.join(srcDir, entry.name);
     const destPath = path.join(destDir, entry.name);
+    if (entry.name === '.DS_Store') continue;
     if (entry.isDirectory()) {
       await copyDirectory(srcPath, destPath);
     } else {
@@ -40,7 +41,7 @@ async function listFiles(dir, baseDir = dir) {
       files.push(...await listFiles(fullPath, baseDir));
       continue;
     }
-    if (entry.name === 'manifest.json') continue;
+    if (entry.name === 'manifest.json' || entry.name === '.DS_Store') continue;
     files.push(path.relative(baseDir, fullPath).split(path.sep).join('/'));
   }
   return files.sort();

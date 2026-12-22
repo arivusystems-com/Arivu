@@ -5,6 +5,7 @@ const {
   sortBySearchRelevance,
   buildContainsRegex,
   buildSearchOrConditions,
+  buildPeopleNameOrConditions,
   parseSearchTerms,
   scoreRecordMatch,
   escapeSearchRegex,
@@ -56,6 +57,14 @@ test('buildSearchOrConditions: multi-term expands field conditions', () => {
   assert.equal(conditions.length, 4);
   assert.ok(conditions[0].first_name);
   assert.ok(conditions[3].last_name);
+});
+
+test('buildPeopleNameOrConditions: full name adds first+last AND clauses', () => {
+  const conditions = buildPeopleNameOrConditions('Phani Varma');
+  const andClause = conditions.find((c) => c.$and);
+  assert.ok(andClause, 'expected $and first/last pair');
+  assert.equal(andClause.$and[0].first_name.source, 'Phani');
+  assert.equal(andClause.$and[1].last_name.source, 'Varma');
 });
 
 test('scoreRecordMatch: matches any comma-separated term', () => {

@@ -46,28 +46,31 @@
       <div class="ml-auto flex items-center gap-0.5">
         <button
           type="button"
-          class="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#787774] hover:bg-black/[0.04] disabled:opacity-50 dark:text-gray-400 dark:hover:bg-white/5"
+          class="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[12px] text-[#787774] hover:bg-black/[0.04] disabled:opacity-50 dark:text-gray-400 dark:hover:bg-white/5"
           :title="threadRow?.done ? t('inbox.inboxSurfaceReopen') : t('inbox.inboxSurfaceMarkDone')"
           :disabled="actionLoading"
           @click="emit('toggle-done', threadRow)"
         >
           <ArchiveBoxIcon class="h-4 w-4" />
+          <span class="hidden sm:inline">{{ threadRow?.done ? t('inbox.inboxSurfaceReopen') : t('inbox.inboxSurfaceMarkDone') }}</span>
         </button>
         <button
           type="button"
-          class="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#787774] hover:bg-black/[0.04] disabled:opacity-50 dark:text-gray-400 dark:hover:bg-white/5"
+          class="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[12px] text-[#787774] hover:bg-black/[0.04] disabled:opacity-50 dark:text-gray-400 dark:hover:bg-white/5"
           :title="t('inbox.inboxSidebarMarkUnread')"
           @click="emit('toggle-read', threadRow)"
         >
           <EnvelopeOpenIcon class="h-4 w-4" />
+          <span class="hidden lg:inline">{{ t('inbox.inboxSidebarMarkUnread') }}</span>
         </button>
         <button
           type="button"
-          class="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#787774] hover:bg-black/[0.04] disabled:opacity-50 dark:text-gray-400 dark:hover:bg-white/5"
+          class="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[12px] text-[#787774] hover:bg-black/[0.04] disabled:opacity-50 dark:text-gray-400 dark:hover:bg-white/5"
           :title="t('inbox.inboxSidebarDelete')"
           @click="emit('toggle-done', threadRow)"
         >
           <TrashIcon class="h-4 w-4" />
+          <span class="hidden lg:inline">{{ t('inbox.inboxSidebarDelete') }}</span>
         </button>
         <button
           type="button"
@@ -81,11 +84,12 @@
         <button
           v-if="recordPath"
           type="button"
-          class="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#787774] hover:bg-black/[0.04] dark:text-gray-400 dark:hover:bg-white/5"
+          class="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[12px] text-[#787774] hover:bg-black/[0.04] dark:text-gray-400 dark:hover:bg-white/5"
           :title="t('inbox.inboxContextPanelOpenRecord')"
           @click="emit('open-record', threadRow)"
         >
           <ArrowTopRightOnSquareIcon class="h-4 w-4" />
+          <span class="hidden xl:inline">{{ t('inbox.inboxContextPanelOpenRecord') }}</span>
         </button>
       </div>
     </div>
@@ -126,7 +130,7 @@
             v-if="isMessageCollapsed(idx, thread.messages.length)"
             type="button"
             class="flex w-full items-center gap-3 rounded-lg border border-[#EBEBEB] bg-[#FAFAF8] px-4 py-2.5 text-left transition hover:bg-[#F1F1EF] dark:border-gray-800 dark:bg-gray-900/60 dark:hover:bg-gray-800"
-            @click="expandedIndex = idx"
+            @click="expandMessage(idx)"
           >
             <span class="min-w-0 flex-1 truncate text-[12px] text-[#787774] dark:text-gray-400">
               {{ senderEmail(msg) }}
@@ -196,60 +200,69 @@
             />
 
             <div
-              v-if="msg.attachments && msg.attachments.length > 0"
+              v-if="messageAttachments(msg).length > 0"
               class="border-t border-[#F1F1EF] px-5 py-3 dark:border-gray-800"
             >
               <ul class="flex flex-wrap gap-2">
                 <li
-                  v-for="att in msg.attachments"
-                  :key="att.storagePath"
-                  class="flex max-w-xs items-center gap-2 rounded-lg border border-[#EBEBEB] bg-[#FAFAF8] px-3 py-2 text-xs dark:border-gray-700 dark:bg-gray-800"
+                  v-for="(att, attIdx) in messageAttachments(msg)"
+                  :key="att.storagePath || `${msg._id}-att-${attIdx}`"
                 >
-                  <span class="min-w-0 flex-1 truncate font-medium" :title="att.fileName">{{ att.fileName }}</span>
-                  <span class="shrink-0 text-[#9B9A97]">{{ formatFileSize(att.fileSize) }}</span>
+                  <button
+                    type="button"
+                    class="flex max-w-xs items-center gap-2 rounded-lg border border-[#EBEBEB] bg-[#FAFAF8] px-3 py-2 text-left text-xs hover:bg-[#F1F1EF] dark:border-gray-700 dark:bg-gray-800 dark:hover:bg-gray-700"
+                    :title="t('inbox.emailThreadAttachmentDownload', { name: attachmentName(att) })"
+                    :aria-label="t('inbox.emailThreadAttachmentDownload', { name: attachmentName(att) })"
+                    @click="downloadAttachment(att)"
+                  >
+                    <PaperClipIcon class="h-4 w-4 shrink-0 text-[#787774] dark:text-gray-400" aria-hidden="true" />
+                    <span class="min-w-0 flex-1 truncate font-medium" :title="attachmentName(att)">{{ attachmentName(att) }}</span>
+                    <span class="shrink-0 text-[#9B9A97]">{{ formatFileSize(attachmentSize(att)) }}</span>
+                  </button>
                 </li>
               </ul>
             </div>
-
-            <footer
-              v-if="idx === thread.messages.length - 1 && !isScheduledMessage(msg)"
-              class="flex flex-wrap items-center gap-2 border-t border-[#F1F1EF] px-5 py-4 dark:border-gray-800"
-            >
-              <button
-                type="button"
-                class="inline-flex items-center gap-2 rounded-lg border border-[#EBEBEB] bg-white px-4 py-2 text-[13px] font-medium text-[#37352F] transition hover:bg-[#FAFAF8] dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
-                @click="openDockedReply"
-              >
-                <ArrowUturnLeftIcon class="h-4 w-4" />
-                {{ t('records.activityReply') }}
-              </button>
-              <button
-                type="button"
-                class="inline-flex items-center gap-2 rounded-lg border border-[#EBEBEB] bg-white px-4 py-2 text-[13px] font-medium text-[#37352F] transition hover:bg-[#FAFAF8] dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
-                @click="emit('forward', { row: threadRow, message: msg })"
-              >
-                <ArrowUturnRightIcon class="h-4 w-4" />
-                {{ t('inbox.emailThreadReaderForward') }}
-              </button>
-            </footer>
           </article>
         </template>
+      </div>
+    </div>
 
-        <div v-if="dockedReplyOpen" ref="dockedReplyRef" class="mt-4 scroll-mt-4">
-          <EmailDockedReply
-            :is-open="dockedReplyOpen"
-            :standalone-mode="composeStandaloneMode"
-            :related-to="composeRelatedTo"
-            :initial-draft="replyInitialDraft"
-            :sending-mailbox="composeSendingMailbox"
-            :sending-mailbox-hint="composeSendingMailboxHint"
-            :recipient-address="replyRecipientAddress"
-            :sending="dockedReplySending"
-            @close="closeDockedReply"
-            @submit="onDockedSubmit"
-            @pop-out="onDockedPopOut"
-          />
-        </div>
+    <div
+      v-if="thread && !loading && !errorMessage && (dockedReplyOpen || !isScheduledMessage(lastThreadMessage))"
+      class="shrink-0 border-t border-[#EBEBEB] bg-white px-4 py-3 dark:border-gray-800 dark:bg-gray-950"
+    >
+      <div v-if="dockedReplyOpen" ref="dockedReplyRef">
+        <EmailDockedReply
+          :is-open="dockedReplyOpen"
+          :standalone-mode="composeStandaloneMode"
+          :related-to="composeRelatedTo"
+          :initial-draft="replyInitialDraft"
+          :sending-mailbox="composeSendingMailbox"
+          :sending-mailbox-hint="composeSendingMailboxHint"
+          :recipient-address="replyRecipientAddress"
+          :sending="dockedReplySending"
+          @close="closeDockedReply"
+          @submit="onDockedSubmit"
+          @pop-out="onDockedPopOut"
+        />
+      </div>
+      <div v-else class="mx-auto flex max-w-3xl flex-wrap items-center gap-2">
+        <button
+          type="button"
+          class="inline-flex items-center gap-2 rounded-lg border border-[#EBEBEB] bg-white px-4 py-2 text-[13px] font-medium text-[#37352F] transition hover:bg-[#FAFAF8] dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
+          @click="openDockedReply"
+        >
+          <ArrowUturnLeftIcon class="h-4 w-4" />
+          {{ t('records.activityReply') }}
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center gap-2 rounded-lg border border-[#EBEBEB] bg-white px-4 py-2 text-[13px] font-medium text-[#37352F] transition hover:bg-[#FAFAF8] dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
+          @click="emit('forward', { row: threadRow, message: lastThreadMessage })"
+        >
+          <ArrowUturnRightIcon class="h-4 w-4" />
+          {{ t('inbox.emailThreadReaderForward') }}
+        </button>
       </div>
     </div>
   </div>
@@ -257,9 +270,10 @@
 
 <script setup>
 import { useI18n } from 'vue-i18n';
-import { ref, computed, watch, onMounted, nextTick } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import apiClient from '@/utils/apiClient';
 import { renderEmailMessageBody } from '@/utils/emailMessageBody';
+import { downloadCommunicationAttachment } from '@/utils/communicationAttachments';
 import { formatDate, formatTime, formatUserDateTime } from '@/utils/localeFormat';
 import EmailDockedReply from '@/components/inbox/EmailDockedReply.vue';
 import {
@@ -273,6 +287,7 @@ import {
   ChevronUpIcon,
   ClockIcon,
   EnvelopeOpenIcon,
+  PaperClipIcon,
   TrashIcon,
   XMarkIcon
 } from '@heroicons/vue/24/outline';
@@ -315,6 +330,7 @@ const emit = defineEmits([
   'assign-to-me',
   'open-record',
   'loaded',
+  'viewed',
   'submit-compose',
   'pop-out-compose',
   'navigate-prev',
@@ -326,7 +342,7 @@ const thread = ref(null);
 const loading = ref(true);
 const errorMessage = ref('');
 const actionLoading = ref(false);
-const expandedIndex = ref(-1);
+const extraExpandedIndexes = ref([]);
 const dockedReplyOpen = ref(false);
 const dockedReplySending = ref(false);
 const dockedReplyRef = ref(null);
@@ -420,17 +436,19 @@ const replyInitialDraft = computed(() => {
     subject: reSub,
     body: ''
   };
-  if (row.anchorCommunicationId) {
-    draft.parentCommunicationId = row.anchorCommunicationId;
+  const loadedMessages = thread.value?.messages || [];
+  const latestMessageId = loadedMessages.length
+    ? String(loadedMessages[loadedMessages.length - 1]?._id || '')
+    : '';
+  const parentId = String(row.anchorCommunicationId || latestMessageId || '').trim();
+  if (parentId) {
+    draft.parentCommunicationId = parentId;
   }
   return draft;
 });
 
 function openDockedReply() {
   dockedReplyOpen.value = true;
-  nextTick(() => {
-    dockedReplyRef.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  });
 }
 
 function closeDockedReply() {
@@ -470,7 +488,7 @@ watch(() => props.threadReloadPulse, (n, prev) => {
 
 watch(() => props.threadId, (next, prev) => {
   closeDockedReply();
-  expandedIndex.value = -1;
+  extraExpandedIndexes.value = [];
   if (next && next !== prev) {
     loadThread();
   }
@@ -482,10 +500,20 @@ const subject = computed(() => {
   return '(no subject)';
 });
 
+const lastThreadMessage = computed(() => {
+  const messages = thread.value?.messages;
+  return Array.isArray(messages) && messages.length ? messages[messages.length - 1] : null;
+});
+
+function expandMessage(idx) {
+  if (extraExpandedIndexes.value.includes(idx)) return;
+  extraExpandedIndexes.value = [...extraExpandedIndexes.value, idx];
+}
+
 function isMessageCollapsed(idx, total) {
-  if (total <= 1) return false;
-  if (expandedIndex.value >= 0) return idx !== expandedIndex.value;
-  return idx !== total - 1;
+  if (total <= 2) return false;
+  if (idx >= total - 2) return false;
+  return !extraExpandedIndexes.value.includes(idx);
 }
 
 function messagePreview(msg) {
@@ -528,6 +556,7 @@ async function loadThread() {
 async function markViewed() {
   try {
     await apiClient.patch(`/communications/threads/${encodeURIComponent(props.threadId)}/view`, {});
+    emit('viewed', { threadId: props.threadId });
   } catch { /* ignore */ }
 }
 
@@ -594,6 +623,34 @@ function formatFullDate(value) {
   return formatUserDateTime(d);
 }
 
+function messageAttachments(msg) {
+  return Array.isArray(msg?.attachments) ? msg.attachments.filter(Boolean) : [];
+}
+
+function attachmentName(att) {
+  return String(att?.fileName || att?.name || att?.originalFileName || t('inbox.emailThreadCardAttachment')).trim()
+    || t('inbox.emailThreadCardAttachment');
+}
+
+function attachmentSize(att) {
+  return att?.fileSize ?? att?.size ?? att?.sizeBytes ?? 0;
+}
+
+async function downloadAttachment(att) {
+  if (!att?.storagePath) {
+    notifications.error(t('inbox.emailThreadAttachmentDownloadFailed'));
+    return;
+  }
+  try {
+    await downloadCommunicationAttachment({
+      ...att,
+      fileName: attachmentName(att)
+    });
+  } catch (err) {
+    notifications.error(err?.message || t('inbox.emailThreadAttachmentDownloadFailed'));
+  }
+}
+
 function formatFileSize(bytes) {
   const n = Number(bytes);
   if (!Number.isFinite(n) || n <= 0) return '';
@@ -644,6 +701,9 @@ function avatarColorClass(msg) {
 .email-body :deep(a) {
   color: rgb(96 73 231);
   text-decoration: underline;
+  cursor: pointer;
+  pointer-events: auto;
+  word-break: break-all;
 }
 .email-body :deep(p) { margin: 0 0 0.75rem; }
 .email-body :deep(p:last-child) { margin-bottom: 0; }

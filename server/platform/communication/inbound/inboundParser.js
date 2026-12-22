@@ -8,6 +8,13 @@
 
 const { simpleParser } = require('mailparser');
 
+function attachmentContentBuffer(content) {
+  if (!content) return null;
+  if (Buffer.isBuffer(content)) return content;
+  if (content instanceof Uint8Array) return Buffer.from(content);
+  return null;
+}
+
 function collectAddresses(value) {
   if (!value) return [];
   const list = Array.isArray(value) ? value : [value];
@@ -208,13 +215,17 @@ async function parseRawMime(rawBuffer) {
 
   const attachments = Array.isArray(parsed.attachments)
     ? parsed.attachments
-        .filter((att) => att && Buffer.isBuffer(att.content))
-        .map((att) => ({
-          filename: att.filename || 'attachment',
-          contentType: att.contentType || 'application/octet-stream',
-          size: att.content.length,
-          content: att.content
-        }))
+        .map((att) => {
+          const content = attachmentContentBuffer(att?.content);
+          if (!att || !content) return null;
+          return {
+            filename: att.filename || 'attachment',
+            contentType: att.contentType || 'application/octet-stream',
+            size: content.length,
+            content
+          };
+        })
+        .filter(Boolean)
     : [];
 
   return {
