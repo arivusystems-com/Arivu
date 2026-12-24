@@ -1966,6 +1966,12 @@ const routes = [
     meta: { requiresAuth: true, requiresPermission: { module: 'imports', action: 'view' } }
   },
   {
+    path: '/exports/:id',
+    name: 'export-download',
+    component: () => import('@/views/ExportDownload.vue'),
+    meta: { requiresAuth: true }
+  },
+  {
     path: '/imports/:id',
     name: 'import-detail',
     component: () => import('@/views/ImportDetail.vue'),

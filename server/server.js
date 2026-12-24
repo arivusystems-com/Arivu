@@ -305,6 +305,7 @@ app.use('/api/tasks', taskRoutes);
 app.use('/api/events', eventRoutes);
 app.use('/api/scheduling', schedulingRoutes);
 app.use('/api/csv', csvRoutes);
+app.use('/api/export-jobs', require('./routes/exportJobRoutes'));
 app.use('/api/imports', require('./routes/importHistoryRoutes'));
 app.use('/api/execution', require('./routes/executionRoutes'));
 app.use('/api/search', require('./routes/searchRoutes'));
@@ -721,6 +722,7 @@ connectMasterWithRetry(masterUri)
         inboundEmailQueueService.startWorker();
         const importQueueService = require('./services/import/importQueueService');
         importQueueService.startWorker();
+        require('./services/export/exportQueueService').startWorker();
         const campaignSendQueueService = require('./services/marketing/campaignSendQueueService');
         campaignSendQueueService.startWorker();
         const analyticsScheduleQueueService = require('./services/analytics/analyticsScheduleQueueService');
@@ -798,6 +800,8 @@ connectMasterWithRetry(masterUri)
 app.get('/', (req, res) => {
   res.send('Arivu API is operational.');
 });
+
+app.use('/api', require('./routes/customModuleRecordRoutes'));
 
 // Unmatched API routes must return JSON (never Express HTML), so clients never toast
 // "Server returned non-JSON response (404): <!DOCTYPE html>...".

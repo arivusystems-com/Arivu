@@ -1,4 +1,45 @@
 {
+  "exportStarted": {
+    "message": "بدأ التصدير. سيبدأ التنزيل قريبًا — يمكنك متابعة العمل.",
+    "description": "CSV export status message"
+  },
+  "exportAlreadyRunning": {
+    "message": "يوجد تصدير قيد التنفيذ لهذه الوحدة بالفعل.",
+    "description": "CSV export status message"
+  },
+  "exportEmpty": "لا توجد سجلات للتصدير.",
+  "exportQueued": {
+    "message": "يجري تجهيز تصدير كبير ({count} سجل) في الخلفية. سنُعلمك عندما يصبح جاهزًا.",
+    "description": "CSV export status message"
+  },
+  "exportReady": {
+    "message": "التصدير جاهز. جارٍ التنزيل الآن.",
+    "description": "CSV export status message"
+  },
+  "exportFailed": {
+    "message": "فشل التصدير. يرجى المحاولة مرة أخرى.",
+    "description": "CSV export status message"
+  },
+  "exportPreparing": {
+    "message": "جارٍ تجهيز التصدير…",
+    "description": "CSV export status message"
+  },
+  "exportExpired": {
+    "message": "انتهت صلاحية هذا التصدير. يرجى التصدير مرة أخرى.",
+    "description": "CSV export status message"
+  },
+  "exportDownload": {
+    "message": "تنزيل CSV",
+    "description": "CSV export status message"
+  },
+  "exportPageTitle": {
+    "message": "تصدير",
+    "description": "CSV export status message"
+  },
+  "exportNotFound": {
+    "message": "التصدير غير موجود.",
+    "description": "CSV export status message"
+  },
   "recordsCount": {
     "message": "{count} record | {count} records",
     "description": "Record list count with ICU pluralization"

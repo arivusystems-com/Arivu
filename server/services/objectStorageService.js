@@ -55,6 +55,13 @@ async function putBuffer({ key, buffer, contentType = 'application/octet-stream'
   return { bucket: Bucket, key };
 }
 
+async function putStream({ key, stream, contentType = 'application/octet-stream' }) {
+  const s3 = getS3();
+  const Bucket = getBucket();
+  await s3.upload({ Bucket, Key: key, Body: stream, ContentType: contentType }).promise();
+  return { bucket: Bucket, key };
+}
+
 async function copyObject({ fromKey, toKey }) {
   const s3 = getS3();
   const Bucket = getBucket();
@@ -76,6 +83,7 @@ async function getObjectStream({ key }) {
   const s3 = getS3();
   const Bucket = getBucket();
   const stream = s3.getObject({ Bucket, Key: key }).createReadStream();
+  // Callers must attach an 'error' listener. Missing keys emit NoSuchKey on the stream.
   return { bucket: Bucket, key, stream };
 }
 
@@ -93,6 +101,7 @@ module.exports = {
   getBucket,
   sha256,
   putBuffer,
+  putStream,
   copyObject,
   deleteObject,
   getObjectStream,

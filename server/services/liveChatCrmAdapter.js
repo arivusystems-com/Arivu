@@ -8,6 +8,7 @@ const { isAppEnabledForOrg } = require('../utils/appAccessUtils');
 const { APP_KEYS } = require('../constants/appKeys');
 const { assignResolvedSource } = require('../services/sourceResolver');
 const { computeAndSetDerivedStatus } = require('../services/derivedStatusService');
+const { logRecordActivity } = require('../utils/recordActivityLogger');
 const { linkSessionToRecord, loadSessionForOrg } = require('./liveChatRecordLinkService');
 const { buildChatSessionScopeFilter } = require('../utils/liveChatSessionQueryUtils');
 
@@ -271,17 +272,20 @@ async function createLeadFromLiveChatSession({
           lead_status: 'New',
         },
       },
-      activityLogs: [{
-        user: 'Live Chat',
-        userId: actorObjectId,
-        action: 'record_created',
-        message: 'Created from live chat session',
-        details: { type: 'create', source: 'live_chat_addon', note: buildSessionRefNote(sessionLean) },
-        timestamp: new Date(),
-      }],
     };
     assignResolvedSource(createPayload, 'chat');
     personRecord = await People.create(createPayload);
+    await logRecordActivity({
+      organizationId,
+      moduleKey: 'people',
+      recordId: personRecord._id,
+      actorId: actorObjectId,
+      actorName: 'Live Chat',
+      action: 'record_created',
+      message: 'Created from live chat session',
+      details: { type: 'create', source: 'live_chat_addon', note: buildSessionRefNote(sessionLean) },
+      timestamp: new Date(),
+    });
     await computeAndSetDerivedStatus('people', personRecord, APP_KEYS.SALES);
     if (personRecord.isModified && personRecord.isModified()) {
       await personRecord.save();

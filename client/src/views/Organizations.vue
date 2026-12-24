@@ -219,6 +219,7 @@ defineOptions({ name: 'OrganizationsView' });
 import { useI18n } from 'vue-i18n';
 
 import { useNotifications } from '@/composables/useNotifications';
+import { downloadModuleCsv } from '@/utils/moduleCsvExport';
 const { t } = useI18n();
 const notifications = useNotifications();
 
@@ -502,100 +503,19 @@ const bulkDeleteOrganizations = async (selectedRows) => {
 
 // Bulk export - identity fields only
 const bulkExportOrganizations = async (selectedRows) => {
-  if (!selectedRows || selectedRows.length === 0) return;
-  
+  const ids = (selectedRows || []).map((row) => row?._id).filter(Boolean);
+  if (ids.length === 0) return;
   try {
-    // Extract identity fields only (core + system fields)
-    const identityFields = [
-      'name', 'industry', 'website', 'phone', 'address',
-      'assignedTo', 'accountManager', 'tags', 'createdAt', 'updatedAt'
-    ];
-    
-    const csvRows = [];
-    
-    // Header row
-    const headers = ['Name', 'Industry', 'Website', 'Phone', 'Address', 'Assigned To', 'Account Manager', 'Tags', 'Created At', 'Updated At'];
-    csvRows.push(headers.join(','));
-    
-    // Data rows
-    selectedRows.forEach(row => {
-      const assignedToName = row.assignedTo && typeof row.assignedTo === 'object' 
-        ? getUserDisplayName(row.assignedTo)
-        : (row.assignedTo || '');
-      
-      const accountManagerName = row.accountManager && typeof row.accountManager === 'object'
-        ? getUserDisplayName(row.accountManager)
-        : (row.account_manager && typeof row.account_manager === 'object'
-          ? getUserDisplayName(row.account_manager)
-          : (row.accountManager || row.account_manager || ''));
-      
-      const tags = Array.isArray(row.tags) ? row.tags.join('; ') : '';
-      const createdAt = row.createdAt ? new Date(row.createdAt).toISOString() : '';
-      const updatedAt = row.updatedAt ? new Date(row.updatedAt).toISOString() : '';
-      
-      const rowData = [
-        escapeCsv(row.name || ''),
-        escapeCsv(row.industry || ''),
-        escapeCsv(row.website || ''),
-        escapeCsv(row.phone || ''),
-        escapeCsv(row.address || ''),
-        escapeCsv(assignedToName),
-        escapeCsv(accountManagerName),
-        escapeCsv(tags),
-        createdAt,
-        updatedAt
-      ];
-      
-      csvRows.push(rowData.join(','));
-    });
-    
-    // Create and download CSV
-    const csvContent = csvRows.join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `organizations_export_${new Date().toISOString().split('T')[0]}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.URL.revokeObjectURL(url);
+    await downloadModuleCsv('/api/csv/export/organizations', { ids, filePrefix: 'organizations_export' });
   } catch (error) {
     console.error('Error bulk exporting organizations:', error);
     notifications.error(t('common.organizationsToastErrorExportingOrganizationsPleaseTry'));
   }
 };
 
-// Helper to escape CSV values
-const escapeCsv = (value) => {
-  if (value == null || value === '') return '';
-  const stringValue = String(value);
-  // If value contains comma, quote, or newline, wrap in quotes and escape quotes
-  if (stringValue.includes(',') || stringValue.includes('"') || stringValue.includes('\n')) {
-    return `"${stringValue.replace(/"/g, '""')}"`;
-  }
-  return stringValue;
-};
-
 const exportOrganizations = async () => {
   try {
-    const response = await fetch('/api/csv/export/organizations', {
-      headers: {
-        'Authorization': `Bearer ${authStore.user?.token}`
-      }
-    });
-    
-    if (!response.ok) throw new Error('Export failed');
-    
-    const blob = await response.blob();
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `organizations_${new Date().toISOString().split('T')[0]}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.URL.revokeObjectURL(url);
+    await downloadModuleCsv('/api/csv/export/organizations', { filePrefix: 'organizations' });
   } catch (error) {
     console.error('Error exporting organizations:', error);
     notifications.error(t('common.organizationsToastErrorExportingOrganizationsPleaseTry2'));

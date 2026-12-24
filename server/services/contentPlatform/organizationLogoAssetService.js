@@ -72,8 +72,12 @@ async function readOrganizationLogoBuffer(logoUrl, organizationId) {
 
   const parsed = fileStorage.parseStoragePath(trimmed);
   if (parsed) {
-    const buffer = await fileStorage.getObjectBuffer(trimmed);
-    if (buffer?.length) return buffer;
+    try {
+      const buffer = await fileStorage.getObjectBuffer(trimmed);
+      if (buffer?.length) return buffer;
+    } catch {
+      // Optional organization logo: missing storage objects must not fail the request.
+    }
   }
 
   const source = await resolveUploadLogoSource(trimmed, organizationId);

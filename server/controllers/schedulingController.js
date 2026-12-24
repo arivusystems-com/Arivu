@@ -13,6 +13,7 @@ const Scheduling = require('../models/Scheduling');
 const People = require('../models/People');
 const User = require('../models/User');
 const ModuleDefinition = require('../models/ModuleDefinition');
+const { logRecordActivity } = require('../utils/recordActivityLogger');
 
 /**
  * Helper function to add activity log to linked entity
@@ -20,7 +21,7 @@ const ModuleDefinition = require('../models/ModuleDefinition');
 async function addActivityToEntity(entityType, entityId, organizationId, user, action, appContext, metadata = {}) {
   // Only support Person entity type for activity logging for now
   if (entityType.toLowerCase() === 'person') {
-    const person = await People.findOne({
+    const person = await People.exists({
       _id: entityId,
       organizationId: organizationId
     });
@@ -30,20 +31,20 @@ async function addActivityToEntity(entityType, entityId, organizationId, user, a
         ? `${user.firstName || ''} ${user.lastName || ''}`.trim()
         : user.username || 'User';
 
-      person.activityLogs = person.activityLogs || [];
-      person.activityLogs.push({
-        user: userName,
-        userId: user._id,
-        action: action,
+      await logRecordActivity({
+        organizationId,
+        moduleKey: 'people',
+        recordId: person._id,
+        actorId: user._id,
+        actorName: userName,
+        action,
         details: {
           appKey: appContext,
-          ...metadata
+          ...metadata,
+          appContext
         },
-        appContext: appContext,
         timestamp: new Date()
       });
-
-      await person.save();
     }
   }
 }

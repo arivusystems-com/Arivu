@@ -464,12 +464,22 @@ HTTP Request
   → protect (JWT → req.user)
   → resolveAppContext (req.appKey from URL/query)
   → requireAppEntitlement (user.allowedApps + org.enabledApps)
-  → organizationIsolation (req.organization + tenant DB context)
+  → organizationIsolation (req.organization + tenant DB context + req.timeZone / time-zone context)
   → checkPermission / requirePermission / profile+sharing resolution
   → [lazySalesInitialization | requireSalesApp | requireHelpdeskApp | …]
   → controller → service → Model (tenant proxy)
   → domain event → notificationEngine (async)
 ```
+
+### Time Zones
+
+- Storage: instants in UTC; zones as IANA names (`user.timeZone` → `organization.settings.timeZone` → `UTC`). Never store fixed offsets.
+- Server process runs in UTC. `server/utils/timeZone.js` is the only way to compute calendar boundaries or format dates: `startOfDay`, `endOfDay`, `getPresetRange`, `addCalendar`, `zonedNow`, `toZoned`, `formatDate`, `formatTime`, `formatInTimeZone`, `toCalendarDate`.
+- Zone is ambient (AsyncLocalStorage): set by `organizationIsolation` for requests and by `runWithOrganizationTenantContext` for jobs. Cron loops over users/orgs without that wrapper must pass `resolveTimeZone(user, org)` explicitly.
+- `YYYY-MM-DD` strings are calendar dates in the zone; other values are instants.
+- Recurring schedules store wall-clock time + IANA zone and recompute the next UTC instant per run (Luxon). Digests: 9:00 user-local via 15-min cron in `digestScheduler`.
+- Client: `client/src/utils/localeFormat.ts` (`getZonedParts`, `wallTimeToUtc`, `formatUser*`) uses the profile zone, not the browser zone.
+- Forbidden for calendar/display logic: `Date#getHours/setHours/getDate/setDate/getDay/getMonth/getFullYear`, `new Date(y, m, d)`, `toLocaleDateString/TimeString/String` without the helpers. Pure durations (`+N ms/hours`, retention/trial cutoffs) are fine.
 
 ### Auth Contract
 

@@ -5,6 +5,7 @@
  */
 const mongoose = require('mongoose');
 const { wrapTenantModel } = require('../utils/tenantModelProxy');
+const { nbaRefreshPlugin } = require('../services/astra/nba/nbaRefreshPlugin');
 const Schema = mongoose.Schema;
 
 const RecordActivitySchema = new Schema({
@@ -67,5 +68,7 @@ const RecordActivitySchema = new Schema({
 
 RecordActivitySchema.index({ organizationId: 1, moduleKey: 1, recordId: 1, type: 1, createdAt: 1 });
 RecordActivitySchema.index({ organizationId: 1, moduleKey: 1, recordId: 1, parentCommentId: 1, createdAt: 1 });
+
+RecordActivitySchema.plugin(nbaRefreshPlugin, { moduleKey: 'record_activity' });
 
 module.exports = wrapTenantModel(mongoose.model('RecordActivity', RecordActivitySchema));

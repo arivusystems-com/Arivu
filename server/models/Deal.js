@@ -7,6 +7,7 @@ const {
     DEFAULT_DEAL_AMOUNT_MODE
 } = require('../constants/dealAmountMode');
 const { wrapTenantModel } = require('../utils/tenantModelProxy');
+const { nbaRefreshPlugin } = require('../services/astra/nba/nbaRefreshPlugin');
 
 // Deal Schema Definition
 const DealSchema = new Schema({
@@ -325,20 +326,6 @@ const DealSchema = new Schema({
         editedAt: { type: Date, default: null },
         editedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null }
     }],
-    activityLogs: [{
-        user: { type: String, required: true },
-        userId: {
-            type: Schema.Types.ObjectId,
-            ref: 'User'
-        },
-        action: { type: String, required: true },
-        details: { type: Schema.Types.Mixed },
-        timestamp: {
-            type: Date,
-            default: Date.now,
-            required: true
-        }
-    }],
     // 🔧 CUSTOM FIELDS
     // **********************************
     customFields: { 
@@ -459,6 +446,8 @@ DealSchema.statics.getPipelineSummary = async function(organizationId) {
 // Enable virtuals in JSON
 DealSchema.set('toJSON', { virtuals: true });
 DealSchema.set('toObject', { virtuals: true });
+
+DealSchema.plugin(nbaRefreshPlugin, { moduleKey: 'deals' });
 
 module.exports = wrapTenantModel(mongoose.model('Deal', DealSchema));
 

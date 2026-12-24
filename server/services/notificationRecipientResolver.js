@@ -2,6 +2,7 @@ const Event = require('../models/Event');
 const Task = require('../models/Task');
 const Case = require('../models/Case');
 const People = require('../models/People');
+const { formatDate } = require('../utils/timeZone');
 const Deal = require('../models/Deal');
 const Organization = require('../models/Organization');
 const User = require('../models/User');
@@ -78,6 +79,8 @@ async function resolveKey(key, context) {
       return resolveLearningLearner(context);
     case 'LEARNING_ADMINS':
       return resolveLearningAdmins(context);
+    case 'EXPORT_REQUESTER':
+      return resolveExportRequester(context);
     default:
       console.warn('[notificationRecipientResolver] Unhandled recipient key:', key);
       return [];
@@ -260,6 +263,29 @@ async function resolveMarketingCampaignCreator({ entity, organizationId, eventTy
     userId: creatorId,
     title: copy.title,
     body: copy.body
+  }];
+}
+
+async function resolveExportRequester({ entity, organizationId, eventType }) {
+  const userId = entity?.requestedBy;
+  if (!userId || !organizationId) return [];
+
+  const exists = await User.exists({ _id: userId, organizationId });
+  if (!exists) return [];
+
+  const fileName = entity?.title || 'Your export';
+  if (eventType === domainEvents.EXPORT_FAILED) {
+    return [{
+      userId,
+      title: 'Export failed',
+      body: `${fileName} could not be generated. Please try again.`
+    }];
+  }
+  const rows = Number(entity?.rows) || 0;
+  return [{
+    userId,
+    title: 'Your export is ready',
+    body: `${fileName} (${rows.toLocaleString('en-US')} rows) is ready to download for the next 24 hours.`
   }];
 }
 
@@ -837,7 +863,7 @@ async function resolveLearningLearner({ entity, eventType }) {
   if (entity?.dueAt && eventType !== domainEvents.LEARNING_COURSE_COMPLETED) {
     const due = new Date(entity.dueAt);
     if (!Number.isNaN(due.getTime())) {
-      body += ` Due ${due.toLocaleDateString()}.`;
+      body += ` Due ${formatDate(due)}.`;
     }
   }
   return [{ userId: user._id, title, body }];

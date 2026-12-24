@@ -4,6 +4,7 @@
 
 const Invoice = require('../models/Invoice');
 const Payment = require('../models/Payment');
+const { formatDate, formatInTimeZone } = require('../utils/timeZone');
 const PaymentAllocation = require('../models/PaymentAllocation');
 const CustomerCreditApplication = require('../models/CustomerCreditApplication');
 const { roundMoney } = require('../constants/paymentLifecycle');
@@ -235,9 +236,9 @@ function renderStatementPdf(statement, { accountName = 'Customer' } = {}) {
     doc.text(`Account: ${accountName}`);
     doc.text(`Currency: ${statement.currency || 'USD'}`);
     doc.text(
-      `Period: ${new Date(statement.fromDate).toLocaleDateString()} — ${new Date(statement.toDate).toLocaleDateString()}`
+      `Period: ${formatDate(statement.fromDate)} — ${formatDate(statement.toDate)}`
     );
-    doc.text(`Generated: ${new Date(statement.generatedAt || Date.now()).toLocaleString()}`);
+    doc.text(`Generated: ${formatInTimeZone(statement.generatedAt || Date.now(), { dateStyle: 'short', timeStyle: 'short' })}`);
     doc.moveDown(1);
 
     const colDate = 50;
@@ -264,7 +265,7 @@ function renderStatementPdf(statement, { accountName = 'Customer' } = {}) {
         doc.addPage();
       }
       const y = doc.y;
-      doc.text(line.date ? new Date(line.date).toLocaleDateString() : '', colDate, y, { width: 55 });
+      doc.text(line.date ? formatDate(line.date) : '', colDate, y, { width: 55 });
       doc.text(String(line.type || '').replace(/_/g, ' '), colType, y, { width: 85 });
       doc.text(String(line.reference || ''), colRef, y, { width: 170 });
       doc.text(line.debit ? line.debit.toFixed(2) : '', colDebit, y, { width: 50, align: 'right' });
@@ -288,29 +289,24 @@ async function writeCustomerStatementActivity({
   format,
   statement
 }) {
-  const RecordActivity = require('../models/RecordActivity');
-  try {
-    await RecordActivity.create({
-      organizationId,
-      moduleKey: 'payments',
-      recordId: String(organizationRefId),
-      type: 'activity',
-      action: 'customer_statement_generated',
-      message: `Customer statement generated (${format})`,
-      details: {
-        format,
-        organizationRefId: String(organizationRefId),
-        currency: statement.currency,
-        fromDate: statement.fromDate,
-        toDate: statement.toDate,
-        closingBalance: statement.closingBalance,
-        lineCount: (statement.lines || []).length
-      },
-      author: userId || null
-    });
-  } catch (e) {
-    console.warn('[CustomerStatement] activity write failed:', e?.message || e);
-  }
+  const { logRecordActivity } = require('../utils/recordActivityLogger');
+  await logRecordActivity({
+    organizationId,
+    moduleKey: 'organizations',
+    recordId: String(organizationRefId),
+    action: 'customer_statement_generated',
+    message: `Customer statement generated (${format})`,
+    details: {
+      format,
+      organizationRefId: String(organizationRefId),
+      currency: statement.currency,
+      fromDate: statement.fromDate,
+      toDate: statement.toDate,
+      closingBalance: statement.closingBalance,
+      lineCount: (statement.lines || []).length
+    },
+    actorId: userId || null
+  });
 }
 
 module.exports = {

@@ -1,4 +1,45 @@
 {
+  "exportStarted": {
+    "message": "Экспорт запущен. Загрузка скоро начнётся — можно продолжать работу.",
+    "description": "CSV export status message"
+  },
+  "exportAlreadyRunning": {
+    "message": "Экспорт для этого модуля уже выполняется.",
+    "description": "CSV export status message"
+  },
+  "exportEmpty": "Нет записей для экспорта.",
+  "exportQueued": {
+    "message": "Большой экспорт ({count} записей) готовится в фоновом режиме. Мы уведомим вас, когда он будет готов.",
+    "description": "CSV export status message"
+  },
+  "exportReady": {
+    "message": "Экспорт готов. Идёт загрузка.",
+    "description": "CSV export status message"
+  },
+  "exportFailed": {
+    "message": "Не удалось выполнить экспорт. Повторите попытку.",
+    "description": "CSV export status message"
+  },
+  "exportPreparing": {
+    "message": "Подготовка экспорта…",
+    "description": "CSV export status message"
+  },
+  "exportExpired": {
+    "message": "Срок действия этого экспорта истёк. Выполните экспорт снова.",
+    "description": "CSV export status message"
+  },
+  "exportDownload": {
+    "message": "Скачать CSV",
+    "description": "CSV export status message"
+  },
+  "exportPageTitle": {
+    "message": "Экспорт",
+    "description": "CSV export status message"
+  },
+  "exportNotFound": {
+    "message": "Экспорт не найден.",
+    "description": "CSV export status message"
+  },
   "recordsCount": {
     "message": "{count} record | {count} records",
     "description": "Record list count with ICU pluralization"

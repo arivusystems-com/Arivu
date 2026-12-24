@@ -134,23 +134,25 @@ function buildPeopleNameOrConditions(
   fieldNames = ['first_name', 'last_name', 'email', 'phone', 'mobile'],
 ) {
   const conditions = buildSearchOrConditions(query, fieldNames);
-  const parts = normalizeSearchTerm(query).split(/\s+/).filter(Boolean);
-  if (parts.length < 2) return conditions;
+  for (const term of parseSearchTerms(query)) {
+    const parts = term.split(/\s+/).filter(Boolean);
+    if (parts.length < 2) continue;
 
-  const first = parts[0];
-  const last = parts.slice(1).join(' ');
-  conditions.push({
-    $and: [
-      { first_name: buildContainsRegex(first) },
-      { last_name: buildContainsRegex(last) },
-    ],
-  });
-  conditions.push({
-    $and: [
-      { first_name: buildContainsRegex(last) },
-      { last_name: buildContainsRegex(first) },
-    ],
-  });
+    const first = parts[0];
+    const last = parts.slice(1).join(' ');
+    conditions.push({
+      $and: [
+        { first_name: buildContainsRegex(first) },
+        { last_name: buildContainsRegex(last) },
+      ],
+    });
+    conditions.push({
+      $and: [
+        { first_name: buildContainsRegex(last) },
+        { last_name: buildContainsRegex(first) },
+      ],
+    });
+  }
   return conditions;
 }
 

@@ -25,6 +25,7 @@ const replyToTokenService = require('../../../services/replyToTokenService');
 const { handleInboundEmailForHelpdesk } = require('../../../services/helpdeskChannelIngestionService');
 const { MAX_ATTACHMENT_SIZE_BYTES } = require('../../../models/Communication');
 const { appendCommunicationEvent } = require('../../../services/communicationEventWriter');
+const { logRecordActivity } = require('../../../utils/recordActivityLogger');
 const { resolveMailboxIdForInbound } = require('../../../services/mailboxRoutingService');
 const { runWithOrganizationTenantContext } = require('../../../utils/runWithOrganizationTenant');
 
@@ -210,21 +211,24 @@ async function persistAttachments({ orgId, parsedMessage }) {
   const safeOrgId = String(orgId).replace(/[^a-zA-Z0-9_-]/g, '_');
 
   for (const att of parsedMessage.attachments) {
-    if (!att.content || !Buffer.isBuffer(att.content)) continue;
-    if (att.content.length > MAX_ATTACHMENT_SIZE_BYTES) continue;
+    const content = Buffer.isBuffer(att.content)
+      ? att.content
+      : (att.content instanceof Uint8Array ? Buffer.from(att.content) : null);
+    if (!content) continue;
+    if (content.length > MAX_ATTACHMENT_SIZE_BYTES) continue;
     const baseName = String(att.filename || 'attachment').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
     const key = `attachments/${safeOrgId}/inbound/${Date.now()}-${uuidv4()}-${baseName}`;
     try {
       await objectStorage.putBuffer({
         key,
-        buffer: att.content,
+        buffer: content,
         contentType: att.contentType || 'application/octet-stream',
         metadata: { originalname: baseName }
       });
       inboundAttachments.push({
         fileName: att.filename || baseName,
         fileType: att.contentType || 'application/octet-stream',
-        fileSize: att.content.length,
+        fileSize: content.length,
         storagePath: `oci:${key}`
       });
     } catch (writeErr) {
@@ -235,9 +239,14 @@ async function persistAttachments({ orgId, parsedMessage }) {
 }
 
 async function appendActivityLogForPerson({ orgId, recordId, communicationDoc, parsedMessage }) {
-  const newLog = {
-    user: parsedMessage.fromAddress || 'Unknown',
-    userId: null,
+  const person = await People.exists({ _id: recordId, organizationId: orgId, deletedAt: null });
+  if (!person) return;
+  await logRecordActivity({
+    organizationId: orgId,
+    moduleKey: 'people',
+    recordId: person._id,
+    actorId: null,
+    actorName: parsedMessage.fromAddress || 'Unknown',
     action: 'email_received',
     details: {
       communicationId: communicationDoc._id,
@@ -246,24 +255,7 @@ async function appendActivityLogForPerson({ orgId, recordId, communicationDoc, p
       status: 'delivered'
     },
     timestamp: new Date()
-  };
-  const personForUpdate = await People.findOne(
-    { _id: recordId, organizationId: orgId, deletedAt: null }
-  ).select('activityLogs').lean();
-  if (!personForUpdate) return;
-  if (!Array.isArray(personForUpdate.activityLogs)) {
-    await People.findOneAndUpdate(
-      { _id: recordId, organizationId: orgId, deletedAt: null },
-      { $set: { activityLogs: [newLog] } },
-      { runValidators: false }
-    );
-  } else {
-    await People.findOneAndUpdate(
-      { _id: recordId, organizationId: orgId, deletedAt: null },
-      { $push: { activityLogs: newLog } },
-      { runValidators: false }
-    );
-  }
+  });
 }
 
 /**
@@ -351,21 +343,31 @@ async function processRawInbound({
     helpdeskCaseResult = resolved.helpdeskCaseResult;
   }
 
-  await appendCommunicationEvent({
-    organizationId: orgId,
-    eventType: 'inbound_parsed',
-    source,
-    payload: {
-      messageId: parsedMessage.messageId || null,
-      fromAddress: parsedMessage.fromAddress,
-      subject: parsedMessage.subject,
-      attachmentCount: parsedMessage.attachments.length,
-      rawSize: parsedMessage.rawSize,
-      forcedWorkspace: Boolean(forcedWorkspaceInbox)
-    }
-  });
+  const gmailLabelIds = Array.isArray(forcedWorkspaceInbox?.gmailLabelIds)
+    ? forcedWorkspaceInbox.gmailLabelIds
+      .map((x) => String(x).trim())
+      .filter(Boolean)
+      .slice(0, 64)
+    : [];
+  const isGmailSent = gmailLabelIds.some((lid) => lid.toUpperCase() === 'SENT');
 
-  await autoCreatePersonForSender({ organizationId: orgId, parsedMessage });
+  if (!isGmailSent) {
+    await appendCommunicationEvent({
+      organizationId: orgId,
+      eventType: 'inbound_parsed',
+      source,
+      payload: {
+        messageId: parsedMessage.messageId || null,
+        fromAddress: parsedMessage.fromAddress,
+        subject: parsedMessage.subject,
+        attachmentCount: parsedMessage.attachments.length,
+        rawSize: parsedMessage.rawSize,
+        forcedWorkspace: Boolean(forcedWorkspaceInbox)
+      }
+    });
+
+    await autoCreatePersonForSender({ organizationId: orgId, parsedMessage });
+  }
 
   const threadResolution = await resolveThread({
     organizationId: orgId,
@@ -374,7 +376,9 @@ async function processRawInbound({
     relatedTo,
     fromAddress: parsedMessage.fromAddress,
     subject: parsedMessage.subject,
-    preferredThreadId: conversationIdFromToken || null
+    preferredThreadId: conversationIdFromToken || null,
+    providerThreadId: forcedWorkspaceInbox?.providerThreadId || null,
+    mailboxId: forcedWorkspaceInbox?.mailboxId || mailboxIdFromToken || null
   });
 
   const normalizedReply = normalizeReplyBody({
@@ -382,18 +386,20 @@ async function processRawInbound({
     text: parsedMessage.text
   });
 
-  await appendCommunicationEvent({
-    organizationId: orgId,
-    communicationId: threadResolution.parent?._id || null,
-    eventType: 'inbound_threaded',
-    source,
-    payload: {
-      strategy: threadResolution.strategy,
-      threadId: threadResolution.threadId || null,
-      hadQuotedContent: normalizedReply.hadQuotedContent,
-      hadSignature: normalizedReply.hadSignature
-    }
-  });
+  if (!isGmailSent) {
+    await appendCommunicationEvent({
+      organizationId: orgId,
+      communicationId: threadResolution.parent?._id || null,
+      eventType: 'inbound_threaded',
+      source,
+      payload: {
+        strategy: threadResolution.strategy,
+        threadId: threadResolution.threadId || null,
+        hadQuotedContent: normalizedReply.hadQuotedContent,
+        hadSignature: normalizedReply.hadSignature
+      }
+    });
+  }
 
   const inboundAttachments = await persistAttachments({ orgId, parsedMessage });
 
@@ -420,13 +426,14 @@ async function processRawInbound({
     forcedWorkspaceInbox && forcedWorkspaceInbox.providerMessageKey
       ? String(forcedWorkspaceInbox.providerMessageKey).trim().slice(0, 280)
       : null;
+  const messageAt = parsedMessage.receivedAt || new Date();
 
   let doc;
   try {
     doc = new Communication({
       organizationId: orgId,
       kind: 'email',
-      direction: 'inbound',
+      direction: isGmailSent ? 'outbound' : 'inbound',
       threadId: threadResolution.threadId || null,
       parentCommunicationId: threadResolution.parent?._id || null,
       subject: parsedMessage.subject,
@@ -444,8 +451,9 @@ async function processRawInbound({
       messageId: parsedMessage.messageId,
       inReplyTo: parsedMessage.inReplyTo,
       references: parsedMessage.references.length > 0 ? parsedMessage.references.join(' ') : null,
-      receivedAt: parsedMessage.receivedAt,
-      status: 'delivered',
+      sentAt: isGmailSent ? messageAt : null,
+      receivedAt: isGmailSent ? null : parsedMessage.receivedAt,
+      status: isGmailSent ? 'sent' : 'delivered',
       relatedTo,
       mailboxId: mailboxIdInbound || null,
       providerMessageKey: providerMessageKey || null,
@@ -453,12 +461,7 @@ async function processRawInbound({
         forcedWorkspaceInbox?.providerThreadId
           ? String(forcedWorkspaceInbox.providerThreadId).trim().slice(0, 128)
           : null,
-      gmailLabelIds: Array.isArray(forcedWorkspaceInbox?.gmailLabelIds)
-        ? forcedWorkspaceInbox.gmailLabelIds
-          .map((x) => String(x).trim())
-          .filter(Boolean)
-          .slice(0, 64)
-        : [],
+      gmailLabelIds,
       sentByUserId: null,
       attachments: inboundAttachments,
       metadata: {
@@ -482,7 +485,7 @@ async function processRawInbound({
     await Communication.findByIdAndUpdate(doc._id, { threadId: doc._id });
   }
 
-  if (relatedTo.moduleKey === 'people') {
+  if (!isGmailSent && relatedTo.moduleKey === 'people') {
     await appendActivityLogForPerson({
       orgId,
       recordId: relatedTo.recordId,
@@ -491,22 +494,24 @@ async function processRawInbound({
     });
   }
 
-  await appendCommunicationEvent({
-    organizationId: orgId,
-    communicationId: doc._id,
-    eventType: 'inbound_routed',
-    source,
-    payload: {
-      relatedTo,
-      threadStrategy: threadResolution.strategy,
-      ...(helpdeskCaseResult && {
-        helpdesk: {
-          caseId: helpdeskCaseResult.caseRecord._id,
-          action: helpdeskCaseResult.action
-        }
-      })
-    }
-  });
+  if (!isGmailSent) {
+    await appendCommunicationEvent({
+      organizationId: orgId,
+      communicationId: doc._id,
+      eventType: 'inbound_routed',
+      source,
+      payload: {
+        relatedTo,
+        threadStrategy: threadResolution.strategy,
+        ...(helpdeskCaseResult && {
+          helpdesk: {
+            caseId: helpdeskCaseResult.caseRecord._id,
+            action: helpdeskCaseResult.action
+          }
+        })
+      }
+    });
+  }
 
   if (relatedTo?.moduleKey === 'workspace' || mailboxIdInbound) {
     const { emitInboxUpdated } = require('../../../services/inboxRealtimeService');
@@ -535,6 +540,108 @@ async function processRawInbound({
   });
 }
 
+function gmailPayloadHasAttachments(payload) {
+  if (!payload || typeof payload !== 'object') return false;
+  if (payload.body && payload.body.attachmentId) return true;
+  const filename = String(payload.filename || '').trim();
+  if (filename && payload.body && payload.body.data) return true;
+  const parts = Array.isArray(payload.parts) ? payload.parts : [];
+  return parts.some((part) => gmailPayloadHasAttachments(part));
+}
+
+function decodeGmailRawMime(rawB64) {
+  return Buffer.from(String(rawB64 || '').replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+}
+
+/**
+ * Backfill attachments for Gmail-synced messages that were stored without files.
+ * Marks metadata.inbound.attachmentsHydrated so later thread opens skip Gmail.
+ */
+async function markInboundAttachmentsHydrated(msg, inboundAttachments) {
+  await Communication.updateOne(
+    { _id: msg._id, organizationId: msg.organizationId },
+    {
+      $set: {
+        attachments: inboundAttachments,
+        'metadata.inbound.attachmentsHydrated': true
+      }
+    }
+  );
+  msg.attachments = inboundAttachments;
+  msg.metadata = {
+    ...(msg.metadata || {}),
+    inbound: {
+      ...((msg.metadata && msg.metadata.inbound) || {}),
+      attachmentsHydrated: true
+    }
+  };
+}
+
+async function hydrateOneInboundMessageAttachments(msg, mailboxById) {
+  if (Array.isArray(msg.attachments) && msg.attachments.length > 0) return;
+  if (msg?.metadata?.inbound?.attachmentsHydrated) return;
+  const providerKey = String(msg?.providerMessageKey || '').trim();
+  if (!providerKey.startsWith('gmail:')) return;
+  const mailbox = mailboxById instanceof Map ? mailboxById.get(String(msg.mailboxId || '')) : null;
+  if (!mailbox) return;
+
+  try {
+    const { getGmailApiClientForMailbox } = require('../../../services/mailboxGmailInboxSyncService');
+    const client = await getGmailApiClientForMailbox(mailbox);
+    if (!client?.gmail) return;
+
+    const gmailId = providerKey.slice('gmail:'.length);
+    if (!gmailId) return;
+
+    const full = await client.gmail.users.messages.get({
+      userId: 'me',
+      id: gmailId,
+      format: 'full'
+    });
+
+    let inboundAttachments = [];
+    const hasAttachments = gmailPayloadHasAttachments(full?.data?.payload);
+    if (hasAttachments) {
+      const rawRes = await client.gmail.users.messages.get({
+        userId: 'me',
+        id: gmailId,
+        format: 'raw'
+      });
+      const rawMime = decodeGmailRawMime(rawRes?.data?.raw);
+      const parseResult = await parseRawMime(rawMime);
+      if (!parseResult.ok) {
+        await markInboundAttachmentsHydrated(msg, []);
+        return;
+      }
+      inboundAttachments = await persistAttachments({
+        orgId: msg.organizationId,
+        parsedMessage: parseResult.value
+      });
+      if (inboundAttachments.length === 0) return;
+    }
+
+    await markInboundAttachmentsHydrated(msg, inboundAttachments);
+  } catch (err) {
+    console.warn('[inboundDispatcher] attachment hydrate failed:', err?.message || err);
+  }
+}
+
+async function hydrateMissingInboundAttachments({ messages, mailboxById }) {
+  if (!Array.isArray(messages) || messages.length === 0) return;
+
+  const pending = messages.filter((msg) => {
+    if (Array.isArray(msg.attachments) && msg.attachments.length > 0) return false;
+    if (msg?.metadata?.inbound?.attachmentsHydrated) return false;
+    return String(msg?.providerMessageKey || '').trim().startsWith('gmail:');
+  });
+  const concurrency = 3;
+  for (let i = 0; i < pending.length; i += concurrency) {
+    await Promise.all(
+      pending.slice(i, i + concurrency).map((msg) => hydrateOneInboundMessageAttachments(msg, mailboxById))
+    );
+  }
+}
+
 /**
  * Best-effort org id from MIME (for dead-letter scoping when webhook returns 202 before worker fails).
  */
@@ -552,5 +659,6 @@ async function tryResolveInboundOrganizationId(rawMime) {
 module.exports = {
   processRawInbound,
   tryResolveInboundOrganizationId,
+  hydrateMissingInboundAttachments,
   InboundDispatchError
 };

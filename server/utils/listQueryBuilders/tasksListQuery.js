@@ -1,5 +1,6 @@
 const { getProjection } = require('../moduleProjectionResolver');
 const { applyProjectionFilter } = require('../appProjectionQuery');
+const { addCalendar, endOfDay, getPresetRange, startOfDay } = require('../timeZone');
 
 /**
  * Build a Mongo date-range condition from list query params for a field prefix
@@ -21,40 +22,10 @@ function buildDateFieldQuery(fieldPrefix, queryParams) {
   const days = parseInt(queryParams[`${fieldPrefix}Days`], 10);
 
   if (preset) {
-    let start;
-    let end;
-    if (preset === 'today') {
-      start = new Date(now);
-      start.setHours(0, 0, 0, 0);
-      end = new Date(start);
-      end.setDate(end.getDate() + 1);
-      end.setMilliseconds(-1);
-    } else if (preset === 'thisWeek') {
-      const day = now.getDay();
-      start = new Date(now);
-      start.setDate(now.getDate() - day);
-      start.setHours(0, 0, 0, 0);
-      end = new Date(start);
-      end.setDate(start.getDate() + 7);
-      end.setMilliseconds(-1);
-    } else if (preset === 'thisMonth') {
-      start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-      end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
-    } else if (preset === 'thisQuarter') {
-      const q = Math.floor(now.getMonth() / 3) + 1;
-      start = new Date(now.getFullYear(), (q - 1) * 3, 1, 0, 0, 0, 0);
-      end = new Date(now.getFullYear(), q * 3, 0, 23, 59, 59, 999);
-    } else if (preset === 'thisYear') {
-      start = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0);
-      end = new Date(now.getFullYear(), 11, 31, 23, 59, 59, 999);
-    } else if (preset === 'fromNow') {
-      return { $gte: now };
-    } else if (preset === 'beforeNow') {
-      return { $lte: new Date(now.getTime() - 1000) };
-    } else {
-      return null;
-    }
-    return { $gte: start, $lte: end };
+    if (preset === 'fromNow') return { $gte: now };
+    if (preset === 'beforeNow') return { $lte: new Date(now.getTime() - 1000) };
+    const range = getPresetRange(preset);
+    return range ? { $gte: range.start, $lte: range.end } : null;
   }
 
   if (op === 'empty') {
@@ -64,56 +35,32 @@ function buildDateFieldQuery(fieldPrefix, queryParams) {
     return { $exists: true, $ne: null };
   }
   if (op === 'lastDays' && !Number.isNaN(days) && days >= 1) {
-    const end = new Date(now);
-    const start = new Date(now);
-    start.setDate(start.getDate() - days);
-    start.setHours(0, 0, 0, 0);
-    return { $gte: start, $lte: end };
+    return { $gte: startOfDay(addCalendar(now, -days, 'days')), $lte: now };
   }
   if (op === 'nextDays' && !Number.isNaN(days) && days >= 1) {
-    const start = new Date(now);
-    start.setHours(0, 0, 0, 0);
-    const end = new Date(now);
-    end.setDate(end.getDate() + days);
-    end.setHours(23, 59, 59, 999);
-    return { $gte: start, $lte: end };
+    return { $gte: startOfDay(now), $lte: endOfDay(addCalendar(now, days, 'days')) };
   }
   if (op === 'on' && singleDate) {
-    const d = new Date(singleDate);
-    const start = new Date(d);
-    start.setHours(0, 0, 0, 0);
-    const end = new Date(d);
-    end.setHours(23, 59, 59, 999);
-    return { $gte: start, $lte: end };
+    const start = startOfDay(singleDate);
+    return start ? { $gte: start, $lte: endOfDay(singleDate) } : null;
   }
   if (op === 'before' && (singleDate || to)) {
-    const dateStr = singleDate || to;
-    const d = new Date(dateStr);
-    d.setHours(23, 59, 59, 999);
-    return { $lte: d };
+    const end = endOfDay(singleDate || to);
+    return end ? { $lte: end } : null;
   }
   if (op === 'after' && (singleDate || from)) {
-    const dateStr = singleDate || from;
-    const d = new Date(dateStr);
-    d.setHours(0, 0, 0, 0);
-    return { $gte: d };
+    const start = startOfDay(singleDate || from);
+    return start ? { $gte: start } : null;
   }
   if (op === 'between' && from && to) {
-    const start = new Date(from);
-    start.setHours(0, 0, 0, 0);
-    const end = new Date(to);
-    end.setHours(23, 59, 59, 999);
-    return { $gte: start, $lte: end };
+    const start = startOfDay(from);
+    const end = endOfDay(to);
+    return start && end ? { $gte: start, $lte: end } : null;
   }
 
   if (singleDate && !op) {
-    const date = new Date(singleDate);
-    if (Number.isNaN(date.getTime())) return null;
-    const start = new Date(date);
-    start.setHours(0, 0, 0, 0);
-    const end = new Date(date);
-    end.setHours(23, 59, 59, 999);
-    return { $gte: start, $lte: end };
+    const start = startOfDay(singleDate);
+    return start ? { $gte: start, $lte: endOfDay(singleDate) } : null;
   }
   return null;
 }
@@ -183,9 +130,7 @@ function buildTasksListQuery(req) {
   query = appendDateFieldCondition(query, 'updatedAt', req.query);
 
   if (overdue === 'true') {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    query.dueDate = { $lt: start };
+    query.dueDate = { $lt: startOfDay() };
     query.status = { $nin: ['completed', 'cancelled'] };
   }
 
@@ -194,13 +139,7 @@ function buildTasksListQuery(req) {
   }
 
   if (dueToday === 'true') {
-    const now = new Date();
-    const start = new Date(now);
-    start.setHours(0, 0, 0, 0);
-    const end = new Date(start);
-    end.setDate(end.getDate() + 1);
-    end.setMilliseconds(-1);
-    query.dueDate = { $gte: start, $lte: end };
+    query.dueDate = { $gte: startOfDay(), $lte: endOfDay() };
   }
 
   const { buildSearchOrConditions } = require('../searchRelevance');

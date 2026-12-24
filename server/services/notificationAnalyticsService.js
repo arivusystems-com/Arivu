@@ -1,6 +1,7 @@
 const Notification = require('../models/Notification');
 const NotificationPreference = require('../models/NotificationPreference');
 const User = require('../models/User');
+const { startOfDay } = require('../utils/timeZone');
 
 const NOTIFICATION_DEBUG = process.env.NOTIFICATION_DEBUG === 'true';
 
@@ -341,7 +342,7 @@ async function getTopEventTypes({ organizationId, appKey = null, range = null, l
 async function getAntiOverloadInsights({ organizationId, appKey = null }) {
   try {
     const now = new Date();
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const todayStart = startOfDay(now);
     
     const query = {
       organizationId,

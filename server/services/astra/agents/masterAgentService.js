@@ -532,8 +532,7 @@ async function createAgentFromProposal({
 }
 
 async function countRuntimeCreatesToday(organizationId) {
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
+  const start = require('../../../utils/timeZone').startOfDay();
   return AstraTenantAgent.countDocuments({
     organizationId,
     source: 'runtime',

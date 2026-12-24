@@ -583,6 +583,30 @@
                           </div>
                         </section>
 
+                        <section
+                          v-if="canLoginAsUser"
+                          class="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-3 dark:border-indigo-800 dark:bg-indigo-900/20"
+                        >
+                          <div class="flex items-center justify-between gap-4">
+                            <div class="min-w-0">
+                              <p class="text-sm font-medium text-indigo-900 dark:text-indigo-300">
+                                {{ t('settings.editUserLoginAs') }}
+                              </p>
+                              <p class="mt-0.5 text-xs text-indigo-700 dark:text-indigo-400">
+                                {{ t('settings.editUserLoginAsHint', { email: user.email }) }}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              class="shrink-0 rounded-lg bg-indigo-100 px-4 py-2 text-sm font-medium text-indigo-700 transition-colors hover:bg-indigo-200 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-indigo-900/50 dark:text-indigo-300 dark:hover:bg-indigo-900/70"
+                              :disabled="loggingInAs"
+                              @click="loginAsUser"
+                            >
+                              {{ t('settings.editUserLoginAs') }}
+                            </button>
+                          </div>
+                        </section>
+
                         <div v-if="error" class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 dark:border-red-800 dark:bg-red-900/20">
                           <p class="text-sm text-red-800 dark:text-red-300">{{ error }}</p>
                         </div>
@@ -1485,6 +1509,28 @@ const resetPassword = async () => {
   } catch (err) {
     console.error('Error resetting password:', err);
     notifyError(t('settings.editUserResetFailed'));
+  }
+};
+
+const loggingInAs = ref(false);
+const canLoginAsUser = computed(() =>
+  Boolean(props.user)
+  && props.user.status === 'active'
+  && String(props.user._id) !== String(authStore.user?._id)
+  && (authStore.user?.isOwner || (authStore.isAdminLike && !props.user.isOwner))
+);
+
+const loginAsUser = async () => {
+  if (!await confirmAction(t('settings.editUserLoginAsConfirm', { email: props.user.email }))) return;
+  loggingInAs.value = true;
+  try {
+    const response = await apiClient.post(`/users/${props.user._id}/impersonate`);
+    if (!response.success) throw new Error(response.message);
+    await authStore.loginAsUser(response.data);
+  } catch (err) {
+    console.error('Error logging in as user:', err);
+    notifyError(err.message || t('settings.editUserLoginAsFailed'));
+    loggingInAs.value = false;
   }
 };
 

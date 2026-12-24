@@ -4,6 +4,7 @@
 const People = require('../models/People');
 const Organization = require('../models/Organization');
 const emailService = require('./emailService');
+const { formatDate } = require('../utils/timeZone');
 const { getPurchaseOrder } = require('./procurementService');
 const { PO_STATUSES } = require('../constants/procurementLifecycle');
 
@@ -91,7 +92,7 @@ function buildEmailHtml({ po, message, vendorName }) {
     po.poNumber ? `<strong>PO #:</strong> ${po.poNumber}` : '',
     po.subject ? `<strong>Subject:</strong> ${po.subject}` : '',
     po.expectedDeliveryDate
-      ? `<strong>Expected receipt:</strong> ${new Date(po.expectedDeliveryDate).toLocaleDateString()}`
+      ? `<strong>Expected receipt:</strong> ${formatDate(po.expectedDeliveryDate)}`
       : ''
   ]
     .filter(Boolean)

@@ -26,6 +26,7 @@ const {
 } = require('../utils/peopleFieldRegistry');
 const { RECORD_SOURCE_VALUES, DEFAULT_RECORD_SOURCE } = require('../constants/recordSource');
 const { wrapTenantModel } = require('../utils/tenantModelProxy');
+const { nbaRefreshPlugin } = require('../services/astra/nba/nbaRefreshPlugin');
 
 const PeopleSchema = new Schema({
   // Multi-tenancy
@@ -122,20 +123,6 @@ const PeopleSchema = new Schema({
   mergedAt: { type: Date, default: null },
   mergedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
 
-  // Activity Logs (Generic audit trail - app-agnostic structure)
-  // ⚠️ NOTE: The action field is a generic string, but action values may be app-specific
-  //    SALES app may use values like "lead_status_changed", "contact_created", etc.
-  //    Other apps can use their own action types. The structure itself is app-agnostic.
-  activityLogs: [{
-    user: { type: String, required: true },
-    userId: { type: Schema.Types.ObjectId, ref: 'User' },
-    action: { type: String, required: true }, // Generic action type (values are app-specific)
-    /** Human-readable line for activity timeline (optional; older entries may omit). */
-    message: { type: String, trim: true },
-    details: { type: Schema.Types.Mixed },
-    appContext: { type: String }, // App context (appKey) - optional for backward compatibility
-    timestamp: { type: Date, default: Date.now, required: true }
-  }],
 
   // Description version history (native, task/deal parity)
   descriptionVersions: [{
@@ -226,6 +213,8 @@ PeopleSchema.pre('save', async function(next) {
     next();
   }
 });
+
+PeopleSchema.plugin(nbaRefreshPlugin, { moduleKey: 'people' });
 
 module.exports = wrapTenantModel(mongoose.model('People', PeopleSchema));
 

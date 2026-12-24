@@ -50,28 +50,17 @@ function compileNotContainsClause(fieldKey, value) {
 
 function compilePeopleNameClause(operator, value) {
   if (operator === 'contains' && typeof value === 'string') {
-    const { buildSearchOrConditions } = require('./searchRelevance');
-    const conditions = buildSearchOrConditions(value, ['first_name', 'last_name']);
+    const { buildPeopleNameOrConditions } = require('./searchRelevance');
+    const conditions = buildPeopleNameOrConditions(value, ['first_name', 'last_name']);
     if (conditions.length === 0) return null;
     if (conditions.length === 1) return conditions[0];
     return { $or: conditions };
   }
 
   if (operator === 'not_contains' && typeof value === 'string') {
-    const { parseSearchTerms } = require('./searchRelevance');
-    const terms = parseSearchTerms(value);
-    if (terms.length === 0) return null;
-    const clauses = terms.map((term) => {
-      const regex = new RegExp(escapeRegex(term), 'i');
-      return {
-        $and: [
-          { first_name: { $not: regex } },
-          { last_name: { $not: regex } },
-        ],
-      };
-    });
-    if (clauses.length === 1) return clauses[0];
-    return { $and: clauses };
+    const containsClause = compilePeopleNameClause('contains', value);
+    if (!containsClause) return null;
+    return { $nor: [containsClause] };
   }
 
   if (operator === 'is_empty') {
@@ -93,10 +82,21 @@ function compilePeopleNameClause(operator, value) {
   }
 
   if ((operator === 'is' || operator === 'is_not') && typeof value === 'string') {
-    const regex = new RegExp(`^${escapeRegex(value)}$`, 'i');
-    const matchClause = {
-      $or: [{ first_name: regex }, { last_name: regex }],
-    };
+    const trimmed = value.trim();
+    const regex = new RegExp(`^${escapeRegex(trimmed)}$`, 'i');
+    const matchOr = [{ first_name: regex }, { last_name: regex }];
+    const parts = trimmed.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      const firstExact = new RegExp(`^${escapeRegex(parts[0])}$`, 'i');
+      const lastExact = new RegExp(`^${escapeRegex(parts.slice(1).join(' '))}$`, 'i');
+      matchOr.push({
+        $and: [{ first_name: firstExact }, { last_name: lastExact }],
+      });
+      matchOr.push({
+        $and: [{ first_name: lastExact }, { last_name: firstExact }],
+      });
+    }
+    const matchClause = { $or: matchOr };
     return operator === 'is_not' ? { $nor: [matchClause] } : matchClause;
   }
 
@@ -236,6 +236,10 @@ function compileRuleToMongo(rule, moduleKey, context = {}) {
       return v;
     });
     return { [fieldKey]: { $in: resolved } };
+  }
+
+  if (operator === 'is_none_of' && Array.isArray(value)) {
+    return value.length ? { [fieldKey]: { $nin: value } } : null;
   }
 
   if (operator === 'is_not') {

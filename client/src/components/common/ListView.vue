@@ -196,7 +196,7 @@
 
             <slot name="header-actions">
                 <ModuleActions 
-                  :module="moduleKey"
+                  :module="actionsModuleKey || moduleKey"
                   :create-label="createLabel"
                   :show-create="showCreate !== false"
                   :show-import="showImport !== false"
@@ -251,7 +251,7 @@
 
         <slot name="header-actions">
             <ModuleActions 
-              :module="moduleKey"
+              :module="actionsModuleKey || moduleKey"
               :create-label="createLabel"
               :show-create="showCreate !== false"
               :show-import="showImport !== false"
@@ -1494,6 +1494,7 @@ import {
   resolveListViewLabel,
   resolveListColumnLabel,
   resolveListFilterLabel,
+  resolveModuleDisplayLabel,
 } from '@/utils/moduleListLabels';
 import { APP_NAME_KEYS } from '@/utils/navigationLabels';
 import { getModuleEmptyIllustrationSrc } from '@/utils/moduleEmptyIllustrations';
@@ -1615,6 +1616,11 @@ const props = defineProps({
   moduleKey: {
     type: String,
     required: true
+  },
+  /** Permission module for header actions when it differs from moduleKey (e.g. responses rendered with forms layout). */
+  actionsModuleKey: {
+    type: String,
+    default: ''
   },
   createLabel: {
     type: String,
@@ -3830,7 +3836,11 @@ watch(() => props.data, (newVal) => {
   }
 }, { immediate: true });
 
-const resourceName = computed(() => (typeof props.title === 'string' ? props.title.toLowerCase() : 'records'));
+const resourceName = computed(() => {
+  const label = resolveModuleDisplayLabel(props.moduleKey, t, te);
+  if (label) return String(label).toLowerCase();
+  return typeof props.title === 'string' ? props.title.toLowerCase() : 'records';
+});
 
 /** User-picked default, or the system default view (e.g. All Quotes) when none is set. */
 const effectiveDefaultViewId = computed(() => {

@@ -14,6 +14,7 @@ const User = require('../models/User');
 const mongoose = require('mongoose');
 const { persistMulterUpload } = require('../middleware/uploadMiddleware');
 const { processCommentMentions } = require('../services/commentMentionNotifications');
+const { resolveActivityActorName } = require('../utils/recordActivityLogger');
 
 const MODULES_WITH_NATIVE_ACTIVITY = new Set(['deals', 'tasks']);
 const MODULES_WITH_NATIVE_COMMENTS = new Set(['deals', 'tasks']);
@@ -103,6 +104,21 @@ const MODEL_BY_KEY = {
   sales_orders: () => require('../models/SalesOrder')
 };
 
+/**
+ * Model + scope for a module's records, including tenant-created custom modules
+ * (shared CustomModuleRecord collection, always scoped by moduleKey).
+ * @returns {Promise<{ Model: import('mongoose').Model, scope: Record<string, string> } | null>}
+ */
+async function resolveRecordModel(organizationId, moduleKey) {
+  const key = String(moduleKey || '').toLowerCase().trim();
+  const getModel = MODEL_BY_KEY[key];
+  if (getModel) return { Model: getModel(), scope: {} };
+  const ModuleDefinition = require('../models/ModuleDefinition');
+  const isCustom = await ModuleDefinition.exists({ organizationId, key, type: 'custom' });
+  if (!isCustom) return null;
+  return { Model: require('../models/CustomModuleRecord'), scope: { moduleKey: key } };
+}
+
 /** Optional base query per module (e.g. Organization uses isTenant: false). */
 const LIST_BASE_QUERY_BY_KEY = {
   organizations: () => ({ isTenant: false })
@@ -156,7 +172,7 @@ function normalizeReactionEmoji(value) {
 const { getAppDisplayName } = require('../utils/personProfileComposer');
 
 /**
- * Fallback message for legacy People.activityLogs entries (no `message` field).
+ * Fallback message for People activity entries without a `message` field.
  * @param {Record<string, any>} log
  * @returns {string}
  */
@@ -198,12 +214,6 @@ function peopleEmbeddedActivityMessage(log) {
   return '';
 }
 
-/**
- * Merge embedded People.activityLogs into unified activity events (ModuleRecordPage).
- * @param {Array<Record<string, any>>} events
- * @param {string} recordId
- * @param {import('mongoose').Types.ObjectId} organizationId
- */
 /**
  * Merge embedded Case.activities into unified activity (ModuleRecordPage Activity tab).
  * Case CRUD writes timeline entries here; they are not stored in RecordActivity.
@@ -264,55 +274,6 @@ async function mergeCaseEmbeddedActivities(events, recordId, organizationId) {
   }
 }
 
-async function mergePeopleEmbeddedActivity(events, recordId, organizationId) {
-  const People = require('../models/People');
-  const person = await People.findOne({
-    _id: recordId,
-    organizationId,
-    deletedAt: null
-  })
-    .select('activityLogs')
-    .lean();
-  if (!person || !Array.isArray(person.activityLogs)) return;
-  const userIds = [...new Set(person.activityLogs.map((l) => l.userId).filter(Boolean))];
-  let usersMap = {};
-  if (userIds.length > 0) {
-    const users = await User.find({ _id: { $in: userIds } }).select('firstName lastName username email').lean();
-    usersMap = users.reduce((acc, u) => {
-      acc[u._id.toString()] = u;
-      return acc;
-    }, {});
-  }
-  for (const log of person.activityLogs) {
-    const u = log.userId && usersMap[log.userId.toString()];
-    const actor = u
-      ? `${(u.firstName || '').trim()} ${(u.lastName || '').trim()}`.trim() || u.username || u.email || 'Unknown'
-      : (log.user || 'Unknown');
-    const actorProfile = u
-      ? {
-          _id: u._id?.toString(),
-          firstName: u.firstName,
-          lastName: u.lastName,
-          email: u.email,
-          username: u.username
-        }
-      : null;
-    const message = peopleEmbeddedActivityMessage(log);
-    events.push({
-      id: `people-embedded-${log.timestamp}-${log._id || ''}`,
-      type: 'system',
-      actor,
-      actorProfile,
-      createdAt: log.timestamp ? new Date(log.timestamp).toISOString() : null,
-      payload: {
-        action: log.action || 'updated',
-        message: message || '',
-        details: log.details || {}
-      }
-    });
-  }
-}
-
 /**
  * GET /api/modules/:moduleKey/records/:recordId/activity
  * Returns merged activity logs + comments for the record (all modules).
@@ -331,33 +292,6 @@ exports.getActivity = async (req, res) => {
 
     if (MODULES_WITH_NATIVE_ACTIVITY.has(moduleKey)) {
       if (moduleKey === 'deals') {
-        const deal = await Deal.findOne({
-          _id: recordId,
-          organizationId,
-          deletedAt: null
-        }).select('activityLogs').lean();
-        if (deal && Array.isArray(deal.activityLogs)) {
-          const userIds = [...new Set(deal.activityLogs.map((l) => l.userId).filter(Boolean))];
-          let usersMap = {};
-          if (userIds.length > 0) {
-            const users = await User.find({ _id: { $in: userIds } }).select('firstName lastName username email').lean();
-            usersMap = users.reduce((acc, u) => {
-              acc[u._id.toString()] = u;
-              return acc;
-            }, {});
-          }
-          for (const log of deal.activityLogs) {
-            const user = log.userId && usersMap[log.userId.toString()];
-            const actor = user ? `${(user.firstName || '').trim()} ${(user.lastName || '').trim()}`.trim() || user.username || user.email || 'Unknown' : (log.user || 'Unknown');
-            events.push({
-              id: `activity-${log.timestamp}-${log._id || ''}`,
-              type: 'system',
-              actor: log.user && log.user !== 'Unknown' ? log.user : actor,
-              createdAt: log.timestamp ? new Date(log.timestamp).toISOString() : null,
-              payload: { action: log.action || 'updated', message: log.message || '', details: log.details || {} }
-            });
-          }
-        }
         const comments = await DealComment.find({ dealId: recordId, organizationId })
           .populate('author', 'firstName lastName email username')
           .sort({ createdAt: 1 })
@@ -382,45 +316,6 @@ exports.getActivity = async (req, res) => {
           });
         }
       } else if (moduleKey === 'tasks') {
-        const task = await Task.findOne({
-          _id: recordId,
-          organizationId,
-          deletedAt: null
-        })
-          .populate('activityLogs.userId', 'firstName lastName username email')
-          .select('activityLogs createdAt updatedAt createdBy')
-          .lean();
-        if (task) {
-          const getUserName = (u) => {
-            if (!u) return 'System';
-            if (typeof u === 'string') return u;
-            const name = [(u.firstName || ''), (u.lastName || '')].filter(Boolean).join(' ').trim();
-            return name || u.username || u.email || 'User';
-          };
-          const logs = (task.activityLogs || []).map((entry) => ({
-            timestamp: entry.timestamp || task.updatedAt || task.createdAt,
-            user: getUserName(entry.userId),
-            action: entry.action || 'updated',
-            details: entry.details || {}
-          }));
-          if (logs.length === 0 && task.createdAt) {
-            logs.push({
-              timestamp: task.createdAt,
-              user: getUserName(task.createdBy),
-              action: 'created',
-              details: {}
-            });
-          }
-          for (const log of logs) {
-            events.push({
-              id: `activity-${log.timestamp}-${Math.random()}`,
-              type: 'system',
-              actor: log.user,
-              createdAt: log.timestamp ? new Date(log.timestamp).toISOString() : null,
-              payload: { action: log.action, message: '', details: log.details }
-            });
-          }
-        }
         const comments = await TaskComment.find({ taskId: recordId, organizationId })
           .populate('author', 'firstName lastName email username')
           .sort({ createdAt: 1 })
@@ -445,23 +340,17 @@ exports.getActivity = async (req, res) => {
           });
         }
       }
-    } else {
-      const generic = await RecordActivity.find({
-        organizationId,
-        moduleKey,
-        recordId: new mongoose.Types.ObjectId(recordId)
-      })
+    }
+    {
+      const genericQuery = { organizationId, moduleKey, recordId: String(recordId) };
+      if (MODULES_WITH_NATIVE_ACTIVITY.has(moduleKey)) genericQuery.type = 'activity';
+      const generic = await RecordActivity.find(genericQuery)
         .populate('author', 'firstName lastName email username')
         .sort({ createdAt: 1 })
         .lean();
       for (const entry of generic) {
         const author = entry.author;
-        const actorLabel = entry.details?.actorLabel;
-        const actorDisplay = actorLabel === 'customer'
-          ? 'Customer'
-          : author
-            ? `${(author.firstName || '').trim()} ${(author.lastName || '').trim()}`.trim() || author.username || author.email
-            : 'Unknown';
+        const actorDisplay = resolveActivityActorName(entry);
         const actorProfile = author ? {
           _id: author._id?.toString(),
           firstName: author.firstName,
@@ -476,7 +365,11 @@ exports.getActivity = async (req, res) => {
             actor: actorDisplay,
             actorProfile,
             createdAt: entry.createdAt ? new Date(entry.createdAt).toISOString() : null,
-            payload: { action: entry.action || 'updated', message: entry.message || '', details: entry.details || {} }
+            payload: {
+              action: entry.action || 'updated',
+              message: moduleKey === 'people' ? peopleEmbeddedActivityMessage(entry) : (entry.message || ''),
+              details: entry.details || {}
+            }
           });
         } else {
           events.push({
@@ -498,9 +391,6 @@ exports.getActivity = async (req, res) => {
         }
       }
 
-      if (moduleKey === 'people') {
-        await mergePeopleEmbeddedActivity(events, recordId, organizationId);
-      }
       if (moduleKey === 'cases') {
         await mergeCaseEmbeddedActivities(events, recordId, organizationId);
       }
@@ -643,16 +533,17 @@ exports.uploadCommentAttachment = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid record id' });
     }
 
-    const Model = MODEL_BY_KEY[moduleKey]?.();
-    if (!Model) {
+    const resolved = await resolveRecordModel(organizationId, moduleKey);
+    if (!resolved) {
       return res.status(404).json({ success: false, message: `Unknown module: ${moduleKey}` });
     }
+    const { Model, scope } = resolved;
     let record;
     if (moduleKey === 'organizations') {
       const baseQuery = await buildOrganizationRecordAccessQuery(organizationId, recordObjectId, req);
       record = await Model.findOne(baseQuery).select('_id').lean();
     } else {
-      const baseQuery = { _id: recordObjectId };
+      const baseQuery = { _id: recordObjectId, ...scope };
       if (Model.schema?.paths?.deletedAt) {
         baseQuery.deletedAt = null;
       }
@@ -1111,7 +1002,13 @@ exports.getNeighbors = async (req, res) => {
       return res.status(400).json({ success: false, message: 'moduleKey and recordId are required' });
     }
 
-    const getIds = getListHandlerForModule(moduleKey);
+    let getIds = getListHandlerForModule(moduleKey);
+    if (!getIds) {
+      const resolved = await resolveRecordModel(organizationId, moduleKey);
+      if (resolved) {
+        getIds = (orgId) => getRecordIdsFromModel(resolved.Model, orgId, resolved.scope);
+      }
+    }
     if (!getIds) {
       return res.json({ success: true, data: { previousId: null, nextId: null } });
     }
@@ -1196,18 +1093,19 @@ exports.getDescriptionVersions = async (req, res) => {
       });
     }
 
-    const getModel = MODEL_BY_KEY[key];
-    if (!getModel) {
+    const resolved = await resolveRecordModel(organizationId, key);
+    if (!resolved) {
       return res.status(400).json({ success: false, message: `Unsupported module: ${moduleKey}` });
     }
 
-    const Model = getModel();
+    const { Model, scope } = resolved;
     let query;
     if (key === 'organizations') {
       query = await buildOrganizationRecordAccessQuery(organizationId, recordId, req);
     } else {
       query = {
         _id: recordId,
+        ...scope,
         ...(Model.schema.paths.deletedAt ? { deletedAt: null } : {}),
         organizationId
       };
@@ -1322,12 +1220,12 @@ exports.restoreDescriptionVersion = async (req, res) => {
       return res.status(200).json({ success: true, data: flattenCustomFieldsForResponse(populated) });
     }
 
-    const getModel = MODEL_BY_KEY[key];
-    if (!getModel) {
+    const resolved = await resolveRecordModel(organizationId, key);
+    if (!resolved) {
       return res.status(400).json({ success: false, message: `Unsupported module: ${moduleKey}` });
     }
 
-    const Model = getModel();
+    const { Model, scope } = resolved;
 
     let query;
     if (key === 'organizations') {
@@ -1335,6 +1233,7 @@ exports.restoreDescriptionVersion = async (req, res) => {
     } else {
       query = {
         _id: recordId,
+        ...scope,
         ...(Model.schema.paths.deletedAt ? { deletedAt: null } : {}),
         organizationId
       };
@@ -1488,14 +1387,23 @@ exports.getRecordsBatch = async (req, res) => {
     if (!moduleKey) {
       return res.status(400).json({ success: false, message: 'moduleKey is required' });
     }
-    if (!BATCH_MODULES.has(moduleKey)) {
+    const customModel = BATCH_MODULES.has(moduleKey)
+      ? null
+      : await resolveRecordModel(organizationId, moduleKey);
+    if (!BATCH_MODULES.has(moduleKey) && !customModel) {
       return res.status(400).json({ success: false, message: `Batch not supported for module: ${moduleKey}` });
     }
     if (ids.length === 0) {
       return res.json({ success: true, data: [] });
     }
 
-    const batchConfig = await buildBatchQueryForModule(req, moduleKey, organizationId, ids);
+    const idQuery = customModel ? normalizeBatchIdQuery(ids) : null;
+    const batchConfig = customModel
+      ? idQuery && {
+        Model: customModel.Model,
+        query: { ...idQuery, ...customModel.scope, organizationId, deletedAt: null }
+      }
+      : await buildBatchQueryForModule(req, moduleKey, organizationId, ids);
     if (!batchConfig) {
       return res.json({ success: true, data: [] });
     }
@@ -1609,7 +1517,10 @@ exports.bulkDeleteRecords = async (req, res) => {
   try {
     const moduleKey = getModuleKey(req);
 
-    if (!DELETION_SERVICE_MODULES.has(moduleKey)) {
+    if (
+      !DELETION_SERVICE_MODULES.has(moduleKey) &&
+      !(await resolveRecordModel(req.user.organizationId, moduleKey))?.scope?.moduleKey
+    ) {
       return res.status(400).json({
         success: false,
         code: 'MODULE_BULK_DELETE_UNSUPPORTED',
@@ -1741,13 +1652,13 @@ exports.deleteTagFromModule = async (req, res) => {
       return res.status(400).json({ success: false, message: 'tagName is required' });
     }
 
-    const getModel = MODEL_BY_KEY[moduleKey];
-    if (!getModel) {
+    const resolved = await resolveRecordModel(organizationId, moduleKey);
+    if (!resolved) {
       return res.status(400).json({ success: false, message: `Unsupported module: ${moduleKey}` });
     }
 
-    const Model = getModel();
-    const query = { organizationId };
+    const { Model, scope } = resolved;
+    const query = { organizationId, ...scope };
     if (moduleKey === 'organizations' && !isMasterOrganizationRequest(req)) query.isTenant = false;
     if (Model.schema?.paths?.deletedAt) query.deletedAt = null;
 
@@ -1833,14 +1744,20 @@ exports.getRecordMeta = async (req, res) => {
     const { getModelForModuleKey } = require('../utils/assignmentRecordLoader');
     const { fetchRecordUpdatedAtMeta, sendRecordMetaResponse } = require('../utils/recordMetaService');
 
-    const Model = getModelForModuleKey(moduleKey);
+    let Model = getModelForModuleKey(moduleKey);
+    let extraQuery = {};
     if (!Model) {
-      return res.status(400).json({ success: false, message: `Unknown module: ${moduleKey}` });
+      const resolved = await resolveRecordModel(req.user.organizationId, moduleKey);
+      if (!resolved) {
+        return res.status(400).json({ success: false, message: `Unknown module: ${moduleKey}` });
+      }
+      ({ Model, scope: extraQuery } = resolved);
     }
 
     const meta = await fetchRecordUpdatedAtMeta(Model, {
       organizationId: req.user.organizationId,
       recordId,
+      extraQuery,
     });
     sendRecordMetaResponse(res, meta);
   } catch (error) {

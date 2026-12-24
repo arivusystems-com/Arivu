@@ -1,4 +1,4 @@
-const RecordActivity = require('../models/RecordActivity');
+const { logRecordActivity } = require('../utils/recordActivityLogger');
 
 async function writeQuoteActivity({
   organizationId,
@@ -8,31 +8,21 @@ async function writeQuoteActivity({
   message = '',
   details = {}
 }) {
-  // Never allow audit logging to break core transactions.
-  try {
-    if (!organizationId || !quoteId) return;
-    const mergedDetails = { ...(details || {}) };
-    if (!userId && !mergedDetails.actorLabel) {
-      mergedDetails.actorLabel = 'customer';
-    }
-    await RecordActivity.create({
-      organizationId,
-      moduleKey: 'quotes',
-      recordId: quoteId,
-      type: 'activity',
-      action: action || 'updated',
-      message: message || '',
-      details: mergedDetails,
-      author: userId || null
-    });
-  } catch (e) {
-    // Swallow logging errors to keep quote writes safe.
-    // (Still visible in server logs for investigation.)
-    console.warn('[QuoteActivity] failed to write activity:', e?.message || e);
+  const mergedDetails = { ...(details || {}) };
+  if (!userId && !mergedDetails.actorLabel) {
+    mergedDetails.actorLabel = 'customer';
   }
+  await logRecordActivity({
+    organizationId,
+    moduleKey: 'quotes',
+    recordId: quoteId,
+    actorId: userId || null,
+    action: action || 'updated',
+    message,
+    details: mergedDetails
+  });
 }
 
 module.exports = {
   writeQuoteActivity
 };
-

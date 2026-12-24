@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const { wrapTenantModel } = require('../utils/tenantModelProxy');
+const { nbaRefreshPlugin } = require('../services/astra/nba/nbaRefreshPlugin');
 const { QUOTE_STATUSES, QUOTE_STATUS_DEFAULT } = require('../constants/quoteLifecycle');
 
 const { Schema } = mongoose;
@@ -191,6 +192,8 @@ QuoteSchema.pre('validate', async function generateQuoteNumber(next) {
     return next(e);
   }
 });
+
+QuoteSchema.plugin(nbaRefreshPlugin, { moduleKey: 'quotes' });
 
 module.exports = wrapTenantModel(mongoose.model('Quote', QuoteSchema));
 

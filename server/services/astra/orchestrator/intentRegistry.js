@@ -7,6 +7,7 @@
 
 const { isEmailDraftIntent } = require('../experience/buildEmailDraftTurn');
 const { detectPlaybook } = require('./playbooks');
+const { zonedNow } = require('../../../utils/timeZone');
 
 /** @typedef {string} AstraIntent */
 
@@ -311,14 +312,13 @@ function extractEventSchedule(query) {
     if (mer === 'am' && hours === 12) hours = 0;
   }
 
-  const start = new Date();
-  start.setSeconds(0, 0);
+  let day = zonedNow();
   if (/\btomorrow\b/i.test(q)) {
-    start.setDate(start.getDate() + 1);
+    day = day.plus({ days: 1 });
   } else if (/\btoday\b/i.test(q)) {
     // keep date
   }
-  start.setHours(hours, minutes, 0, 0);
+  const start = day.set({ hour: hours, minute: minutes, second: 0, millisecond: 0 }).toJSDate();
   const end = new Date(start.getTime() + durationMinutes * 60 * 1000);
   return {
     startDateTime: start.toISOString(),

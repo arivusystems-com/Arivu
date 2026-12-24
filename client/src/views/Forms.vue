@@ -211,6 +211,7 @@ import Avatar from '@/components/common/Avatar.vue';
 import { XMarkIcon, ClipboardDocumentCheckIcon, ChatBubbleLeftRightIcon, HandThumbUpIcon } from '@heroicons/vue/24/outline';
 import { useProjectionCreate } from '@/composables/useProjectionCreate';
 import { canHardDeleteForm } from '@/utils/formEditPermissions';
+import { exportModuleCsv } from '@/utils/moduleCsvExport';
 
 import { useNotifications } from '@/composables/useNotifications';
 const FORM_DELETE_BLOCKED_CODE = 'FORM_HAS_SUBMITTED_RESPONSES';
@@ -626,26 +627,7 @@ const handleBulkAction = async (actionId, selectedRows) => {
   }
 };
 
-const exportForms = async () => {
-  try {
-    const response = await fetch(`/api/forms/export?${new URLSearchParams(filters.value).toString()}`, {
-      headers: {
-        'Authorization': `Bearer ${authStore.user?.token}`
-      }
-    });
-
-    if (response.ok) {
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `forms-export-${new Date().toISOString()}.csv`;
-      a.click();
-    }
-  } catch (error) {
-    console.error('Error exporting forms:', error);
-  }
-};
+const exportForms = () => exportModuleCsv('forms');
 
 let skipNextActivatedFetch = true;
 

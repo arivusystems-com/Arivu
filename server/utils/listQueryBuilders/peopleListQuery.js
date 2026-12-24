@@ -39,12 +39,12 @@ async function buildPeopleListQuery(req) {
 
   let searchCondition = null;
   let assignedToFilter = null;
-  const { buildSearchOrConditions } = require('../searchRelevance');
+  const { buildPeopleNameOrConditions } = require('../searchRelevance');
   const { mergeSearchAndAssignedToFilters, buildAssignedToUserFilter } = require('../organizationsListQuery');
   const directSearchTerm = req.query.search && req.query.search.trim() ? req.query.search.trim() : '';
   if (directSearchTerm) {
     searchCondition = {
-      $or: buildSearchOrConditions(directSearchTerm, ['first_name', 'last_name', 'email', 'phone', 'mobile']),
+      $or: buildPeopleNameOrConditions(directSearchTerm),
     };
   }
 

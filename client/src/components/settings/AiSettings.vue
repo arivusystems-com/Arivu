@@ -843,6 +843,7 @@ watch(
       void loadUsageLog();
     }
   },
+  { immediate: true },
 );
 
 watch(

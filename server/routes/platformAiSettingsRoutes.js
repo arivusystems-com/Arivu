@@ -10,6 +10,7 @@ router.use(protect);
 router.use(requirePlatformAdmin());
 
 router.get('/', controller.getConfig);
+router.get('/models', controller.listModels);
 router.put('/', controller.updateConfig);
 
 module.exports = router;

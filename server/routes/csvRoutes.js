@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { protect } = require('../middleware/authMiddleware');
 const { organizationIsolation, checkTrialStatus, checkFeatureAccess } = require('../middleware/organizationMiddleware');
-const { checkPermission } = require('../middleware/permissionMiddleware');
+const { checkPermission, applyExportSharingFilter } = require('../middleware/permissionMiddleware');
 const { resolveAppContext } = require('../middleware/resolveAppContextMiddleware');
 const { requireAppEntitlement } = require('../middleware/requireAppEntitlementMiddleware');
 const { lazySalesInitialization } = require('../middleware/lazySalesInitializationMiddleware');
@@ -23,7 +23,9 @@ const {
   exportContacts,
   exportDeals,
   exportTasks,
-  exportOrganizations
+  exportOrganizations,
+  exportItems,
+  exportEvents
 } = require('../controllers/csvController');
 const { importUploadOptional, importUploadSingle } = require('../middleware/importUploadMiddleware');
 
@@ -146,37 +148,25 @@ router.post('/import/items',
   importItems
 );
 
-// Export routes
-router.get('/export/contacts',
+// Export routes (GET for full export, POST for bulk/selected IDs export)
+const exportGuards = (moduleKey) => [
   organizationIsolation,
-  checkPermission('contacts', 'view'),
-  exportContacts
-);
-// Alias for people
-router.get('/export/people',
-  organizationIsolation,
-  checkPermission('people', 'view'),
-  exportContacts
-);
-
-router.get('/export/deals',
-  organizationIsolation,
-  checkPermission('deals', 'view'),
-  exportDeals
-);
-
-router.get('/export/tasks',
-  organizationIsolation,
-  checkPermission('tasks', 'view'),
-  exportTasks
-);
-
-// Export routes
-router.get('/export/organizations',
-  organizationIsolation,
-  checkPermission('organizations', 'view'),
-  exportOrganizations
-);
+  checkPermission(moduleKey, 'export'),
+  applyExportSharingFilter(moduleKey),
+];
+[
+  ['contacts', 'people', exportContacts],
+  ['people', 'people', exportContacts],
+  ['deals', 'deals', exportDeals],
+  ['tasks', 'tasks', exportTasks],
+  ['organizations', 'organizations', exportOrganizations],
+  ['items', 'items', exportItems],
+  ['events', 'events', exportEvents],
+].forEach(([path, moduleKey, handler]) => {
+  router.route(`/export/${path}`)
+    .get(...exportGuards(moduleKey), handler)
+    .post(...exportGuards(moduleKey), handler);
+});
 
 module.exports = router;
 

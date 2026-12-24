@@ -17,6 +17,7 @@ initSentryNode();
 const emailQueueService = require('./services/emailQueueService');
 const inboundEmailQueueService = require('./services/inboundEmailQueueService');
 const importQueueService = require('./services/import/importQueueService');
+const exportQueueService = require('./services/export/exportQueueService');
 const dbConnectionManager = require('./utils/databaseConnectionManager');
 
 let exiting = false;
@@ -87,6 +88,9 @@ async function run() {
   importQueueService.startWorker();
   console.log(`[worker] Import CSV worker is running (Bull: ${importQueueService.IMPORT_QUEUE_NAME})`);
 
+  exportQueueService.startWorker();
+  console.log(`[worker] Export CSV worker is running (Bull: ${exportQueueService.EXPORT_QUEUE_NAME})`);
+
   const analyticsQueueService = require('./services/analytics/analyticsQueueService');
   analyticsQueueService.startWorker();
   console.log(`[worker] Analytics execute worker is running (Bull: ${analyticsQueueService.ANALYTICS_EXECUTE_QUEUE_NAME})`);
@@ -102,6 +106,10 @@ async function run() {
   const aiEmbedQueueService = require('./services/ai/aiEmbedQueueService');
   aiEmbedQueueService.startWorker();
   console.log(`[worker] AI embed worker is running (Bull: ${aiEmbedQueueService.AI_EMBED_QUEUE_NAME})`);
+
+  const nbaQueueService = require('./services/astra/nba/nbaQueueService');
+  nbaQueueService.startWorker();
+  console.log(`[worker] Astra NBA worker is running (Bull: ${nbaQueueService.NBA_QUEUE_NAME})`);
 
   const tallySyncQueueService = require('./services/connectors/tally/tallySyncQueueService');
   tallySyncQueueService.startWorker();
@@ -176,6 +184,11 @@ async function stop(signal) {
     console.error('[worker] import queue close', e.message);
   }
   try {
+    await exportQueueService.closeQueue();
+  } catch (e) {
+    console.error('[worker] export queue close', e.message);
+  }
+  try {
     const analyticsQueueService = require('./services/analytics/analyticsQueueService');
     await analyticsQueueService.closeQueue();
   } catch (e) {
@@ -198,6 +211,12 @@ async function stop(signal) {
     await aiEmbedQueueService.closeQueue();
   } catch (e) {
     console.error('[worker] ai embed queue close', e.message);
+  }
+  try {
+    const nbaQueueService = require('./services/astra/nba/nbaQueueService');
+    await nbaQueueService.closeQueue();
+  } catch (e) {
+    console.error('[worker] astra nba queue close', e.message);
   }
   try {
     const tallySyncQueueService = require('./services/connectors/tally/tallySyncQueueService');

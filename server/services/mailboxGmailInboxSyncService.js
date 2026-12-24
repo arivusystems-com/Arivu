@@ -25,10 +25,10 @@ const { isMailboxGmailSmtpReady } = require('./mailboxGmailSmtpService');
 
 const MAX_MESSAGES_PER_RUN_DEFAULT = 40;
 const MAX_SYNC_LABELS = 24;
-/** When the mailbox has no `gmailSyncLabelIds` yet (legacy rows), sync INBOX only. */
-const LEGACY_DEFAULT_SYNC_LABEL_IDS = ['INBOX'];
+/** When the mailbox has no `gmailSyncLabelIds` yet (legacy rows), sync INBOX and SENT. */
+const LEGACY_DEFAULT_SYNC_LABEL_IDS = ['INBOX', 'SENT'];
 /** Applied on first successful Gmail OAuth for a personal mailbox. */
-const OAUTH_DEFAULT_SYNC_LABEL_IDS = ['INBOX', 'STARRED', 'IMPORTANT'];
+const OAUTH_DEFAULT_SYNC_LABEL_IDS = ['INBOX', 'SENT', 'STARRED', 'IMPORTANT'];
 
 /** OAuth scopes for inbox sync + provider-native send (R2). Reconnect required after scope change. */
 const GMAIL_OAUTH_SCOPES = [
@@ -43,6 +43,16 @@ function normalizeGmailSyncLabelIds(raw) {
     .filter((id) => /^[A-Za-z0-9_]+$/.test(id) && id.length <= 128)
     .slice(0, MAX_SYNC_LABELS);
   return safe.length ? safe : [...LEGACY_DEFAULT_SYNC_LABEL_IDS];
+}
+
+/** SENT is required so replies sent from Gmail land on the same Inbox thread. */
+function resolveGmailSyncLabelIds(raw) {
+  const labels = normalizeGmailSyncLabelIds(raw);
+  if (labels.includes('SENT')) return labels;
+  if (labels.length >= MAX_SYNC_LABELS) {
+    return [...labels.slice(0, MAX_SYNC_LABELS - 1), 'SENT'];
+  }
+  return [...labels, 'SENT'];
 }
 
 function getMaxMessagesPerRun(mailboxLean) {
@@ -71,25 +81,27 @@ function formatGmailSyncError(err) {
  */
 async function listMessageIdsForSyncLabels(gmail, syncLabelIds, maxResults = MAX_MESSAGES_PER_RUN_DEFAULT) {
   const ids = new Set();
-  const labels = normalizeGmailSyncLabelIds(syncLabelIds);
+  const labels = resolveGmailSyncLabelIds(syncLabelIds);
+  const perLabel = Math.max(1, Math.ceil(maxResults / Math.max(labels.length, 1)));
   for (const labelId of labels) {
+    let fetchedForLabel = 0;
     let pageToken;
     do {
       const res = await gmail.users.messages.list({
         userId: 'me',
         labelIds: [labelId],
-        maxResults: Math.min(50, Math.max(1, maxResults - ids.size)),
+        maxResults: Math.min(50, Math.max(1, perLabel - fetchedForLabel)),
         pageToken: pageToken || undefined
       });
       for (const m of res.data.messages || []) {
         if (m?.id) ids.add(String(m.id));
-        if (ids.size >= maxResults) break;
+        fetchedForLabel += 1;
+        if (fetchedForLabel >= perLabel) break;
       }
-      pageToken = ids.size >= maxResults ? null : res.data.nextPageToken || null;
-    } while (pageToken && ids.size < maxResults);
-    if (ids.size >= maxResults) break;
+      pageToken = fetchedForLabel >= perLabel ? null : res.data.nextPageToken || null;
+    } while (pageToken && fetchedForLabel < perLabel);
   }
-  return [...ids];
+  return [...ids].slice(0, maxResults);
 }
 
 function normalizeOAuthLoginHint(raw) {
@@ -233,7 +245,7 @@ async function completeGmailOAuthCallback({ code, state }) {
     }
 
     const nextEmail = accountEmail || mb.emailAddress || '';
-    const defaultLabels = mb.kind === 'group' ? ['INBOX'] : OAUTH_DEFAULT_SYNC_LABEL_IDS;
+    const defaultLabels = mb.kind === 'group' ? ['INBOX', 'SENT'] : OAUTH_DEFAULT_SYNC_LABEL_IDS;
 
     await Mailbox.updateOne(
       { _id: mb._id },
@@ -248,10 +260,11 @@ async function completeGmailOAuthCallback({ code, state }) {
           status: 'active',
           lastInboxSyncError: '',
           emailAddress: nextEmail,
-          gmailSyncLabelIds:
+          gmailSyncLabelIds: resolveGmailSyncLabelIds(
             Array.isArray(mb.gmailSyncLabelIds) && mb.gmailSyncLabelIds.length > 0
               ? mb.gmailSyncLabelIds
               : defaultLabels
+          )
         }
       }
     );
@@ -454,7 +467,7 @@ async function listGmailLabelsForMailbox(mailboxLean) {
  * @returns {Promise<string[]>}
  */
 async function filterMessageIdsBySyncLabels(gmail, messageIds, syncLabelIds) {
-  const wanted = new Set(normalizeGmailSyncLabelIds(syncLabelIds));
+  const wanted = new Set(resolveGmailSyncLabelIds(syncLabelIds));
   const out = [];
   for (const mid of messageIds) {
     try {
@@ -507,10 +520,20 @@ async function runGmailInboxSyncForMailboxInner(mailboxLean) {
   const gmail = google.gmail({ version: 'v1', auth: oauth2Client });
 
   const maxPerRun = getMaxMessagesPerRun(mailboxLean);
-  const syncLabelIds =
+  const syncLabelIds = resolveGmailSyncLabelIds(
     Array.isArray(mailboxLean.gmailSyncLabelIds) && mailboxLean.gmailSyncLabelIds.length > 0
       ? mailboxLean.gmailSyncLabelIds
-      : LEGACY_DEFAULT_SYNC_LABEL_IDS;
+      : LEGACY_DEFAULT_SYNC_LABEL_IDS
+  );
+  if (
+    !Array.isArray(mailboxLean.gmailSyncLabelIds)
+    || !mailboxLean.gmailSyncLabelIds.map((x) => String(x).trim()).includes('SENT')
+  ) {
+    await Mailbox.updateOne(
+      { _id: mailboxId, organizationId: orgId },
+      { $addToSet: { gmailSyncLabelIds: 'SENT' } }
+    );
+  }
 
   let messageIds = [];
   let storedHistory = mailboxLean.gmailHistoryId ? String(mailboxLean.gmailHistoryId) : '';
@@ -640,5 +663,6 @@ module.exports = {
   GMAIL_OAUTH_SCOPES,
   MAX_MESSAGES_PER_RUN: MAX_MESSAGES_PER_RUN_DEFAULT,
   OAUTH_DEFAULT_SYNC_LABEL_IDS,
-  LEGACY_DEFAULT_SYNC_LABEL_IDS
+  LEGACY_DEFAULT_SYNC_LABEL_IDS,
+  resolveGmailSyncLabelIds
 };

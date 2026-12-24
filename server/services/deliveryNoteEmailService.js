@@ -4,6 +4,7 @@
 const People = require('../models/People');
 const Organization = require('../models/Organization');
 const emailService = require('./emailService');
+const { formatDate } = require('../utils/timeZone');
 const { getDeliveryNote } = require('./deliveryNoteService');
 const { DN_STATUSES } = require('../constants/deliveryNoteLifecycle');
 
@@ -99,7 +100,7 @@ function buildEmailHtml({ dn, message, customerName }) {
     dn.deliveryNoteNumber ? `<strong>DN #:</strong> ${dn.deliveryNoteNumber}` : '',
     dn.subject ? `<strong>Subject:</strong> ${dn.subject}` : '',
     dn.deliveryDate
-      ? `<strong>Delivery date:</strong> ${new Date(dn.deliveryDate).toLocaleDateString()}`
+      ? `<strong>Delivery date:</strong> ${formatDate(dn.deliveryDate)}`
       : '',
     dn.trackingNumber ? `<strong>Tracking:</strong> ${dn.trackingNumber}` : ''
   ]

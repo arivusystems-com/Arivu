@@ -4,6 +4,7 @@
 
 const dealPricingService = require('../services/dealPricingService');
 const { normalizeDealAmountMode } = require('../constants/dealAmountMode');
+const { logRecordActivity } = require('../utils/recordActivityLogger');
 
 function sendPricingError(res, err) {
   const status = err.status || (err.code === 'DEAL_NOT_FOUND' || err.code === 'LINE_NOT_FOUND' ? 404 : 400);
@@ -12,6 +13,36 @@ function sendPricingError(res, err) {
     code: err.code || 'DEAL_PRICING_ERROR',
     message: err.message || 'Deal pricing error'
   });
+}
+
+async function logDealLineActivity(req, action, details) {
+  try {
+    const Deal = require('../models/Deal');
+    const user = req.user || {};
+    const actorName = [user.firstName, user.lastName].filter(Boolean).join(' ').trim()
+      || user.username || user.email || 'User';
+    const result = await Deal.updateOne(
+      { _id: req.params.id, organizationId: user.organizationId, deletedAt: null },
+      { $set: { lastActivityDate: new Date() } }
+    );
+    if (!result.matchedCount) return;
+    await logRecordActivity({
+      organizationId: user.organizationId,
+      moduleKey: 'deals',
+      recordId: req.params.id,
+      actorId: user._id,
+      actorName,
+      action,
+      details
+    });
+  } catch (err) {
+    console.error('[dealLineController] activity log failed:', err?.message || err);
+  }
+}
+
+function lineLabel(line) {
+  const o = line && typeof line.toObject === 'function' ? line.toObject() : (line || {});
+  return o.name || o.productName || o.description || 'Line item';
 }
 
 function dealPayload(deal) {
@@ -96,6 +127,7 @@ exports.addDealLine = async (req, res) => {
       actorId: req.user._id,
       input: req.body || {}
     });
+    await logDealLineActivity(req, 'added line item', { lineName: lineLabel(result.line), amount: result.totals?.grandTotal });
     return res.status(201).json({
       success: true,
       data: {
@@ -124,6 +156,7 @@ exports.patchDealLine = async (req, res) => {
       actorId: req.user._id,
       input: req.body || {}
     });
+    await logDealLineActivity(req, 'updated line item', { lineName: lineLabel(result.line), changedFields: Object.keys(req.body || {}) });
     return res.json({
       success: true,
       data: {
@@ -151,6 +184,7 @@ exports.deleteDealLine = async (req, res) => {
       lineId: req.params.lineId,
       actorId: req.user._id
     });
+    await logDealLineActivity(req, 'removed line item', { lineName: lineLabel(result.line) });
     return res.json({
       success: true,
       data: {
@@ -215,6 +249,9 @@ exports.patchDealAmountMode = async (req, res) => {
       amount: req.body?.amount,
       actorId: req.user._id
     });
+    if (result.changed) {
+      await logDealLineActivity(req, 'field_changed', { field: 'amountMode', fieldLabel: 'Amount Mode', to: amountMode });
+    }
     return res.json({
       success: true,
       data: {

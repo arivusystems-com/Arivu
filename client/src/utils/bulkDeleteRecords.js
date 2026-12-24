@@ -1,5 +1,6 @@
 import apiClient from '@/utils/apiClient';
 import { getModuleRecordCrudPathBase } from '@/utils/moduleRecordApiPath';
+import { hasModuleListConfig } from '@/platform/modules/moduleListRegistry';
 import { allSettledWithConcurrency } from '@/utils/allSettledWithConcurrency';
 import { yieldToUi } from '@/utils/uiYield';
 
@@ -21,6 +22,10 @@ const BULK_DELETE_API_MODULES = new Set([
   'cases',
   'quotes',
 ]);
+
+/** Tenant-created custom modules have no list config; the server answers MODULE_BULK_DELETE_UNSUPPORTED otherwise. */
+const supportsBulkDeleteApi = (moduleKey) =>
+  BULK_DELETE_API_MODULES.has(moduleKey) || !hasModuleListConfig(moduleKey);
 
 /** Large selections: server batches with insertMany/bulkWrite (trash) like bulk-purge. */
 const BULK_DELETE_REQUEST_CHUNK = 5000;
@@ -205,7 +210,7 @@ export async function bulkDeleteRecords(moduleKey, ids, options = {}) {
   const uniqueIds = [...new Set((ids || []).map((id) => String(id).trim()).filter(Boolean))];
   const mk = String(moduleKey || '').toLowerCase().trim();
 
-  if (options.deleteMatching && BULK_DELETE_API_MODULES.has(mk)) {
+  if (options.deleteMatching && supportsBulkDeleteApi(mk)) {
     try {
       return await bulkDeleteViaApi(mk, [], options);
     } catch (error) {
@@ -224,7 +229,7 @@ export async function bulkDeleteRecords(moduleKey, ids, options = {}) {
 
   const total = uniqueIds.length;
 
-  if (BULK_DELETE_API_MODULES.has(mk)) {
+  if (supportsBulkDeleteApi(mk)) {
     try {
       return await bulkDeleteViaApi(mk, uniqueIds, options);
     } catch (error) {

@@ -323,7 +323,7 @@ describe('astra v2 — LLM intent boost', () => {
     assert.ok(!/10:00\s*am/i.test(result.answer));
     const start = result.toolResult?.payload?.startDateTime || result.proposals?.[0]?.payload?.startDateTime;
     assert.ok(start);
-    assert.equal(new Date(start).getHours(), 11);
+    assert.equal(new Date(start).getUTCHours(), 11);
     const details = result.proposals?.[0]?.details || [];
     assert.ok(details.some((d) => d.label === 'Title' && /NextGen/i.test(d.value)));
     assert.ok(details.some((d) => d.label === 'When'));
@@ -344,7 +344,7 @@ describe('astra v2 — LLM intent boost', () => {
     }));
     const schedule = scheduleFromLlmSlots(slots);
     assert.equal(schedule.durationMinutes, 30);
-    assert.equal(new Date(schedule.startDateTime).getHours(), 11);
+    assert.equal(new Date(schedule.startDateTime).getUTCHours(), 11);
     assert.equal(
       resolveEventTitle({ llmTitle: 'NextGen — Vtiger' }, 'Vtiger CRM organization, or it related contact at'),
       'NextGen — Vtiger',
@@ -1743,6 +1743,163 @@ describe('astra v2 — intelligence runtime jobs', () => {
     );
     const cards = derivePracticalSuggestionCards(signals);
     assert.equal(cards.some((card) => card.title === 'Re-engage Prabhu'), true);
+  });
+});
+
+describe('astra v2 — background record NBA', () => {
+  const { deriveSignals, derivePracticalSuggestionCards } = require('../../context/situationContext');
+  const nba = require('../../nba/nbaService');
+  const ORG = new mongoose.Types.ObjectId().toString();
+
+  function situationFor(focus, related = []) {
+    const signals = deriveSignals(focus, related, [], []);
+    return {
+      ok: true,
+      focus,
+      related,
+      activities: [],
+      communications: [],
+      signals,
+      suggestionCards: derivePracticalSuggestionCards(signals),
+      llmText: 'FOCUS: deal',
+    };
+  }
+
+  function fakeStore(initial = null) {
+    const state = { doc: initial, writes: [] };
+    return {
+      state,
+      findOne: () => ({ lean: async () => state.doc }),
+      findOneAndUpdate: (filter, update) => ({
+        lean: async () => {
+          state.writes.push(update.$set);
+          state.doc = { ...filter, dismissals: state.doc?.dismissals || [], ...update.$set };
+          return state.doc;
+        },
+      }),
+      countDocuments: async () => 0,
+      updateOne: async () => ({}),
+    };
+  }
+
+  const closedWonDeal = {
+    id: 'd1', moduleKey: 'deals', title: 'Acme - 100 Users', stage: 'Closed Won', status: 'Closed Won', closed: true, outcome: 'won',
+  };
+
+  it('never suggests advancing a Closed Won deal', () => {
+    const cards = derivePracticalSuggestionCards(deriveSignals(closedWonDeal, [], [], []));
+    const titles = cards.map((c) => c.title).join(' | ');
+    assert.doesNotMatch(titles, /Advance|Unblock|Update email/);
+    assert.match(titles, /onboarding/i);
+    assert.equal(cards.every((c) => c.refRecordIds.includes('deals:d1')), true);
+  });
+
+  it('keeps the context hash stable until a fact changes', () => {
+    const a = nba.computeContextHash(situationFor(closedWonDeal));
+    const b = nba.computeContextHash(situationFor(closedWonDeal));
+    const c = nba.computeContextHash(situationFor({ ...closedWonDeal, stage: 'Negotiation', closed: false }));
+    assert.equal(a, b);
+    assert.notEqual(a, c);
+  });
+
+  it('skips the LLM when the context hash is unchanged', async () => {
+    const situation = situationFor(closedWonDeal);
+    const store = fakeStore({
+      status: 'ready',
+      contextHash: nba.computeContextHash(situation),
+      expiresAt: new Date(Date.now() + 60000),
+      cards: [],
+    });
+    let llmCalls = 0;
+    await nba.computeRecordNba({
+      organizationId: ORG,
+      moduleKey: 'deals',
+      recordId: 'd1',
+      deps: { nbaStore: store, loadSituation: async () => situation, complete: async () => { llmCalls += 1; return { text: '{}' }; } },
+    });
+    assert.equal(llmCalls, 0);
+    assert.equal(store.state.writes.length, 0);
+  });
+
+  it('validates AI output: unknown candidates, closed forward-push, invented emails, write risk', () => {
+    const situation = situationFor(closedWonDeal, [{ id: 'p1', moduleKey: 'people', title: 'Ben', email: 'ben@acme.example' }]);
+    const candidates = nba.ruleCards(situation, 'deals', 'd1');
+    const { cards, rejected } = nba.validateAiActions([
+      { candidateId: 'does-not-exist', title: 'X', rationale: 'Y', prompt: 'Z' },
+      { candidateId: null, title: 'Advance the deal', rationale: 'Stage is open', prompt: 'Push it forward' },
+      { candidateId: null, title: 'Send onboarding note', rationale: 'Won on 12/20', prompt: 'Email fake@invented.example and ben@acme.example' },
+    ], { situation, candidates, moduleKey: 'deals', recordId: 'd1' });
+    assert.equal(rejected, 2);
+    assert.equal(cards.length, 1);
+    assert.doesNotMatch(cards[0].prompt, /fake@invented/);
+    assert.match(cards[0].prompt, /ben@acme\.example/);
+    assert.equal(cards[0].risk, 'write');
+    assert.equal(cards[0].recordId, 'd1');
+  });
+
+  it('falls back to rule cards when AI returns nothing valid', async () => {
+    const situation = situationFor(closedWonDeal);
+    const store = fakeStore();
+    const doc = await nba.computeRecordNba({
+      organizationId: ORG,
+      moduleKey: 'deals',
+      recordId: 'd1',
+      deps: { nbaStore: store, loadSituation: async () => situation, complete: async () => ({ text: 'not json' }) },
+    });
+    assert.equal(doc.source, 'rules');
+    assert.equal(doc.failureReason, 'ai_invalid_json');
+    assert.equal(doc.cards.length > 0, true);
+  });
+
+  it('returns rule cards on a miss and enqueues the AI refresh', async () => {
+    const situation = situationFor(closedWonDeal);
+    const store = fakeStore();
+    const enqueued = [];
+    const result = await nba.getRecordNba({
+      organizationId: ORG,
+      userId: null,
+      moduleKey: 'deals',
+      recordId: 'd1',
+      deps: { nbaStore: store, loadSituation: async () => situation, nbaQueue: { enqueueRecordNba: (j) => enqueued.push(j) } },
+    });
+    assert.equal(result.pending, true);
+    assert.equal(result.source, 'rules');
+    assert.equal(result.cards.length > 0, true);
+    assert.equal(enqueued.length, 1);
+    assert.equal(store.state.writes[0].status, 'pending');
+  });
+
+  it('hides a dismissed card for that user only', async () => {
+    const card = { key: 'won-thanks', title: 'Thank Ben', rationale: 'Won', prompt: 'Draft', recordId: 'd1', refRecordIds: [], risk: 'write' };
+    const doc = {
+      status: 'ready',
+      source: 'ai',
+      expiresAt: new Date(Date.now() + 60000),
+      lastViewedAt: new Date(),
+      cards: [card],
+      dismissals: [{ userId: 'u1', cardKey: 'won-thanks' }],
+    };
+    const deps = { nbaStore: fakeStore(doc), nbaQueue: { enqueueRecordNba: () => {} }, user: { _id: 'u', isOwner: true } };
+    const forU1 = await nba.getRecordNba({ organizationId: ORG, userId: 'u1', moduleKey: 'deals', recordId: 'd1', deps });
+    const forU2 = await nba.getRecordNba({ organizationId: ORG, userId: 'u2', moduleKey: 'deals', recordId: 'd1', deps });
+    assert.equal(forU1.cards.length, 0);
+    assert.equal(forU2.cards.length, 1);
+  });
+
+  it('drops cards that reference records the user cannot see', async () => {
+    const cards = [
+      { key: 'a', refRecordIds: ['deals:d1'] },
+      { key: 'b', refRecordIds: ['deals:d1', 'deals:d2'] },
+    ];
+    const Deal = {
+      find: () => ({ select: () => ({ lean: async () => [{ _id: 'd1' }] }) }),
+    };
+    const visible = await nba.filterByPermission(cards, {
+      organizationId: ORG,
+      userId: 'u1',
+      deps: { user: { _id: 'u1', isOwner: true }, models: { Deal } },
+    });
+    assert.deepEqual(visible.map((c) => c.key), ['a']);
   });
 });
 

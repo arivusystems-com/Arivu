@@ -45,29 +45,12 @@ async function fetchProviderJson(url, options = {}) {
   }
 }
 
-async function listAvailableLlmModels({ organizationId, provider }) {
+async function fetchLiveProviderModels({ provider, apiKey, storedModels = [] }) {
   const normalizedProvider = String(provider || '').trim().toLowerCase();
   if (!LLM_PROVIDERS.has(normalizedProvider)) {
     throw new AiConfigurationError(`Unsupported LLM provider: ${normalizedProvider}`, 'AI_PROVIDER_INVALID');
   }
 
-  const organization = await Organization.findById(organizationId).select('+aiSettings.apiKeyEncrypted').lean();
-  if (!organization) {
-    throw new AiConfigurationError('Organization not found', 'ORGANIZATION_NOT_FOUND');
-  }
-
-  const settings = organization.aiSettings || {};
-  const canUseByok = settings.keyMode === AI_KEY_MODES.BYOK && settings.llmProvider === normalizedProvider;
-  const apiKey = canUseByok
-    ? decryptByokApiKey(settings.apiKeyEncrypted)
-    : getPlatformApiKey(normalizedProvider);
-
-  if (normalizedProvider === AI_PROVIDERS.AZURE_OPENAI) {
-    return {
-      models: settings.azureDeploymentName ? [settings.azureDeploymentName] : [],
-      source: 'azure_deployment',
-    };
-  }
   // OpenRouter + NVIDIA ship usable catalogs without a key (static / public list).
   if (
     !apiKey
@@ -128,13 +111,12 @@ async function listAvailableLlmModels({ organizationId, provider }) {
     }
   }
 
-  const storedModels = [
-    String(settings.llmModel || '').trim(),
-    ...Object.values(settings.modelOverrides || {}).map((m) => String(m || '').trim()),
-  ].filter((model) => MODEL_ID_RE.test(model));
+  const validStored = storedModels
+    .map((m) => String(m || '').trim())
+    .filter((model) => MODEL_ID_RE.test(model));
 
   const merged = [...new Set([
-    ...storedModels,
+    ...validStored,
     ...models.filter((model) => MODEL_ID_RE.test(String(model || ''))),
   ])].sort();
 
@@ -142,6 +124,42 @@ async function listAvailableLlmModels({ organizationId, provider }) {
     models: merged,
     source: 'provider',
   };
+}
+
+async function listAvailableLlmModels({ organizationId, provider }) {
+  const normalizedProvider = String(provider || '').trim().toLowerCase();
+  if (!LLM_PROVIDERS.has(normalizedProvider)) {
+    throw new AiConfigurationError(`Unsupported LLM provider: ${normalizedProvider}`, 'AI_PROVIDER_INVALID');
+  }
+
+  const organization = await Organization.findById(organizationId).select('+aiSettings.apiKeyEncrypted').lean();
+  if (!organization) {
+    throw new AiConfigurationError('Organization not found', 'ORGANIZATION_NOT_FOUND');
+  }
+
+  const settings = organization.aiSettings || {};
+  const canUseByok = settings.keyMode === AI_KEY_MODES.BYOK && settings.llmProvider === normalizedProvider;
+  const apiKey = canUseByok
+    ? decryptByokApiKey(settings.apiKeyEncrypted)
+    : getPlatformApiKey(normalizedProvider);
+
+  if (normalizedProvider === AI_PROVIDERS.AZURE_OPENAI) {
+    return {
+      models: settings.azureDeploymentName ? [settings.azureDeploymentName] : [],
+      source: 'azure_deployment',
+    };
+  }
+
+  const storedModels = [
+    String(settings.llmModel || '').trim(),
+    ...Object.values(settings.modelOverrides || {}).map((m) => String(m || '').trim()),
+  ];
+
+  return fetchLiveProviderModels({
+    provider: normalizedProvider,
+    apiKey,
+    storedModels,
+  });
 }
 
 function tokenPoolFromCredits(credits = {}) {
@@ -414,4 +432,5 @@ module.exports = {
   toPublicAiSettings,
   decryptByokApiKey,
   listAvailableLlmModels,
+  fetchLiveProviderModels,
 };

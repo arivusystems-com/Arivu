@@ -39,6 +39,19 @@ async function downloadMailroomAttachment(req, res) {
     if (disposition.startsWith('inline')) {
       res.setHeader('Cache-Control', 'private, max-age=300');
     }
+    stream.on('error', (error) => {
+      const missing = error?.code === 'NoSuchKey' || error?.code === 'NotFound' || error?.statusCode === 404;
+      if (res.headersSent) {
+        res.destroy(error);
+        return;
+      }
+      if (missing) {
+        res.status(404).json({ success: false, message: 'Attachment not found' });
+        return;
+      }
+      console.error('[mailroomAttachmentController] downloadMailroomAttachment stream', error);
+      res.status(500).json({ success: false, message: 'Failed to download attachment' });
+    });
     return stream.pipe(res);
   } catch (error) {
     const status = error.statusCode || 500;

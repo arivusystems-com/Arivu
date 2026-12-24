@@ -68,14 +68,6 @@ const GroupSchema = new Schema({
         trim: true
     },
     
-    // Activity Logs
-    activityLogs: [{
-        user: { type: String, required: true },
-        userId: { type: Schema.Types.ObjectId, ref: 'User' },
-        action: { type: String, required: true },
-        details: { type: Schema.Types.Mixed },
-        timestamp: { type: Date, default: Date.now, required: true }
-    }],
     
     // Status
     isActive: {
@@ -129,17 +121,6 @@ GroupSchema.methods.removeMember = function(userId) {
         return true;
     }
     return false;
-};
-
-// Helper method to add activity log
-GroupSchema.methods.addActivityLog = function(user, userId, action, details) {
-    this.activityLogs.push({
-        user,
-        userId,
-        action,
-        details: details || {},
-        timestamp: new Date()
-    });
 };
 
 module.exports = wrapTenantModel(mongoose.model('Group', GroupSchema));

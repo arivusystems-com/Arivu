@@ -130,6 +130,7 @@ defineOptions({ name: 'ItemsView' });
 import { useI18n } from 'vue-i18n';
 
 import { useNotifications } from '@/composables/useNotifications';
+import { downloadModuleCsv } from '@/utils/moduleCsvExport';
 const { t } = useI18n();
 const notifications = useNotifications();
 
@@ -209,7 +210,7 @@ const handleBulkAction = async (actionId, selectedRows) => {
       ));
       refreshList();
     } else if (actionId === 'export' || actionId === 'bulk-export') {
-      exportItemsToCSV(selectedRows);
+      await exportItemsToCSV(selectedRows);
     }
   } catch (error) {
     console.error('Error performing bulk action:', error);
@@ -225,51 +226,17 @@ const handleInlineDelete = async (row) => {
 // Export items
 const exportItems = async () => {
   try {
-    const response = await fetch('/api/csv/export/items', {
-      headers: {
-        'Authorization': `Bearer ${authStore.user?.token}`
-      }
-    });
-    
-    if (!response.ok) throw new Error('Export failed');
-    
-    const blob = await response.blob();
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `items_${new Date().toISOString().split('T')[0]}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.URL.revokeObjectURL(url);
+    await downloadModuleCsv('/api/csv/export/items', { filePrefix: 'items' });
   } catch (error) {
     console.error('Error exporting items:', error);
     notifications.error('Error exporting items. Please try again.');
   }
 };
 
-const exportItemsToCSV = (itemsToExport) => {
-  const csv = [
-    ['Item Name', 'Item Code', 'Item Type', 'Category', 'Lifecycle', 'Selling Price', 'Cost Price', 'Vendor'].join(','),
-    ...itemsToExport.map(item => [
-      `"${item.item_name || ''}"`,
-      item.item_code || '',
-      item.item_type || '',
-      item.category || '',
-      item.lifecycle_state || item.status || '',
-      item.selling_price || 0,
-      item.cost_price || 0,
-      typeof item.vendor === 'object' ? item.vendor?.name || '' : item.vendor || ''
-    ].join(','))
-  ].join('\n');
-  
-  const blob = new Blob([csv], { type: 'text/csv' });
-  const url = window.URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `items-export-${new Date().toISOString().split('T')[0]}.csv`;
-  a.click();
-  window.URL.revokeObjectURL(url);
+const exportItemsToCSV = async (itemsToExport) => {
+  const ids = (itemsToExport || []).map((item) => item?._id).filter(Boolean);
+  if (ids.length === 0) return;
+  await downloadModuleCsv('/api/csv/export/items', { ids, filePrefix: 'items-export' });
 };
 
 const handleItemSave = () => {

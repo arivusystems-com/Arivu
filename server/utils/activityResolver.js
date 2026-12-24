@@ -29,9 +29,8 @@
  *   }
  *
  * NOTE:
- * - Activities are filtered by appContext field (if present)
- * - If appContext is missing, activities are included only if app context is ambiguous
- * - This ensures backward compatibility with existing activityLogs
+ * - Activities are filtered by appContext (top-level or details.appContext, if present)
+ * - Activities without appContext are app-agnostic and always included
  * ============================================================================
  */
 
@@ -80,19 +79,13 @@ function resolveActivities({
     };
   }
 
-  // Filter activities by app context
-  // Activities without appContext are included for backward compatibility
-  // but only if we have a resolved app context
   const normalizedAppKey = appKey.toUpperCase();
   
   const filteredActivities = activities.filter(activity => {
-    // If activity has appContext, it must match
-    if (activity.appContext) {
-      return activity.appContext.toUpperCase() === normalizedAppKey;
+    const activityAppContext = activity.appContext || activity.details?.appContext;
+    if (activityAppContext) {
+      return String(activityAppContext).toUpperCase() === normalizedAppKey;
     }
-    
-    // If activity doesn't have appContext, include it for backward compatibility
-    // This allows existing activityLogs to still be shown
     return true;
   });
 
@@ -127,7 +120,7 @@ function normalizeActivity(activity) {
     actorId: activity.userId || activity.actorId || null,
     
     // App context
-    appContext: activity.appContext || null,
+    appContext: activity.appContext || activity.details?.appContext || null,
     
     // Entity information
     entityType: activity.entityType || 'Person',

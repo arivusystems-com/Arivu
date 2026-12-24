@@ -24,6 +24,7 @@ const {
 const { protect } = require('../middleware/authMiddleware');
 const { organizationIsolation, checkTrialStatus, checkFeatureAccess } = require('../middleware/organizationMiddleware');
 const { checkPermission } = require('../middleware/permissionMiddleware');
+const { logRecordUpdateActivity } = require('../middleware/recordUpdateActivityMiddleware');
 const { resolveAppContext } = require('../middleware/resolveAppContextMiddleware');
 const { requireAppEntitlement } = require('../middleware/requireAppEntitlementMiddleware');
 const { lazySalesInitialization } = require('../middleware/lazySalesInitializationMiddleware');
@@ -65,7 +66,7 @@ router.delete('/regional/:id', checkPermission('taxes', 'edit'), deleteRegionalA
 router.get('/', checkPermission('taxes', 'view'), listTaxes);
 router.post('/', checkPermission('taxes', 'create'), createTax);
 router.get('/:id', checkPermission('taxes', 'view'), getTax);
-router.put('/:id', checkPermission('taxes', 'edit'), updateTax);
+router.put('/:id', checkPermission('taxes', 'edit'), logRecordUpdateActivity('taxes', () => require('../models/Tax')), updateTax);
 router.patch('/:id/status', checkPermission('taxes', 'edit'), setTaxStatus);
 router.delete('/:id', checkPermission('taxes', 'delete'), deleteTax);
 

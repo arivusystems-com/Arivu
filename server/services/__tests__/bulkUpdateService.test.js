@@ -11,7 +11,6 @@ const Item = require('../../models/Item');
 const ModuleDefinition = require('../../models/ModuleDefinition');
 const RecordActivity = require('../../models/RecordActivity');
 const { bulkUpdateRecords } = require('../bulkUpdateService');
-
 let mongoServer;
 let organizationId;
 let userId;
@@ -84,13 +83,17 @@ test('bulkUpdateRecords updates scalar fields for selected ids', async () => {
   const refreshed = await Task.findById(task._id).lean();
   assert.equal(refreshed.priority, 'High');
 
-  const logs = Array.isArray(refreshed.activityLogs) ? refreshed.activityLogs : [];
-  const massEditLog = logs.find((l) => l?.details?.source === 'mass_edit' && l?.details?.field === 'priority');
+  const massEditLog = await RecordActivity.findOne({
+    organizationId,
+    moduleKey: 'tasks',
+    recordId: String(task._id),
+    'details.source': 'mass_edit',
+    'details.field': 'priority',
+  }).lean();
   assert.ok(massEditLog, 'expected mass-edit activity log on task');
   assert.equal(massEditLog.details.from, 'Low');
   assert.equal(massEditLog.details.to, 'High');
-  assert.equal(massEditLog.user, 'Phani Varma');
-  assert.equal(String(massEditLog.userId), String(userId));
+  assert.equal(String(massEditLog.author), String(userId));
 });
 
 test('bulkUpdateRecords writes RecordActivity for items with mass_edit source', async () => {

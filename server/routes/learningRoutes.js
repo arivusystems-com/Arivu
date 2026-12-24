@@ -14,6 +14,7 @@ const {
 } = require('../middleware/blockExternalLearningPrivileges');
 const { uploadLearningSingle } = require('../middleware/uploadMiddleware');
 const learningController = require('../controllers/learningController');
+const { exportLearningRecords } = require('../controllers/csvController');
 
 const router = express.Router();
 
@@ -58,6 +59,14 @@ router.post('/academy/learners/:userId/restore', requireLearningAdmin, learningC
 router.get('/academy/me', requireAcademyLearner, learningController.academyMe);
 router.get('/academy/catalog', requireAcademyLearner, learningController.academyCatalog);
 router.get('/academy/my-learning', requireAcademyLearner, learningController.academyMyLearning);
+
+const LEARNER_DATA_EXPORTS = new Set(['certificates', 'enrollments']);
+const requireLearningExportRole = (req, res, next) =>
+  (LEARNER_DATA_EXPORTS.has(req.params.entity) ? requireLearningAdmin : requireLearningAuthor)(req, res, next);
+router
+  .route('/export/:entity')
+  .get(requireLearningExportRole, exportLearningRecords)
+  .post(requireLearningExportRole, exportLearningRecords);
 
 router.get('/courses', requireLearningAuthor, learningController.listCourses);
 router.post('/courses', requireLearningAuthor, learningController.createCourse);

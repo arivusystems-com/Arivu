@@ -606,5 +606,21 @@
   "confirmPromoteCorrection": {
     "message": "इस सुधार को संगठन मेमोरी में सहेजें?",
     "description": "Astra उत्तर सुधार को बढ़ावा देने की पुष्टि"
+  },
+  "nbaSourceAi": {
+    "message": "AI-suggested",
+    "description": "Label shown when next best actions were ranked by AI"
+  },
+  "nbaSourceRules": {
+    "message": "Based on record activity",
+    "description": "Label shown when next best actions come from record rules (AI not used)"
+  },
+  "nbaCaughtUp": {
+    "message": "You're all caught up on this record.",
+    "description": "Empty state when a record has no next best actions"
+  },
+  "nbaDismiss": {
+    "message": "Not relevant",
+    "description": "Tooltip for dismissing a next best action card"
   }
 }

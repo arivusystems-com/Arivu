@@ -10,6 +10,7 @@ const {
   buildReportListVisibilityFilter,
   userBypassesReportSharing,
 } = require('../services/analytics/analyticsReportAccessService');
+const { toZoned } = require('../utils/timeZone');
 
 const ANALYTICS_SETTINGS_DEFAULTS = Object.freeze({
   cacheTtlSeconds: 300,
@@ -33,12 +34,7 @@ function handleError(res, error, fallbackMessage) {
 }
 
 function startOfWeek(date = new Date()) {
-  const d = new Date(date);
-  const day = d.getDay();
-  const diff = day === 0 ? 6 : day - 1;
-  d.setDate(d.getDate() - diff);
-  d.setHours(0, 0, 0, 0);
-  return d;
+  return toZoned(date).startOf('week').toJSDate();
 }
 
 function mapRecentAsset(doc, assetType, activityAtField = 'updatedAt') {

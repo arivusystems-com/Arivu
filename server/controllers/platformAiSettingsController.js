@@ -2,8 +2,10 @@
 
 const {
   getAdminPlatformAiConfig,
+  getEffectivePlatformAiConfig,
   updateAdminPlatformAiConfig,
 } = require('../services/ai/platformAiConfigService');
+const { fetchLiveProviderModels } = require('../services/ai/aiSettingsService');
 const AddonPricingDefinition = require('../models/AddonPricingDefinition');
 const addonPricingRegistry = require('../constants/addonPricingRegistry');
 const { ADDON_KEYS } = require('../constants/addonKeys');
@@ -82,7 +84,35 @@ async function updateConfig(req, res) {
   }
 }
 
+async function listModels(req, res) {
+  try {
+    const provider = String(req.query?.provider || '').trim().toLowerCase();
+    const effective = await getEffectivePlatformAiConfig();
+    const resolvedProvider = provider || effective.defaultLlmProvider;
+    const apiKey = effective.keysByProvider[resolvedProvider] || null;
+    const storedModels = effective.defaultLlmProvider === resolvedProvider && effective.defaultLlmModel
+      ? [effective.defaultLlmModel]
+      : [];
+
+    const data = await fetchLiveProviderModels({
+      provider: resolvedProvider,
+      apiKey,
+      storedModels,
+    });
+    return res.json({ success: true, data });
+  } catch (err) {
+    console.error('[platformAiSettings] listModels:', err);
+    const status = err?.code === 'AI_PROVIDER_INVALID' || err?.code === 'AI_KEY_NOT_CONFIGURED' ? 400 : 502;
+    return res.status(status).json({
+      success: false,
+      message: err?.message || 'Failed to fetch provider models',
+      code: err?.code || undefined,
+    });
+  }
+}
+
 module.exports = {
   getConfig,
   updateConfig,
+  listModels,
 };

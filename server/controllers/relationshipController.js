@@ -26,6 +26,7 @@ const RelationshipDefinition = require('../models/RelationshipDefinition');
 const TenantRelationshipConfiguration = require('../models/TenantRelationshipConfiguration');
 const Task = require('../models/Task');
 const Deal = require('../models/Deal');
+const { logRecordActivity } = require('../utils/recordActivityLogger');
 const Event = require('../models/Event');
 const Form = require('../models/Form');
 const People = require('../models/People');
@@ -1039,112 +1040,28 @@ exports.linkRecords = async (req, res) => {
       });
     }
 
-    const taskLinkTargets = [];
-    if (normalizedSource.moduleKey === 'tasks') {
-      taskLinkTargets.push({
-        taskId: normalizedSource.recordId,
-        relatedModuleKey: normalizedTarget.moduleKey,
-        relatedRecordId: normalizedTarget.recordId
-      });
-    }
-    if (normalizedTarget.moduleKey === 'tasks') {
-      taskLinkTargets.push({
-        taskId: normalizedTarget.recordId,
-        relatedModuleKey: normalizedSource.moduleKey,
-        relatedRecordId: normalizedSource.recordId
-      });
-    }
-
     const actorName = getActorName(req.user);
-
-    if (taskLinkTargets.length > 0) {
-      const seenTaskIds = new Set();
-
-      for (const item of taskLinkTargets) {
-        const taskId = String(item.taskId || '');
-        if (!taskId || seenTaskIds.has(taskId)) continue;
-        seenTaskIds.add(taskId);
-
-        const relatedRecordIdStr = String(item.relatedRecordId || '');
-        const relatedRecordLabel = await getRelatedRecordLabel(organizationId, item.relatedModuleKey, relatedRecordIdStr);
-
-        try {
-          await Task.updateOne(
-            { _id: taskId, organizationId },
-            {
-              $push: {
-                activityLogs: {
-                  user: actorName,
-                  userId: req.user._id,
-                  action: 'record_linked',
-                  details: {
-                    relationshipKey: normalizedRelKey,
-                    relatedModuleKey: item.relatedModuleKey,
-                    relatedRecordId: relatedRecordIdStr,
-                    ...(relatedRecordLabel ? { relatedRecordLabel } : {})
-                  },
-                  timestamp: new Date()
-                }
-              }
-            }
-          );
-        } catch (activityErr) {
-          console.warn('[relationshipController] Failed to append task link activity log:', activityErr?.message || activityErr);
+    const linkSides = [
+      { self: normalizedSource, other: normalizedTarget },
+      { self: normalizedTarget, other: normalizedSource }
+    ];
+    for (const { self, other } of linkSides) {
+      const relatedRecordIdStr = String(other.recordId || '');
+      const relatedRecordLabel = await getRelatedRecordLabel(organizationId, other.moduleKey, relatedRecordIdStr);
+      await logRecordActivity({
+        organizationId,
+        moduleKey: self.moduleKey,
+        recordId: self.recordId,
+        actorId: req.user._id,
+        actorName,
+        action: 'record_linked',
+        details: {
+          relationshipKey: normalizedRelKey,
+          relatedModuleKey: other.moduleKey,
+          relatedRecordId: relatedRecordIdStr,
+          ...(relatedRecordLabel ? { relatedRecordLabel } : {})
         }
-      }
-    }
-
-    const dealLinkTargets = [];
-    if (normalizedSource.moduleKey === 'deals') {
-      dealLinkTargets.push({
-        dealId: normalizedSource.recordId,
-        relatedModuleKey: normalizedTarget.moduleKey,
-        relatedRecordId: normalizedTarget.recordId
       });
-    }
-    if (normalizedTarget.moduleKey === 'deals') {
-      dealLinkTargets.push({
-        dealId: normalizedTarget.recordId,
-        relatedModuleKey: normalizedSource.moduleKey,
-        relatedRecordId: normalizedSource.recordId
-      });
-    }
-
-    if (dealLinkTargets.length > 0) {
-      const seenDealIds = new Set();
-
-      for (const item of dealLinkTargets) {
-        const dealId = String(item.dealId || '');
-        if (!dealId || seenDealIds.has(dealId)) continue;
-        seenDealIds.add(dealId);
-
-        const relatedRecordIdStr = String(item.relatedRecordId || '');
-        const relatedRecordLabel = await getRelatedRecordLabel(organizationId, item.relatedModuleKey, relatedRecordIdStr);
-
-        try {
-          await Deal.updateOne(
-            { _id: dealId, organizationId },
-            {
-              $push: {
-                activityLogs: {
-                  user: actorName,
-                  userId: req.user._id,
-                  action: 'record_linked',
-                  details: {
-                    relationshipKey: normalizedRelKey,
-                    relatedModuleKey: item.relatedModuleKey,
-                    relatedRecordId: relatedRecordIdStr,
-                    ...(relatedRecordLabel ? { relatedRecordLabel } : {})
-                  },
-                  timestamp: new Date()
-                }
-              }
-            }
-          );
-        } catch (activityErr) {
-          console.warn('[relationshipController] Failed to append deal link activity log:', activityErr?.message || activityErr);
-        }
-      }
     }
 
     res.status(201).json({
@@ -1337,39 +1254,22 @@ exports.unlinkRecords = async (req, res) => {
     const tgt = relationshipInstance.target;
 
     const appendUnlinkActivity = async (moduleKey, recordId, otherModuleKey, otherRecordId) => {
-      const mod = (moduleKey || '').toLowerCase();
+      if (!moduleKey || !recordId) return;
       const otherLabel = await getRelatedRecordLabel(organizationId, otherModuleKey, otherRecordId);
-      const logEntry = {
-        user: actorName,
-        userId: req.user._id,
+      await logRecordActivity({
+        organizationId,
+        moduleKey,
+        recordId,
+        actorId: req.user._id,
+        actorName,
         action: 'record_unlinked',
         details: {
           relationshipKey: normalizedRelKey,
           relatedModuleKey: otherModuleKey,
           relatedRecordId: String(otherRecordId || ''),
           ...(otherLabel ? { relatedRecordLabel: otherLabel } : {})
-        },
-        timestamp: new Date()
-      };
-      if (mod === 'tasks') {
-        try {
-          await Task.updateOne(
-            { _id: recordId, organizationId },
-            { $push: { activityLogs: logEntry } }
-          );
-        } catch (e) {
-          console.warn('[relationshipController] Failed to append task unlink activity log:', e?.message || e);
         }
-      } else if (mod === 'deals') {
-        try {
-          await Deal.updateOne(
-            { _id: recordId, organizationId },
-            { $push: { activityLogs: logEntry } }
-          );
-        } catch (e) {
-          console.warn('[relationshipController] Failed to append deal unlink activity log:', e?.message || e);
-        }
-      }
+      });
     };
 
     await appendUnlinkActivity(

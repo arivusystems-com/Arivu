@@ -48,7 +48,6 @@ function createGenericAssignmentAdapter(moduleKey, options = {}) {
     generic: true,
     supportsEscalation: false,
     supportsAssignmentLock: false,
-    activityLogPath: 'activityLogs',
 
     normalizeRecord(record) {
       const row = record?.toObject?.({ depopulate: true, flattenMaps: true }) || { ...(record || {}) };

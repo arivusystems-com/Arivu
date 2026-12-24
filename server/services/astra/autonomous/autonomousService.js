@@ -11,6 +11,7 @@
 
 const AstraGoal = require('../../../models/AstraGoal');
 const toolRegistry = require('../tools/toolRegistry');
+const { formatDate } = require('../../../utils/timeZone');
 const { ensureBootstrapped } = (() => {
   // Call-time resolve avoids circular bootstrap capture of undefined
   return {
@@ -245,7 +246,7 @@ async function buildWorkspaceHomeCards({ organizationId, userId }, deps = {}) {
         id: `home-task-${t._id}`,
         title: short(`Clear overdue: ${title}`),
         rationale: t.dueDate
-          ? `Was due ${new Date(t.dueDate).toLocaleDateString()}.`
+          ? `Was due ${formatDate(t.dueDate)}.`
           : 'Overdue on your list.',
         kind: 'ask',
         prompt: `Help me finish overdue task "${title}". What's the practical next step?`,
@@ -318,7 +319,7 @@ async function buildWorkspaceHomeCards({ organizationId, userId }, deps = {}) {
       const stage = d.stage || d.status || 'Open';
       const hot = /negotiat|proposal/i.test(String(stage));
       const closeHint = d.expectedCloseDate
-        ? `Close target ${new Date(d.expectedCloseDate).toLocaleDateString()}.`
+        ? `Close target ${formatDate(d.expectedCloseDate)}.`
         : 'Open in your pipeline.';
       push('deals', {
         id: `home-deal-${d._id}`,
@@ -447,51 +448,13 @@ async function nextBestActions(
 
   if (organizationId && mk && rid) {
     try {
-      const { buildSituationContext } = require('../context/situationContext');
-      const { listOrgMemory } = require('../memory/orgMemoryService');
-      const playbooks = await listOrgMemory({ organizationId, scope: 'playbook' }).catch(() => []);
-      const situation = await buildSituationContext({
-        organizationId,
-        moduleKey: mk,
-        recordId: rid,
-        name: recordName || '',
-        userId,
-        playbooks,
-        deps,
-      });
-      if (situation?.ok) {
-        const cardsSource = Array.isArray(situation.suggestionCards) && situation.suggestionCards.length
-          ? situation.suggestionCards
-          : (situation.suggestions || []).map((prompt, index) => ({
-            id: `situation-${rid}-${index}`,
-            title: String(prompt).slice(0, 72),
-            prompt: String(prompt),
-            rationale: 'Based on this record and related activity.',
-            risk: /draft|email|send|create|update/i.test(String(prompt)) ? 'write' : 'read',
-          }));
-        const cards = cardsSource.slice(0, 4).map((card, index) => ({
-          id: card.id || `situation-${rid}-${index}`,
-          title: card.title || String(card.prompt || '').slice(0, 72),
-          rationale: card.rationale
-            || (situation.signals?.expiredQuotes?.length
-              ? 'Urgent: related quote needs attention.'
-              : 'Grounded on related records, emails, and activity.'),
-          kind: 'ask',
-          prompt: card.prompt || card.title,
-          moduleKey: mk,
-          recordId: rid,
-          iconKey: card.iconKey || undefined,
-          risk: card.risk || (/draft|email|send|create|update/i.test(String(card.prompt || card.title || '')) ? 'write' : 'read'),
-        }));
-        if (cards.length) {
-          return { surface: 'record', cards };
-        }
-      }
-    } catch {
-      /* fall through — no static record templates */
+      const { getRecordNba } = require('../nba/nbaService');
+      return await getRecordNba({ organizationId, userId, moduleKey: mk, recordId: rid, recordName, deps });
+    } catch (err) {
+      console.warn('[nextBestActions] record NBA failed:', err?.message || err);
     }
-    // Situation is the SoT for record NBA; never invent canned prompts.
-    return { surface: 'record', cards: [] };
+    // Precomputed record NBA is the SoT; never invent canned prompts.
+    return { surface: 'record', cards: [], source: 'rules', generatedAt: null, pending: false };
   }
 
   const moduleCards = buildModuleListCards(mk || surface);

@@ -9,6 +9,7 @@ const Document = require('../models/Document');
 const Notification = require('../models/Notification');
 const dbConnectionManager = require('../utils/databaseConnectionManager');
 const { runWithTenantContext } = require('../utils/tenantContext');
+const { formatDate, resolveTimeZone } = require('../utils/timeZone');
 
 const DEBUG = process.env.DOCUMENT_EXPIRY_NOTIFICATION_DEBUG === 'true';
 const BATCH_LIMIT = Math.min(500, Math.max(10, parseInt(process.env.DOCUMENT_EXPIRY_NOTIFICATION_BATCH_LIMIT || '200', 10)));
@@ -27,7 +28,7 @@ async function tickDocumentExpiryNotifications() {
     isActive: true,
     'database.name': { $exists: true, $nin: [null, ''] }
   })
-    .select('_id database.name')
+    .select('_id database.name settings.timeZone')
     .lean();
 
   let tenantsProcessed = 0;
@@ -73,7 +74,7 @@ async function tickDocumentExpiryNotifications() {
             if (!doc.assignedTo) continue;
             try {
               const expiryLabel = doc.expiryDate
-                ? new Date(doc.expiryDate).toLocaleDateString('en-US', { dateStyle: 'medium' })
+                ? formatDate(doc.expiryDate, { dateStyle: 'medium' }, resolveTimeZone(null, tenant), 'en-US')
                 : 'soon';
               await Notification.create({
                 userId: doc.assignedTo,

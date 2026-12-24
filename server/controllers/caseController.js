@@ -1625,30 +1625,6 @@ exports.getCasesListMeta = async (req, res) => {
   }
 };
 
-const CASE_EXPORT_MAX_ROWS = 10000;
-
-function stringifyCasesCsv(data, headers) {
-  const escapeValue = (value) => {
-    if (value === null || value === undefined) return '';
-    const str = String(value);
-    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-      return `"${str.replace(/"/g, '""')}"`;
-    }
-    return str;
-  };
-
-  const headerRow = headers.map(escapeValue).join(',');
-  const dataRows = data.map((row) => headers.map((header) => escapeValue(row[header])).join(','));
-  return [headerRow, ...dataRows].join('\n');
-}
-
-function formatExportPersonName(person) {
-  if (!person || typeof person !== 'object') return '';
-  const first = person.first_name || person.firstName || '';
-  const last = person.last_name || person.lastName || '';
-  return `${first} ${last}`.trim() || person.name || person.email || '';
-}
-
 function normalizeExportIds(values) {
   if (!Array.isArray(values)) return [];
   const ids = [];
@@ -1701,55 +1677,14 @@ exports.exportCases = async (req, res) => {
       query = andCasesQuery(query, { _id: { $nin: excludedIds } });
     }
 
-    const rows = await Case.find(query)
-      .sort({ createdAt: -1 })
-      .limit(CASE_EXPORT_MAX_ROWS)
-      .lean();
-
-    await Case.populate(rows, [
-      { path: 'assignedTo', select: 'firstName lastName email username' },
-      { path: 'contactId', select: 'first_name last_name name email' },
-      { path: 'organizationRefId', select: 'name' }
-    ]);
-
-    const headers = [
-      'case_id',
-      'title',
-      'status',
-      'priority',
-      'case_type',
-      'channel',
-      'contact_name',
-      'contact_email',
-      'requester_email',
-      'organization',
-      'assigned_to',
-      'created_at',
-      'updated_at'
-    ];
-
-    const data = rows.map((row) => ({
-      case_id: row.caseId || '',
-      title: row.title || '',
-      status: row.status || '',
-      priority: row.priority || '',
-      case_type: row.caseType || '',
-      channel: row.channel || '',
-      contact_name: formatExportPersonName(row.contactId),
-      contact_email: row.contactId?.email || '',
-      requester_email: row.requesterEmail || '',
-      organization: row.organizationRefId?.name || '',
-      assigned_to: formatExportPersonName(row.assignedTo),
-      created_at: row.createdAt ? new Date(row.createdAt).toISOString() : '',
-      updated_at: row.updatedAt ? new Date(row.updatedAt).toISOString() : ''
-    }));
-
-    const csv = stringifyCasesCsv(data, headers);
-    res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', `attachment; filename="cases_${Date.now()}.csv"`);
-    return res.status(200).send(csv);
+    const { respondWithExport } = require('../services/export/exportJobService');
+    await respondWithExport(req, res, { module: 'cases', query, label: 'cases' });
   } catch (error) {
     console.error('[caseController] exportCases error', error);
+    if (res.headersSent) {
+      res.destroy(error);
+      return;
+    }
     return res.status(500).json({
       success: false,
       message: 'Failed to export cases'

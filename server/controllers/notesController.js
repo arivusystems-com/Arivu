@@ -12,6 +12,7 @@
 const { resolvePeopleAppContext } = require('../utils/peopleAppContextResolver');
 const { resolveNotes, normalizeNote } = require('../utils/notesResolver');
 const People = require('../models/People');
+const { logRecordActivity } = require('../utils/recordActivityLogger');
 const PersonNote = require('../models/PersonNote');
 const Organization = require('../models/Organization');
 const User = require('../models/User');
@@ -258,24 +259,22 @@ exports.createNote = async (req, res) => {
       updated_at: new Date()
     });
 
-    await People.updateOne(
-      { _id: entityId, organizationId: req.user.organizationId, deletedAt: null },
-      {
-        $push: {
-          activityLogs: {
-            user: userName,
-            userId: req.user._id,
-            action: 'created a note',
-            details: {
-              appKey: appContextResult.appKey,
-              noteLength: content.trim().length
-            },
-            appContext: appContextResult.appKey,
-            timestamp: new Date()
-          }
-        }
-      }
-    );
+    if (await People.exists({ _id: entityId, organizationId: req.user.organizationId, deletedAt: null })) {
+      await logRecordActivity({
+        organizationId: req.user.organizationId,
+        moduleKey: 'people',
+        recordId: entityId,
+        actorId: req.user._id,
+        actorName: userName,
+        action: 'created a note',
+        details: {
+          appKey: appContextResult.appKey,
+          noteLength: content.trim().length,
+          appContext: appContextResult.appKey
+        },
+        timestamp: new Date()
+      });
+    }
 
     const newNote = doc.toObject ? doc.toObject() : doc;
     const normalizedNote = normalizeNote(newNote);

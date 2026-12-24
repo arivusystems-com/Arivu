@@ -1,6 +1,7 @@
 const PDFDocument = require('pdfkit');
 const fs = require('fs');
 const path = require('path');
+const { toZoned } = require('../utils/timeZone');
 
 /**
  * @deprecated PDF Page Generators
@@ -921,10 +922,11 @@ async function generatePerformanceHistoryChart(doc, historyData, margin, startY)
 
 function formatDate(date) {
     if (!date) return 'N/A';
-    const d = new Date(date);
-    const day = d.getDate();
-    const month = d.toLocaleString('default', { month: 'short' });
-    const year = d.getFullYear();
+    const d = toZoned(date);
+    if (!d) return 'N/A';
+    const day = d.day;
+    const month = d.toFormat('LLL');
+    const year = d.year;
     return `${day}${getOrdinal(day)} ${month} ${year}`;
 }
 

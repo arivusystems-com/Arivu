@@ -109,6 +109,7 @@ const ENABLE_ASTRA_AUTOPILOT_SCHEDULER = false;
 const ENABLE_ASTRA_SUPER_AGENT_SCHEDULER = false;
 
 let dailyDigestJob = null;
+let astraNbaSweepJob = null;
 let weeklyDigestJob = null;
 let escalationJob = null;
 let trashRetentionJob = null;
@@ -158,10 +159,10 @@ function startScheduledJobs() {
 
   if (ENABLE_DIGEST_SCHEDULER) {
 
-  // Daily digest: Every day at 9:00 AM
-  // Cron format: minute hour day month day-of-week
-  // '0 9 * * *' = 9:00 AM every day
-  dailyDigestJob = scheduleLocked('0 9 * * *', async () => {
+  // Daily digest: 9:00 AM in each user's time zone. Runs every 15 min so
+  // half/quarter-hour offsets (e.g. +5:30, +5:45) land inside the local 9 AM hour;
+  // runDailyDigest filters by local hour and dedupes per local day.
+  dailyDigestJob = scheduleLocked('*/15 * * * *', async () => {
     const startTime = new Date();
     console.log(`[scheduledJobs] Running daily digest at ${startTime.toISOString()}`);
     
@@ -175,12 +176,11 @@ function startScheduledJobs() {
     }
   }, {
     scheduled: true,
-    timezone: process.env.DIGEST_TIMEZONE || 'UTC'
+    timezone: 'UTC'
   });
 
-  // Weekly digest: Every Monday at 9:00 AM
-  // '0 9 * * 1' = 9:00 AM every Monday (0 = Sunday, 1 = Monday)
-  weeklyDigestJob = scheduleLocked('0 9 * * 1', async () => {
+  // Weekly digest: Monday 9:00 AM in each user's time zone (filtered in runWeeklyDigest).
+  weeklyDigestJob = scheduleLocked('*/15 * * * *', async () => {
     const startTime = new Date();
     console.log(`[scheduledJobs] Running weekly digest at ${startTime.toISOString()}`);
     
@@ -194,11 +194,11 @@ function startScheduledJobs() {
     }
   }, {
     scheduled: true,
-    timezone: process.env.DIGEST_TIMEZONE || 'UTC'
+    timezone: 'UTC'
   });
 
-    console.log('[scheduledJobs]   - Daily digest: 9:00 AM every day');
-    console.log('[scheduledJobs]   - Weekly digest: 9:00 AM every Monday');
+    console.log('[scheduledJobs]   - Daily digest: 9:00 AM user-local, every day');
+    console.log('[scheduledJobs]   - Weekly digest: 9:00 AM user-local, every Monday');
   } else {
     console.log('[scheduledJobs] Digest scheduler disabled (ENABLE_DIGEST_SCHEDULER=false)');
   }
@@ -918,6 +918,19 @@ function startScheduledJobs() {
     console.log('[scheduledJobs] System announcements disabled (ENABLE_SYSTEM_ANNOUNCEMENT_SCHEDULER=false)');
   }
 
+  if (process.env.ENABLE_ASTRA_NBA_SWEEP !== 'false') {
+    const { sweepRecordNba } = require('./astra/nba/nbaService');
+    astraNbaSweepJob = scheduleLocked('7 * * * *', async () => {
+      try {
+        const result = await sweepRecordNba();
+        console.log(`[scheduledJobs] Astra NBA sweep: tenants=${result.tenants} enqueued=${result.enqueued} errors=${result.errors}`);
+      } catch (err) {
+        console.error('[scheduledJobs] Astra NBA sweep failed:', err.message);
+      }
+    }, { scheduled: true, timezone: 'UTC' });
+    console.log('[scheduledJobs]   - Astra NBA sweep: hourly at :07');
+  }
+
   console.log(`[scheduledJobs]   - Timezone: ${process.env.DIGEST_TIMEZONE || 'UTC'}`);
   if (NOTIFICATION_DEBUG) {
     console.log('[scheduledJobs]   - Debug mode: enabled');
@@ -928,6 +941,11 @@ function startScheduledJobs() {
  * Stop all scheduled jobs (for graceful shutdown).
  */
 function stopScheduledJobs() {
+  if (astraNbaSweepJob) {
+    astraNbaSweepJob.stop();
+    astraNbaSweepJob = null;
+  }
+
   if (dailyDigestJob) {
     dailyDigestJob.stop();
     dailyDigestJob = null;

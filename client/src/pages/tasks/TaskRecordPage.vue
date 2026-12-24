@@ -2287,6 +2287,7 @@ const persistRecordTagsForTask = async (cleaned) => {
     task.value.tags = cleaned;
   }
   notifyTaskListUpdated();
+  await fetchActivityEvents();
 };
 
 const getFieldLabel = (fieldKey) => {
@@ -3002,6 +3003,7 @@ const saveRelatedToFromPopover = async () => {
       if (!displayName && payload.id) await resolveRelatedToDisplayName();
       notifyTaskListUpdated();
       closeRelatedToPopover();
+      await fetchActivityEvents();
     } else {
       relatedToPopoverError.value = response.message || 'Failed to save';
     }
@@ -5016,6 +5018,7 @@ const handleTitleSave = async (newTitle) => {
     if (response.success && response.data) {
       task.value.title = newTitle;
       notifyTaskListUpdated();
+      await fetchActivityEvents();
       // Optionally update tab title if needed
       // updateTabTitle(activeTabId.value, newTitle);
     }
@@ -5270,6 +5273,7 @@ const handleSubtaskToggle = async (subtask) => {
       completed: !subtask.completed
     });
     subtask.completed = !subtask.completed;
+    await fetchActivityEvents();
   } catch (err) {
     console.error('Error toggling subtask:', err);
     subtask.completed = !subtask.completed; // Revert on error
@@ -5434,7 +5438,7 @@ const handleUnlinkRelated = async (type, record) => {
         task.value = response.data;
         notifyTaskListUpdated();
       }
-      await fetchRelatedRecords();
+      await Promise.all([fetchRelatedRecords(), fetchActivityEvents()]);
       return;
     }
 
@@ -5517,6 +5521,7 @@ const handleLinkRecordDrawerLinked = async ({ moduleKey, ids, context, relations
       if (response.success && response.data) {
         Object.assign(task.value, response.data);
         notifyTaskListUpdated();
+        await fetchActivityEvents();
       }
     } else if (payloadRelationshipKey && payloadTargetAppKey) {
       for (const recordId of idsToLink) {

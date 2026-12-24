@@ -43,6 +43,7 @@ const { getAmdsClient } = require('../config/amds');
 const { enrichCaseActivitiesWithEmailDelivery } = require('../services/helpdesk/caseEmailDeliveryService');
 const emailQueueService = require('../services/emailQueueService');
 const { appendCommunicationEvent } = require('../services/communicationEventWriter');
+const { logRecordActivity } = require('../utils/recordActivityLogger');
 const {
   findSuppressedAddresses,
   listSuppressedAddresses,
@@ -87,6 +88,13 @@ function generateMessageId() {
   const uuid = crypto.randomUUID();
   const domain = process.env.EMAIL_REPLY_TO_DOMAIN || 'arivu.local';
   return `<${uuid}@${domain}>`;
+}
+
+/** RFC Message-ID for MIME headers. Gmail API ids (no @) are not message ids. */
+function formatRfcMessageId(value) {
+  const bare = String(value || '').trim().replace(/^<|>$/g, '');
+  if (!bare || !bare.includes('@')) return null;
+  return `<${bare}>`;
 }
 
 function normalizeIdempotencyKey(value) {
@@ -357,8 +365,12 @@ exports.sendEmail = async (req, res) => {
         .lean();
       if (parent) {
         threadId = parent.threadId || parent._id;
-        inReplyTo = parent.messageId || parent.externalMessageId;
-        references = parent.references ? `${parent.references} ${parent.messageId || parent.externalMessageId}` : (parent.messageId || parent.externalMessageId);
+        const parentRfcId = formatRfcMessageId(parent.messageId) || formatRfcMessageId(parent.externalMessageId);
+        inReplyTo = parentRfcId;
+        const priorRefs = String(parent.references || '').trim();
+        references = parentRfcId
+          ? (priorRefs ? `${priorRefs} ${parentRfcId}` : parentRfcId)
+          : (priorRefs || null);
         // Do not inherit parent mailbox when sender explicitly chose org/user From
         if (parent.mailboxId && !mailboxIdFromBody && !forceOrgFrom) {
           mailboxIdOutbound = parent.mailboxId;
@@ -659,14 +671,45 @@ exports.sendEmail = async (req, res) => {
     if (moduleKey === 'workspace') {
       await pushActivityLog(Organization, { _id: orgId, deletedAt: null });
     } else if (moduleKey === 'people') {
-      await pushActivityLog(People, { _id: recordId, organizationId: orgId, deletedAt: null });
+      if (await People.exists({ _id: recordId, organizationId: orgId, deletedAt: null })) {
+        await logRecordActivity({
+          organizationId: orgId,
+          moduleKey: 'people',
+          recordId,
+          actorId: newLog.userId,
+          actorName: newLog.user,
+          action: newLog.action,
+          details: newLog.details,
+          timestamp: newLog.timestamp
+        });
+      }
     } else if (moduleKey === 'organizations') {
       const org = await findAccessibleOrganizationRecord(orgId, recordId);
       if (org) {
-        await pushActivityLog(Organization, { _id: org._id, isTenant: false, deletedAt: null });
+        await logRecordActivity({
+          organizationId: orgId,
+          moduleKey: 'organizations',
+          recordId: org._id,
+          actorId: newLog.userId,
+          actorName: newLog.user,
+          action: newLog.action,
+          details: newLog.details,
+          timestamp: newLog.timestamp
+        });
       }
     } else if (moduleKey === 'tasks') {
-      await pushActivityLog(Task, { _id: recordId, organizationId: orgId });
+      if (await Task.exists({ _id: recordId, organizationId: orgId })) {
+        await logRecordActivity({
+          organizationId: orgId,
+          moduleKey: 'tasks',
+          recordId,
+          actorId: newLog.userId,
+          actorName: newLog.user,
+          action: newLog.action,
+          details: newLog.details,
+          timestamp: newLog.timestamp
+        });
+      }
     } else if (moduleKey === 'cases') {
       const caseRow = await Case.findOne({ _id: recordId, organizationId: orgId, deletedAt: null });
       if (caseRow) {
@@ -721,6 +764,17 @@ exports.sendEmail = async (req, res) => {
           });
         }
       }
+    } else if (moduleKey && recordId) {
+      await logRecordActivity({
+        organizationId: orgId,
+        moduleKey,
+        recordId,
+        actorId: newLog.userId,
+        actorName: newLog.user,
+        action: newLog.action,
+        details: newLog.details,
+        timestamp: newLog.timestamp
+      });
     }
 
     const updated = await Communication.findById(doc._id).lean();
@@ -1810,12 +1864,13 @@ exports.getThreadMessages = async (req, res) => {
     const mailboxIds = [
       ...new Set(messages.map((m) => m.mailboxId).filter(Boolean).map(String))
     ];
+    let mailboxById = new Map();
     if (mailboxIds.length > 0) {
       const mailboxes = await Mailbox.find({
         _id: { $in: mailboxIds },
         organizationId: orgId
       }).lean();
-      const mailboxById = new Map(mailboxes.map((mb) => [String(mb._id), mb]));
+      mailboxById = new Map(mailboxes.map((mb) => [String(mb._id), mb]));
       const allAccessible = mailboxIds.every((id) => {
         const mb = mailboxById.get(id);
         return mb && canUserAccessMailboxThreads(req.user, mb);
@@ -1827,6 +1882,9 @@ exports.getThreadMessages = async (req, res) => {
         });
       }
     }
+
+    const { hydrateMissingInboundAttachments } = require('../platform/communication/inbound/inboundDispatcher');
+    await hydrateMissingInboundAttachments({ messages, mailboxById });
 
     const last = messages[messages.length - 1];
     const first = messages[0];
@@ -2124,17 +2182,19 @@ exports.createTaskFromEmail = async (req, res) => {
       assignedBy: req.user._id,
       status: 'todo',
       priority: 'medium',
-      createdBy: req.user._id,
-      activityLogs: [{
-        user: `${req.user.firstName || ''} ${req.user.lastName || ''}`.trim() || req.user.email,
-        userId: req.user._id,
-        action: 'created',
-        details: { sourceCommunicationId: comm._id },
-        timestamp: new Date()
-      }]
+      createdBy: req.user._id
     };
     assignResolvedSource(taskPayload, 'email');
     const task = await Task.create(taskPayload);
+    await logRecordActivity({
+      organizationId: orgId,
+      moduleKey: 'tasks',
+      recordId: task._id,
+      actorId: req.user._id,
+      actorName: `${req.user.firstName || ''} ${req.user.lastName || ''}`.trim() || req.user.email,
+      action: 'created',
+      details: { sourceCommunicationId: comm._id }
+    });
 
     return res.status(201).json({
       success: true,
@@ -2904,6 +2964,19 @@ exports.downloadCommunicationAttachment = async (req, res) => {
     if (disposition.startsWith('inline')) {
       res.setHeader('Cache-Control', 'private, max-age=300');
     }
+    stream.on('error', (error) => {
+      const missing = error?.code === 'NoSuchKey' || error?.code === 'NotFound' || error?.statusCode === 404;
+      if (res.headersSent) {
+        res.destroy(error);
+        return;
+      }
+      if (missing) {
+        res.status(404).json({ success: false, message: 'Attachment not found' });
+        return;
+      }
+      console.error('[communicationsController] downloadCommunicationAttachment stream', error);
+      res.status(500).json({ success: false, message: 'Failed to download attachment' });
+    });
     return stream.pipe(res);
   } catch (error) {
     const status = error.statusCode || 500;

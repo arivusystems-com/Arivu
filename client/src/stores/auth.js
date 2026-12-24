@@ -989,6 +989,19 @@ export const useAuthStore = defineStore('auth', {
             return data.portals || [];
         },
         
+        async loginAsUser(session) {
+            const adminToken = this.user?.token;
+            if (adminToken) {
+                await fetch(getApiUrlForFetch('/api/auth/logout'), {
+                    method: 'POST',
+                    headers: { Authorization: `Bearer ${adminToken}`, Accept: 'application/json' }
+                }).catch(() => undefined);
+            }
+            this.clearUser();
+            this._applyAuthenticatedSession(session, 'impersonate', { authMethod: 'impersonation' });
+            window.location.replace('/');
+        },
+
         async logout() {
             const token = this.user?.token;
             if (token && token !== 'undefined' && token !== 'null') {

@@ -7,6 +7,7 @@ const { enqueueOffHoursDeferredAssignment } = require('./assignmentAvailabilityS
 const { emitSalesRecordOwnerAssignedNotify } = require('./assignmentSalesOwnerNotify');
 const { getAdapter } = require('./assignment/assignmentModuleRegistry');
 const { resolveModuleAppKey } = require('./assignment/assignmentModuleMetadataService');
+const { logRecordActivity } = require('../utils/recordActivityLogger');
 
 function toIdString(value) {
   if (value == null) return null;
@@ -586,45 +587,18 @@ async function runImmediateAssignmentForSalesRecord({
     } else {
       setOwnerOnRecord(record, ownerPath, nextOwnerId);
     }
-    if (key === 'people') {
-      if (!Array.isArray(record.activityLogs)) record.activityLogs = [];
-      record.activityLogs.push({
-        user: 'Assignment Engine',
-        userId: actorId || null,
-        action: 'assignment_auto_applied',
-        message: 'Assigned by automation rules',
-        details: { ruleId: simulation.ruleId, assignedGroupId },
-        timestamp: new Date()
-      });
-    } else if (key === 'deals') {
-      if (!Array.isArray(record.activityLogs)) record.activityLogs = [];
-      record.activityLogs.push({
-        user: 'Assignment Engine',
-        userId: actorId || null,
-        action: 'assignment_auto_applied',
-        details: { ruleId: simulation.ruleId, assignedGroupId },
-        timestamp: new Date()
-      });
-    } else if (key === 'organizations') {
-      if (!Array.isArray(record.activityLogs)) record.activityLogs = [];
-      record.activityLogs.push({
-        user: 'Assignment Engine',
-        userId: actorId || null,
-        action: 'assignment_auto_applied',
-        details: { ruleId: simulation.ruleId, assignedGroupId },
-        timestamp: new Date()
-      });
-    } else if (key === 'tasks') {
-      if (!Array.isArray(record.activityLogs)) record.activityLogs = [];
-      record.activityLogs.push({
-        user: 'Assignment Engine',
-        userId: actorId || null,
-        action: 'assignment_auto_applied',
-        details: { ruleId: simulation.ruleId, assignedGroupId },
-        timestamp: new Date()
-      });
-    }
     await record.save();
+    await logRecordActivity({
+      organizationId,
+      moduleKey: key,
+      recordId: record._id,
+      actorId: actorId || null,
+      actorName: 'Assignment Engine',
+      action: 'assignment_auto_applied',
+      ...(key === 'people' && { message: 'Assigned by automation rules' }),
+      details: { ruleId: simulation.ruleId, assignedGroupId },
+      timestamp: new Date()
+    });
 
     emitSalesRecordOwnerAssignedNotify({
       organizationId,
@@ -648,9 +622,12 @@ async function runImmediateAssignmentForSalesRecord({
       actorId
     });
     if (offHoursDefer.deferred && offHoursDefer.enqueueResult?.queued) {
-      const logLine = {
-        user: 'Assignment Engine',
-        userId: actorId || null,
+      await logRecordActivity({
+        organizationId,
+        moduleKey: key,
+        recordId: record._id,
+        actorId: actorId || null,
+        actorName: 'Assignment Engine',
         action: 'assignment_deferred',
         message: 'Assignment deferred until business hours',
         details: {
@@ -659,11 +636,7 @@ async function runImmediateAssignmentForSalesRecord({
           reason: 'off_hours_deferred'
         },
         timestamp: new Date()
-      };
-      if (Array.isArray(record.activityLogs)) {
-        record.activityLogs.push(logLine);
-        await record.save();
-      }
+      });
     }
   }
 
@@ -1288,6 +1261,19 @@ async function runImmediateAssignmentForRecord({
       });
     }
     await record.save();
+    if (!logPath) {
+      await logRecordActivity({
+        organizationId,
+        moduleKey: key,
+        recordId: record._id,
+        actorId: actorId || null,
+        actorName: 'Assignment Engine',
+        action: 'assignment_auto_applied',
+        message: 'Assigned by automation rules',
+        details: { ruleId: simulation.ruleId, assignedGroupId },
+        timestamp: new Date()
+      });
+    }
 
     if (app === 'SALES') {
       emitSalesRecordOwnerAssignedNotify({

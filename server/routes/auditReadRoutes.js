@@ -44,6 +44,7 @@ const {
     getTimeline,
     getExecutionStatus
 } = require('../controllers/auditReadController');
+const { exportAssignments } = require('../controllers/csvController');
 
 // Apply middleware to all Audit read routes
 // Order: auth → app context → app entitlement → audit enforcement → organization isolation
@@ -55,6 +56,7 @@ router.use(organizationIsolation); // Organization context
 
 // Audit read endpoints (READ-ONLY)
 router.get('/', listAssignments); // GET /audit/assignments
+router.route('/export').get(exportAssignments).post(exportAssignments); // GET|POST /audit/assignments/export
 router.get('/:eventId', getAssignmentDetail); // GET /audit/assignments/:eventId
 router.get('/:eventId/timeline', getTimeline); // GET /audit/assignments/:eventId/timeline
 router.get('/:eventId/execution-status', getExecutionStatus); // GET /audit/assignments/:eventId/execution-status

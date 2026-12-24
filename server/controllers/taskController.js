@@ -1,6 +1,7 @@
 const Task = require('../models/Task');
 const TaskComment = require('../models/TaskComment');
 const User = require('../models/User');
+const { startOfDay, endOfDay, addCalendar, formatDate } = require('../utils/timeZone');
 const People = require('../models/People');
 const Deal = require('../models/Deal');
 const Organization = require('../models/Organization');
@@ -18,6 +19,7 @@ const { performance } = require('perf_hooks');
 const { buildTasksListQuery } = require('../utils/listQueryBuilders/tasksListQuery');
 const { fetchListMeta, sendListMetaResponse } = require('../utils/listMetaService');
 const { fetchRecordUpdatedAtMeta, sendRecordMetaResponse } = require('../utils/recordMetaService');
+const { logRecordActivity, logRecordActivities, getRecordActivityLogs } = require('../utils/recordActivityLogger');
 
 const TASK_STATUS_LABELS = {
   todo: 'To Do',
@@ -185,11 +187,11 @@ const formatTaskDateForLog = (value) => {
   if (!value) return 'Empty';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return 'Empty';
-  return date.toLocaleDateString('en-US', {
+  return formatDate(date, {
     month: 'short',
     day: 'numeric',
     year: 'numeric'
-  });
+  }, undefined, 'en-US');
 };
 
 const formatSubtasksForLog = (value) => {
@@ -347,14 +349,7 @@ const createTask = async (req, res) => {
       tags,
       reminderDate,
       ...(Object.keys(customFieldsSet).length > 0 && { customFields: customFieldsSet }),
-      createdBy: req.user._id,
-      activityLogs: [{
-        user: getActorDisplayName(req.user),
-        userId: req.user._id,
-        action: 'created',
-        details: {},
-        timestamp: new Date()
-      }]
+      createdBy: req.user._id
     };
     assignResolvedSource(taskPayload, 'ui');
 
@@ -384,6 +379,16 @@ const createTask = async (req, res) => {
     }
 
     const task = await Task.create(taskPayload);
+    await logRecordActivity({
+      organizationId: req.user.organizationId,
+      moduleKey: 'tasks',
+      recordId: task._id,
+      actorId: req.user._id,
+      actorName: getActorDisplayName(req.user),
+      action: 'created',
+      details: {},
+      timestamp: new Date()
+    });
 
     try {
       const { runImmediateAssignmentForSalesRecord } = require('../services/assignmentExecutionService');
@@ -485,11 +490,8 @@ function tasksQueryAnd(baseQuery, clause) {
  * Keys: open, dueToday, overdue (+ totalTasks/myTasks set by caller).
  */
 async function computeTasksListStatistics(query) {
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  const endOfToday = new Date(startOfToday);
-  endOfToday.setDate(endOfToday.getDate() + 1);
-  endOfToday.setMilliseconds(-1);
+  const startOfToday = startOfDay();
+  const endOfToday = endOfDay();
 
   const openStatus = { status: { $nin: ['completed', 'cancelled'] } };
 
@@ -609,12 +611,9 @@ const getTaskSummary = async (req, res) => {
   const timings = [];
 
   try {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    const nextWeek = new Date(today);
-    nextWeek.setDate(nextWeek.getDate() + 7);
+    const today = startOfDay();
+    const tomorrow = addCalendar(today, 1, 'days');
+    const nextWeek = addCalendar(today, 7, 'days');
 
     const baseQuery = {
       organizationId: req.user.organizationId,
@@ -933,13 +932,6 @@ const updateTask = async (req, res) => {
       if (entry) fieldChangeLogs.push(entry);
     });
 
-    if (fieldChangeLogs.length > 0) {
-      if (!Array.isArray(task.activityLogs)) {
-        task.activityLogs = [];
-      }
-      task.activityLogs.push(...fieldChangeLogs);
-    }
-
     // Merge custom fields from payload (user-defined via Settings → Modules & Fields)
     const { extractCustomFields, flattenCustomFieldsForResponse } = require('../utils/customFieldsExtractor');
     const { customFieldsSet } = extractCustomFields(req.body, Task);
@@ -953,20 +945,15 @@ const updateTask = async (req, res) => {
         updated: { customFields: task.customFields },
         updateDataKeys: Object.keys(customFieldsSet)
       });
-      if (customChangeRows.length > 0) {
-        if (!Array.isArray(task.activityLogs)) {
-          task.activityLogs = [];
-        }
-        task.activityLogs.push(
-          ...customChangeRows.map((row) => ({
-            user: actorName,
-            userId: req.user._id,
-            action: row.action,
-            details: row.details,
-            timestamp: new Date()
-          }))
-        );
-      }
+      customChangeRows.forEach((row) => {
+        fieldChangeLogs.push({
+          user: actorName,
+          userId: req.user._id,
+          action: row.action,
+          details: row.details,
+          timestamp: new Date()
+        });
+      });
     }
     // If tags are updated via canonical field, ensure stale customFields.tags
     // cannot resurrect old values on flattened responses.
@@ -976,6 +963,16 @@ const updateTask = async (req, res) => {
     }
 
     await task.save();
+    await logRecordActivities(fieldChangeLogs.map((entry) => ({
+      organizationId: req.user.organizationId,
+      moduleKey: 'tasks',
+      recordId: task._id,
+      actorId: entry.userId,
+      actorName: entry.user,
+      action: entry.action,
+      details: entry.details,
+      timestamp: entry.timestamp
+    })));
 
     if (requestedFields.includes('status') && !areTaskFieldValuesEqual(oldStatus, task.status)) {
       try {
@@ -1109,6 +1106,7 @@ const updateTaskTags = async (req, res) => {
     const nextTags = Array.isArray(req.body?.tags)
       ? req.body.tags.map((tag) => String(tag || '').trim()).filter(Boolean)
       : [];
+    const previousTags = Array.isArray(task.tags) ? [...task.tags] : [];
     task.tags = nextTags;
 
     if (task.customFields && Object.prototype.hasOwnProperty.call(task.customFields, 'tags')) {
@@ -1117,6 +1115,23 @@ const updateTaskTags = async (req, res) => {
     }
 
     await task.save();
+    if (previousTags.join(', ') !== nextTags.join(', ')) {
+      await logRecordActivity({
+        organizationId: req.user.organizationId,
+        moduleKey: 'tasks',
+        recordId: task._id,
+        actorId: req.user._id,
+        actorName: getActorDisplayName(req.user),
+        action: 'field_changed',
+        details: {
+          field: 'tags',
+          fieldLabel: 'Tags',
+          from: previousTags.join(', ') || null,
+          to: nextTags.join(', ') || null
+        },
+        timestamp: new Date()
+      });
+    }
 
     const updatedTask = await Task.findById(task._id)
       .populate('assignedTo', 'firstName lastName email avatar')
@@ -1219,13 +1234,15 @@ const updateTaskStatus = async (req, res) => {
       task.completedDate = null;
     }
 
+    await task.save();
+
     if (!areTaskFieldValuesEqual(previousStatus, status)) {
-      if (!Array.isArray(task.activityLogs)) {
-        task.activityLogs = [];
-      }
-      task.activityLogs.push({
-        user: getActorDisplayName(req.user),
-        userId: req.user._id,
+      await logRecordActivity({
+        organizationId: req.user.organizationId,
+        moduleKey: 'tasks',
+        recordId: task._id,
+        actorId: req.user._id,
+        actorName: getActorDisplayName(req.user),
         action: 'status_changed',
         details: {
           field: 'status',
@@ -1235,11 +1252,6 @@ const updateTaskStatus = async (req, res) => {
         },
         timestamp: new Date()
       });
-    }
-
-    await task.save();
-
-    if (!areTaskFieldValuesEqual(previousStatus, status)) {
       try {
         const { syncDealPlaybookFromActivity } = require('../services/playbookExecutionService');
         await syncDealPlaybookFromActivity({
@@ -1309,13 +1321,15 @@ const toggleSubtask = async (req, res) => {
       subtask.completedBy = null;
     }
 
+    await task.save();
+
     if (previousCompleted !== !!completed) {
-      if (!Array.isArray(task.activityLogs)) {
-        task.activityLogs = [];
-      }
-      task.activityLogs.push({
-        user: getActorDisplayName(req.user),
-        userId: req.user._id,
+      await logRecordActivity({
+        organizationId: req.user.organizationId,
+        moduleKey: 'tasks',
+        recordId: task._id,
+        actorId: req.user._id,
+        actorName: getActorDisplayName(req.user),
         action: 'subtask_changed',
         details: {
           field: 'subtasks',
@@ -1326,8 +1340,6 @@ const toggleSubtask = async (req, res) => {
         timestamp: new Date()
       });
     }
-
-    await task.save();
 
     res.status(200).json({
       success: true,
@@ -1384,10 +1396,8 @@ const getTaskStats = async (req, res) => {
     });
 
     // Get due today count
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
+    const today = startOfDay();
+    const tomorrow = addCalendar(today, 1, 'days');
 
     const dueTodayCount = await Task.countDocuments({
       ...query,
@@ -1437,14 +1447,11 @@ const getTaskActivityLogs = async (req, res) => {
       deletedAt: null
     })
       .populate('createdBy', 'firstName lastName username')
-      .populate('assignedTo', 'firstName lastName username')
-      .populate('activityLogs.userId', 'firstName lastName username email')
       .lean();
     if (!task) {
       return res.status(404).json({ success: false, message: 'Task not found' });
     }
 
-    const logs = [];
     const getUserName = (u) => {
       if (!u) return 'System';
       if (typeof u === 'string') return u;
@@ -1452,62 +1459,27 @@ const getTaskActivityLogs = async (req, res) => {
       return name || u.username || u.email || 'User';
     };
 
-    const persistedLogs = Array.isArray(task.activityLogs)
-      ? task.activityLogs.map((entry) => ({
-        timestamp: entry.timestamp || task.updatedAt || task.createdAt,
-        user: entry.user || getUserName(entry.userId),
-        userId: entry.userId?._id || entry.userId || null,
-        action: entry.action || 'updated',
-        details: entry.details || {}
-      }))
-      : [];
+    const persistedLogs = await getRecordActivityLogs({
+      organizationId: req.user.organizationId,
+      moduleKey: 'tasks',
+      recordId: task._id
+    });
+    const logs = persistedLogs.map((entry) => ({
+      timestamp: entry.timestamp || task.updatedAt || task.createdAt,
+      user: entry.user,
+      userId: entry.userId,
+      action: entry.action || 'updated',
+      details: entry.details || {}
+    }));
 
-    if (persistedLogs.length > 0) {
-      logs.push(...persistedLogs);
-      const hasCreatedLog = persistedLogs.some((entry) => entry.action === 'created');
-      if (!hasCreatedLog && task.createdAt) {
-        logs.push({
-          timestamp: task.createdAt,
-          user: getUserName(task.createdBy),
-          userId: task.createdBy?._id || task.createdBy,
-          action: 'created',
-          details: {}
-        });
-      }
-    } else {
-      // Legacy fallback for records that predate activityLogs.
-      if (task.createdAt) {
-        logs.push({
-          timestamp: task.createdAt,
-          user: getUserName(task.createdBy),
-          userId: task.createdBy?._id || task.createdBy,
-          action: 'created',
-          details: {}
-        });
-      }
-      if (task.updatedAt && task.createdAt &&
-          new Date(task.updatedAt).getTime() !== new Date(task.createdAt).getTime()) {
-        logs.push({
-          timestamp: task.updatedAt,
-          user: 'System',
-          action: 'updated',
-          details: {}
-        });
-      }
-      if (task.status === 'completed' && task.completedDate) {
-        logs.push({
-          timestamp: task.completedDate,
-          user: getUserName(task.assignedTo),
-          userId: task.assignedTo?._id || task.assignedTo,
-          action: 'status_changed',
-          details: {
-            field: 'status',
-            fieldLabel: TASK_FIELD_LABELS.status,
-            from: 'Unknown',
-            to: 'Completed'
-          }
-        });
-      }
+    if (!logs.some((entry) => entry.action === 'created') && task.createdAt) {
+      logs.push({
+        timestamp: task.createdAt,
+        user: getUserName(task.createdBy),
+        userId: task.createdBy?._id || task.createdBy,
+        action: 'created',
+        details: {}
+      });
     }
 
     logs.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));

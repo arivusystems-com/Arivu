@@ -1,5 +1,6 @@
 const Group = require('../models/Group');
 const User = require('../models/User');
+const { logRecordActivity, getRecordActivityLogs } = require('../utils/recordActivityLogger');
 
 // Create Group
 exports.create = async (req, res) => {
@@ -10,17 +11,20 @@ exports.create = async (req, res) => {
             ...req.body,
             organizationId: req.user.organizationId,
             createdBy: req.user?._id || null,
-            members: req.body.members || [],
-            activityLogs: [{
-                user: userName,
-                userId: req.user?._id || null,
-                action: 'created this group',
-                details: { type: 'create' },
-                timestamp: new Date()
-            }]
+            members: req.body.members || []
         };
         
         const group = await Group.create(body);
+        await logRecordActivity({
+            organizationId: req.user.organizationId,
+            moduleKey: 'groups',
+            recordId: group._id,
+            actorId: req.user?._id || null,
+            actorName: userName,
+            action: 'created this group',
+            details: { type: 'create' },
+            timestamp: new Date()
+        });
         const populatedGroup = await Group.findById(group._id)
             .populate('members', 'firstName lastName email username avatar')
             .populate('lead', 'firstName lastName email username avatar')
@@ -187,11 +191,16 @@ exports.update = async (req, res) => {
             });
         }
         
-        // Add activity log
-        group.addActivityLog(userName, req.user?._id, 'updated this group', {
-            fields: Object.keys(req.body)
+        await logRecordActivity({
+            organizationId: req.user.organizationId,
+            moduleKey: 'groups',
+            recordId: group._id,
+            actorId: req.user?._id || null,
+            actorName: userName,
+            action: 'updated this group',
+            details: { fields: Object.keys(req.body) },
+            timestamp: new Date()
         });
-        await group.save();
 
         attachSettingsAuditDiff(res, before, cloneForAudit(group.toObject()), { body: req.body });
         
@@ -290,11 +299,17 @@ exports.addMember = async (req, res) => {
         }
         
         if (group.addMember(userId)) {
-            group.addActivityLog(userName, req.user?._id, 'added member to group', {
-                userId,
-                userName: user.getFullName()
-            });
             await group.save();
+            await logRecordActivity({
+                organizationId: req.user.organizationId,
+                moduleKey: 'groups',
+                recordId: group._id,
+                actorId: req.user?._id || null,
+                actorName: userName,
+                action: 'added member to group',
+                details: { userId, userName: user.getFullName() },
+                timestamp: new Date()
+            });
             
             const populatedGroup = await Group.findById(group._id)
                 .populate('members', 'firstName lastName email username avatar')
@@ -353,11 +368,17 @@ exports.removeMember = async (req, res) => {
                 group.lead = null;
             }
             
-            group.addActivityLog(userName, req.user?._id, 'removed member from group', {
-                userId,
-                userName: userNameToRemove
-            });
             await group.save();
+            await logRecordActivity({
+                organizationId: req.user.organizationId,
+                moduleKey: 'groups',
+                recordId: group._id,
+                actorId: req.user?._id || null,
+                actorName: userName,
+                action: 'removed member from group',
+                details: { userId, userName: userNameToRemove },
+                timestamp: new Date()
+            });
             
             const populatedGroup = await Group.findById(group._id)
                 .populate('members', 'firstName lastName email username avatar')
@@ -384,10 +405,10 @@ exports.removeMember = async (req, res) => {
 // Get Activity Logs
 exports.getActivityLogs = async (req, res) => {
     try {
-        const group = await Group.findOne({
+        const group = await Group.exists({
             _id: req.params.id,
             organizationId: req.user.organizationId
-        }).select('activityLogs');
+        });
         
         if (!group) {
             return res.status(404).json({
@@ -398,7 +419,11 @@ exports.getActivityLogs = async (req, res) => {
         
         res.json({
             success: true,
-            data: group.activityLogs || []
+            data: await getRecordActivityLogs({
+                organizationId: req.user.organizationId,
+                moduleKey: 'groups',
+                recordId: group._id
+            })
         });
     } catch (error) {
         console.error('Error fetching activity logs:', error);

@@ -176,10 +176,10 @@
                       {{ t('astra.nbaHeading') }}
                     </p>
                     <p
-                      v-if="pageContext?.kind === 'record'"
+                      v-if="isRecordContext && recommendationCards.length"
                       class="truncate text-[10px] text-neutral-400"
                     >
-                      {{ t('astra.heroPersonalizedSubtitle') }}
+                      {{ nbaSource === 'ai' ? t('astra.nbaSourceAi') : t('astra.nbaSourceRules') }}
                     </p>
                   </div>
 
@@ -191,32 +191,61 @@
                     />
                   </div>
 
-                  <div v-else class="flex flex-col gap-2.5">
-                    <button
+                  <p
+                    v-else-if="isRecordContext && !recommendationCards.length"
+                    class="rounded-2xl border border-dashed border-neutral-200 px-3.5 py-3 text-xs text-neutral-500 dark:border-white/10 dark:text-neutral-400"
+                  >
+                    {{ t('astra.nbaCaughtUp') }}
+                  </p>
+
+                  <TransitionGroup
+                    v-else
+                    tag="div"
+                    class="flex flex-col gap-2.5"
+                    enter-active-class="transition-opacity duration-300"
+                    enter-from-class="opacity-0"
+                    leave-active-class="transition-opacity duration-200"
+                    leave-to-class="opacity-0"
+                  >
+                    <div
                       v-for="item in recommendationCards"
                       :key="item.id"
-                      type="button"
-                      class="rounded-2xl border border-neutral-200/70 bg-white px-3.5 py-3 text-left shadow-sm transition hover:border-primary-300 dark:border-white/10 dark:bg-neutral-950 dark:hover:border-primary-500/40"
-                      @click="onSuggestion(item.prompt || item.label)"
+                      class="group relative"
                     >
-                      <span class="flex items-start gap-3">
-                        <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary-50 text-primary-600 dark:bg-primary-950/50 dark:text-primary-300">
-                          <component :is="item.icon" class="h-4 w-4" />
-                        </span>
-                        <span class="min-w-0">
-                          <span class="block text-sm font-medium text-neutral-900 dark:text-white">
-                            {{ item.label }}
+                      <button
+                        type="button"
+                        class="w-full rounded-2xl border border-neutral-200/70 bg-white px-3.5 py-3 pr-9 text-left shadow-sm transition hover:border-primary-300 dark:border-white/10 dark:bg-neutral-950 dark:hover:border-primary-500/40"
+                        @click="onSuggestion(item.prompt || item.label)"
+                      >
+                        <span class="flex items-start gap-3">
+                          <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary-50 text-primary-600 dark:bg-primary-950/50 dark:text-primary-300">
+                            <component :is="item.icon" class="h-4 w-4" />
                           </span>
-                          <span
-                            v-if="item.rationale"
-                            class="mt-0.5 block text-xs leading-snug text-neutral-500 dark:text-neutral-400"
-                          >
-                            {{ item.rationale }}
+                          <span class="min-w-0">
+                            <span class="block text-sm font-medium text-neutral-900 dark:text-white">
+                              {{ item.label }}
+                            </span>
+                            <span
+                              v-if="item.rationale"
+                              class="mt-0.5 block text-xs leading-snug text-neutral-500 dark:text-neutral-400"
+                            >
+                              {{ item.rationale }}
+                            </span>
                           </span>
                         </span>
-                      </span>
-                    </button>
-                  </div>
+                      </button>
+                      <button
+                        v-if="isRecordContext && item.recordId"
+                        type="button"
+                        class="absolute right-2 top-2 rounded-lg p-1 text-neutral-400 opacity-0 transition hover:bg-neutral-100 hover:text-neutral-600 focus:opacity-100 group-hover:opacity-100 dark:hover:bg-neutral-800"
+                        :title="t('astra.nbaDismiss')"
+                        :aria-label="t('astra.nbaDismiss')"
+                        @click.stop="onDismissRecommendation(item)"
+                      >
+                        <XMarkIcon class="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </TransitionGroup>
                 </div>
               </div>
             </div>
@@ -537,7 +566,7 @@ import {
 } from '@heroicons/vue/24/outline';
 import { useAuthStore } from '@/stores/authRegistry';
 import { useTabs } from '@/composables/useTabs';
-import { useAstraAsk, type AstraNbaItem, type AstraNextAction, type AstraProposal, type AstraSuggestion } from '@/astra/composables/useAstraAsk';
+import { useAstraAsk, type AstraNbaItem, type AstraNbaSource, type AstraNextAction, type AstraProposal, type AstraSuggestion } from '@/astra/composables/useAstraAsk';
 import { useAstraStatusLine } from '@/astra/composables/useAstraStatusLine';
 import { useAstraConversations } from '@/astra/composables/useAstraConversations';
 import { useAstraVoice } from '@/astra/composables/useAstraVoice';
@@ -611,7 +640,7 @@ const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
 const { activeTab, tabs } = useTabs();
-const { asking, confirming, error, askSync, confirmProposal, dismissProposal, fetchNba } = useAstraAsk('side_panel');
+const { asking, confirming, error, askSync, confirmProposal, dismissProposal, fetchNbaResult, dismissNba } = useAstraAsk('side_panel');
 const { statusLine } = useAstraStatusLine(asking);
 const {
   isListening,
@@ -641,6 +670,9 @@ const conversationTitle = ref('');
 const historyMenuOpen = ref(false);
 const recommendations = ref<AstraNbaItem[]>([]);
 const recommendationsLoading = ref(false);
+const nbaSource = ref<AstraNbaSource>('rules');
+const nbaContextKey = ref('');
+const isRecordContext = computed(() => pageContext.value?.kind === 'record' && Boolean(pageContext.value?.recordId));
 
 const astraIntroCapabilities = computed(() => [
   t('liveChat.inAppAiCapabilityAsk'),
@@ -913,24 +945,74 @@ function pickContextualNba(items: AstraNbaItem[]): AstraNbaItem[] {
   return fallbackRecommendations.value;
 }
 
-async function loadRecommendations() {
-  if (!panelOpen.value) return;
-  recommendationsLoading.value = true;
-  recommendations.value = [];
-  try {
-    const ctx = pageContext.value;
-    const recordId = ctx?.kind === 'record' ? ctx.recordId : undefined;
-    const items = await fetchNba({
+const NBA_AI_WAIT_MS = 5000;
+const NBA_AI_WAIT_STEP_MS = 1200;
+const NBA_WARM_TTL_MS = 5 * 60 * 1000;
+let nbaLoadSeq = 0;
+const nbaWarmedAt = new Map<string, number>();
+
+function nbaRequestFor(ctx: typeof pageContext.value) {
+  const recordId = ctx?.kind === 'record' ? ctx.recordId : undefined;
+  return {
+    contextKey: `${ctx?.moduleKey || ''}:${recordId || ''}`,
+    recordId,
+    params: {
       moduleKey: ctx?.moduleKey,
       recordId,
       recordName: recordId ? contextPillLabel.value : undefined,
       surface: recordId ? 'record' : (ctx?.moduleKey || 'home'),
-    });
-    recommendations.value = pickContextualNba(items);
+    },
+  };
+}
+
+function waitMs(ms: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
+
+/** Silent prefetch on record navigation so AI cards are stored before the panel opens. */
+function warmRecordNba() {
+  const { contextKey, recordId, params } = nbaRequestFor(pageContext.value);
+  if (!recordId) return;
+  const last = nbaWarmedAt.get(contextKey) || 0;
+  if (Date.now() - last < NBA_WARM_TTL_MS) return;
+  nbaWarmedAt.set(contextKey, Date.now());
+  void fetchNbaResult(params);
+}
+
+async function loadRecommendations() {
+  if (!panelOpen.value) return;
+  const { contextKey, recordId, params } = nbaRequestFor(pageContext.value);
+  // Cards already on screen for this record: never swap them mid-view.
+  if (contextKey === nbaContextKey.value && recommendations.value.length) return;
+  const seq = ++nbaLoadSeq;
+  nbaContextKey.value = contextKey;
+  recommendations.value = [];
+  recommendationsLoading.value = true;
+  try {
+    const deadline = Date.now() + NBA_AI_WAIT_MS;
+    let result = await fetchNbaResult(params);
+    // AI still computing: hold the skeleton briefly so the user sees one stable set.
+    while (recordId && result.pending && result.source !== 'ai' && Date.now() < deadline) {
+      await waitMs(NBA_AI_WAIT_STEP_MS);
+      if (seq !== nbaLoadSeq) return;
+      result = await fetchNbaResult(params);
+    }
+    if (seq !== nbaLoadSeq) return;
+    recommendations.value = pickContextualNba(result.items);
+    nbaSource.value = result.source;
   } finally {
-    recommendationsLoading.value = false;
+    if (seq === nbaLoadSeq) recommendationsLoading.value = false;
   }
 }
+
+function onDismissRecommendation(item: AstraNbaItem) {
+  recommendations.value = recommendations.value.filter((r) => r.id !== item.id);
+  void dismissNba(item);
+}
+
+onBeforeUnmount(() => {
+  nbaLoadSeq += 1;
+});
 
 function clampPanelWidth(px: number) {
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
@@ -1505,7 +1587,13 @@ watch(
 watch(
   () => panelOpen.value,
   (open) => {
-    if (open) void loadRecommendations();
+    if (open) {
+      void loadRecommendations();
+    } else {
+      // Next open re-reads the latest stored cards instead of keeping a stale set.
+      nbaLoadSeq += 1;
+      nbaContextKey.value = '';
+    }
   },
 );
 
@@ -1519,7 +1607,9 @@ watch(
   () => {
     historyMenuOpen.value = false;
     if (panelOpen.value) void loadRecommendations();
+    else warmRecordNba();
   },
+  { immediate: true },
 );
 
 watch(onAstraChat, (onChat, wasOnChat) => {

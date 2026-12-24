@@ -293,6 +293,20 @@ module.exports = {
     defaultChannels: ['IN_APP', 'EMAIL'],
     channels: { inApp: true, email: true, push: false, whatsapp: false, sms: false }
   },
+  [domainEvents.EXPORT_READY]: {
+    appKey: 'PLATFORM',
+    recipients: ['EXPORT_REQUESTER'],
+    priority: 'NORMAL',
+    defaultChannels: ['IN_APP', 'EMAIL'],
+    channels: { inApp: true, email: true, push: false, whatsapp: false, sms: false }
+  },
+  [domainEvents.EXPORT_FAILED]: {
+    appKey: 'PLATFORM',
+    recipients: ['EXPORT_REQUESTER'],
+    priority: 'HIGH',
+    defaultChannels: ['IN_APP', 'EMAIL'],
+    channels: { inApp: true, email: true, push: false, whatsapp: false, sms: false }
+  },
   [domainEvents.LIVE_CHAT_MESSAGE_RECEIVED]: {
     appKey: 'PLATFORM',
     recipients: ['LIVE_CHAT_NOTIFY_TARGETS'],

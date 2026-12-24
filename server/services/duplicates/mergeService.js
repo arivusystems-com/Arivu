@@ -11,7 +11,8 @@ const { MODULE_MODELS, summarizeRecord } = require('./evaluate');
 const { emitDuplicateEvent } = require('./events');
 const { personDisplayName } = require('./normalize');
 const { isMergeableModule } = require('./constants');
-const { appendRecordActivityLog } = require('../../utils/recordActivityLogger');
+const RecordActivity = require('../../models/RecordActivity');
+const { logRecordActivity } = require('../../utils/recordActivityLogger');
 
 const MERGEABLE_IDENTITY_FIELDS = {
   people: ['first_name', 'last_name', 'email', 'phone', 'mobile', 'organization'],
@@ -26,9 +27,6 @@ function duplicateDisplayLabel(moduleKey, record) {
   return record.name || String(record._id);
 }
 
-/**
- * Embedded activityLogs (people/orgs) + RecordActivity (ModuleRecordPage).
- */
 async function writeMergeActivityLogs({
   organizationId,
   moduleKey,
@@ -48,35 +46,26 @@ async function writeMergeActivityLogs({
     details.duplicatePersonNumber = duplicate.personNumber;
   }
 
-  if (moduleKey === 'people' || moduleKey === 'organizations') {
-    if (!Array.isArray(master.activityLogs)) master.activityLogs = [];
-    const entry = {
-      user: userName || 'User',
-      userId: userId || undefined,
-      action: 'records_merged',
-      details,
-      timestamp: new Date(),
-    };
-    if (moduleKey === 'people') entry.message = message;
-    master.activityLogs.push(entry);
-    master.markModified('activityLogs');
+  try {
+    await RecordActivity.updateMany(
+      { organizationId, moduleKey, recordId: String(duplicate._id) },
+      { $set: { recordId: String(master._id) } }
+    );
+  } catch (repointErr) {
+    console.warn('[duplicates.merge] RecordActivity re-point failed:', repointErr?.message || repointErr);
   }
 
-  if (userId && organizationId && master._id) {
-    try {
-      await appendRecordActivityLog({
-        organizationId,
-        moduleKey,
-        recordId: master._id,
-        authorId: userId,
-        action: 'merged',
-        message,
-        details,
-      });
-    } catch (logErr) {
-      console.warn('[duplicates.merge] RecordActivity log failed:', logErr?.message || logErr);
-    }
-  }
+  await logRecordActivity({
+    organizationId,
+    moduleKey,
+    recordId: master._id,
+    actorId: userId || null,
+    actorName: userName || 'User',
+    action: 'merged',
+    message,
+    details,
+    timestamp: new Date(),
+  });
 }
 
 function unionParticipations(masterParts = {}, dupParts = {}) {
@@ -252,6 +241,8 @@ async function mergeRecords({
       master.types = [...types];
     }
 
+    await master.save();
+
     await writeMergeActivityLogs({
       organizationId,
       moduleKey: key,
@@ -260,8 +251,6 @@ async function mergeRecords({
       userId,
       userName,
     });
-
-    await master.save();
 
     if (key === 'people') await reassignPeopleRelations(organizationId, master._id, duplicate._id);
     if (key === 'organizations') await reassignOrganizationRelations(organizationId, master._id, duplicate._id);

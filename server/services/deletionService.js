@@ -55,6 +55,23 @@ const APP_KEY_BY_MODULE = {
 };
 
 /**
+ * Model + scope for a module. Tenant-created custom modules share CustomModuleRecord (scoped by
+ * moduleKey); records stay purgeable/restorable even after the module definition is deleted.
+ */
+async function resolveTrashModel(moduleKey, organizationId) {
+  const getModel = MODEL_BY_KEY[moduleKey];
+  if (getModel) return { Model: getModel(), scope: {} };
+  const key = String(moduleKey || '').toLowerCase().trim();
+  if (!key || !organizationId) return null;
+  const CustomModuleRecord = require('../models/CustomModuleRecord');
+  const ModuleDefinition = require('../models/ModuleDefinition');
+  const isCustom =
+    (await ModuleDefinition.exists({ organizationId, key, type: 'custom' })) ||
+    (await CustomModuleRecord.exists({ organizationId, moduleKey: key }));
+  return isCustom ? { Model: CustomModuleRecord, scope: { moduleKey: key } } : null;
+}
+
+/**
  * Build base query for fetching a record. Organization uses tenant context.
  */
 function buildFindQuery(moduleKey, recordId, organizationId, options = {}) {
@@ -114,7 +131,7 @@ function computeDisplayName(moduleKey, record, originalId) {
   if (moduleKey === 'documents') {
     return record.title || record.documentNumber || String(originalId || '');
   }
-  return String(originalId || '');
+  return record.name || record.title || record.recordNumber || String(originalId || '');
 }
 
 /**
@@ -173,10 +190,11 @@ async function moveToTrash(params) {
     tenantUserIds: cachedTenantUserIds = null
   } = params;
 
-  const Model = MODEL_BY_KEY[moduleKey]?.();
-  if (!Model) {
+  const resolved = await resolveTrashModel(moduleKey, organizationId);
+  if (!resolved) {
     return { ok: false, message: `Unknown module: ${moduleKey}` };
   }
+  const { Model, scope } = resolved;
 
   try {
     let findQuery;
@@ -187,7 +205,7 @@ async function moveToTrash(params) {
         relaxOrganizationsCreatedBy
       });
     } else {
-      findQuery = buildFindQuery(moduleKey, recordId, organizationId);
+      findQuery = { ...buildFindQuery(moduleKey, recordId, organizationId), ...scope };
     }
 
     const record = await Model.findOne(findQuery).lean();
@@ -219,7 +237,7 @@ async function moveToTrash(params) {
 
     const snapshotDoc = await TrashSnapshot.create({
       organizationId,
-      appKey: appKey || APP_KEY_BY_MODULE[moduleKey],
+      appKey: appKey || APP_KEY_BY_MODULE[moduleKey] || 'platform',
       moduleKey,
       originalId: recordId,
       displayName,
@@ -280,10 +298,11 @@ async function moveToTrash(params) {
 async function restore(params) {
   const { moduleKey, recordId, organizationId, userId } = params;
 
-  const Model = MODEL_BY_KEY[moduleKey]?.();
-  if (!Model) {
+  const resolved = await resolveTrashModel(moduleKey, organizationId);
+  if (!resolved) {
     return { ok: false, reason: 'Unknown module' };
   }
+  const { Model, scope } = resolved;
 
   try {
     let findQuery;
@@ -291,7 +310,7 @@ async function restore(params) {
       const tenantUserIds = await getTenantUserIds(organizationId);
       findQuery = { _id: recordId, deletedAt: { $ne: null }, isTenant: false, createdBy: { $in: tenantUserIds } };
     } else {
-      findQuery = { _id: recordId, organizationId, deletedAt: { $ne: null } };
+      findQuery = { _id: recordId, organizationId, deletedAt: { $ne: null }, ...scope };
     }
 
     const record = await Model.findOne(findQuery);
@@ -372,10 +391,11 @@ async function restore(params) {
 async function purge(params) {
   const { moduleKey, recordId, organizationId } = params;
 
-  const Model = MODEL_BY_KEY[moduleKey]?.();
-  if (!Model) {
+  const resolved = await resolveTrashModel(moduleKey, organizationId);
+  if (!resolved) {
     return { ok: false, reason: 'Unknown module' };
   }
+  const { Model, scope } = resolved;
 
   try {
     const snapshot = await TrashSnapshot.findOne({
@@ -396,7 +416,7 @@ async function purge(params) {
       const tenantUserIds = await getTenantUserIds(organizationId);
       deleteQuery = { _id: recordId, isTenant: false, createdBy: { $in: tenantUserIds } };
     } else {
-      deleteQuery = { _id: recordId, organizationId };
+      deleteQuery = { _id: recordId, organizationId, ...scope };
     }
 
     await Model.deleteOne(deleteQuery);
@@ -492,15 +512,16 @@ async function purgeSnapshotDocs({ moduleKey, snapshots, organizationId }) {
 
   const purgeableIds = purgeable.map((s) => s.originalId);
   const snapshotIds = purgeable.map((s) => s._id);
-  const Model = MODEL_BY_KEY[moduleKey]?.();
+  const resolved = await resolveTrashModel(moduleKey, organizationId);
 
   const ops = [TrashSnapshot.deleteMany({ _id: { $in: snapshotIds } })];
-  if (Model) {
+  if (resolved) {
+    const { Model, scope } = resolved;
     let deleteQuery;
     if (moduleKey === 'organizations') {
       deleteQuery = { _id: { $in: purgeableIds }, isTenant: false };
     } else {
-      deleteQuery = { _id: { $in: purgeableIds }, organizationId };
+      deleteQuery = { _id: { $in: purgeableIds }, organizationId, ...scope };
     }
     ops.unshift(Model.deleteMany(deleteQuery));
   }
@@ -551,7 +572,7 @@ async function purgeBulk(params) {
   for (const entry of items || []) {
     const moduleKey = String(entry?.moduleKey || '').trim();
     const recordId = String(entry?.recordId || '').trim();
-    if (!moduleKey || !recordId || !MODEL_BY_KEY[moduleKey]) continue;
+    if (!moduleKey || !recordId) continue;
     if (!grouped.has(moduleKey)) grouped.set(moduleKey, []);
     grouped.get(moduleKey).push(recordId);
   }
@@ -657,10 +678,11 @@ async function bulkMoveToTrash(params) {
     relaxOrganizationsCreatedBy: relaxOrganizationsCreatedByParam = false
   } = params;
 
-  const Model = MODEL_BY_KEY[moduleKey]?.();
-  if (!Model) {
+  const resolved = await resolveTrashModel(moduleKey, organizationId);
+  if (!resolved) {
     return { ok: false, message: `Unknown module: ${moduleKey}` };
   }
+  const { Model, scope } = resolved;
 
   const ids = [...new Set((recordIds || []).map((id) => String(id).trim()).filter(Boolean))];
   if (ids.length === 0) {
@@ -669,7 +691,7 @@ async function bulkMoveToTrash(params) {
 
   const objectIds = castObjectIdList(ids);
   const failures = [];
-  const resolvedAppKey = appKey || APP_KEY_BY_MODULE[moduleKey];
+  const resolvedAppKey = appKey || APP_KEY_BY_MODULE[moduleKey] || 'platform';
   const tenantUserIds = moduleKey === 'organizations'
     ? await getTenantUserIds(organizationId)
     : null;
@@ -706,7 +728,8 @@ async function bulkMoveToTrash(params) {
     findQuery = {
       _id: { $in: objectIds },
       organizationId,
-      deletedAt: null
+      deletedAt: null,
+      ...scope
     };
   }
 
