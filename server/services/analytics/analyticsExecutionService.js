@@ -206,33 +206,6 @@ async function getExecutionById(executionId, organizationId) {
     .lean();
 }
 
-/**
- * Resolve the report document bound to an analytics widget.
- * When a pinned reportVersion no longer matches (report republished), fall back to the
- * current published report for the same reportId.
- */
-async function resolveWidgetBoundReport(widget, organizationId) {
-  if (!widget?.reportId) return null;
-
-  const baseQuery = {
-    _id: widget.reportId,
-    organizationId,
-  };
-
-  if (widget.reportVersion) {
-    const pinned = await AnalyticsReport.findOne({
-      ...baseQuery,
-      version: widget.reportVersion,
-    }).lean();
-    if (pinned) return pinned;
-  }
-
-  return AnalyticsReport.findOne({
-    ...baseQuery,
-    status: 'published',
-  }).lean();
-}
-
 module.exports = {
   createExecutionRecord,
   runAnalyticsReportCore,
@@ -240,5 +213,4 @@ module.exports = {
   listExecutions,
   getExecutionById,
   updateReportRuntimeStats,
-  resolveWidgetBoundReport,
 };

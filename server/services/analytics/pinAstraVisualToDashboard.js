@@ -2,15 +2,15 @@
 
 /**
  * Pin an Astra visual (chart/table/progress) onto an Analytics dashboard.
- * Creates a live AnalyticsReport + AnalyticsWidget (not a static snapshot),
- * then appends the widget to the target dashboard layout.
+ * Creates a live AnalyticsReport + AnalyticsReportView (not a static snapshot),
+ * then appends a tile for the view to the target dashboard.
  */
 
-const crypto = require('crypto');
 const AnalyticsReport = require('../../models/AnalyticsReport');
-const AnalyticsWidget = require('../../models/AnalyticsWidget');
+const AnalyticsReportView = require('../../models/AnalyticsReportView');
 const AnalyticsDashboard = require('../../models/AnalyticsDashboard');
 const { getAnalyticsModuleConfig } = require('./analyticsModuleRegistry');
+const { listTenantAnalyticsModules } = require('./analyticsModuleCatalogService');
 
 // Legacy NL filter inference (aiAstraReportBuilderService.detectFilters) removed with Astra v2.
 // Pins now fall back to no NL-derived filter tree; explicit filterTree still honored.
@@ -276,6 +276,7 @@ async function resolveTargetDashboard({
   userId,
   dashboardId = '',
   appKey = 'SALES',
+  bypassSharing = false,
 }) {
   if (dashboardId) {
     const existing = await AnalyticsDashboard.findOne({
@@ -287,6 +288,13 @@ async function resolveTargetDashboard({
       const err = new Error('Dashboard not found');
       err.statusCode = 404;
       err.code = 'DASHBOARD_NOT_FOUND';
+      throw err;
+    }
+    const canEdit = bypassSharing || (existing.category !== 'app' && String(existing.ownerId) === String(userId));
+    if (!canEdit) {
+      const err = new Error('You do not have permission to edit this dashboard');
+      err.statusCode = 403;
+      err.code = 'DASHBOARD_EDIT_DENIED';
       throw err;
     }
     return existing;
@@ -313,8 +321,7 @@ async function resolveTargetDashboard({
     apiName,
     description: 'Charts and tables pinned from Astra',
     category: 'personal',
-    appKey: String(appKey || 'SALES').toUpperCase() || null,
-    layout: [],
+    appKey: null,
     isDefault: false,
     status: 'published',
     version: 1,
@@ -344,6 +351,7 @@ async function pinAstraVisualToDashboard({
   dashboardId = '',
   appKey = 'SALES',
   titleOverride = '',
+  bypassSharing = false,
 }) {
   if (!visual || typeof visual !== 'object') {
     const err = new Error('visual is required');
@@ -438,109 +446,21 @@ async function pinAstraVisualToDashboard({
     tags: ['astra', 'pinned'],
   });
 
-  const widgetApiName = await ensureUniqueApiName(
-    organizationId,
-    slugify(name, 'astra_widget'),
-    AnalyticsWidget
-  );
-
   const mappedGroup = recordChart
     ? recordLabelField(inferred.moduleKey)
     : (inferred.groupField || DEFAULT_GROUP_BY[inferred.moduleKey] || 'status');
+  const widgetChart = tabular ? 'table' : chartType;
+  const columnMapping = buildColumnMapping({ groupField: mappedGroup, metric: effectiveMetric, chartType: widgetChart });
 
-  const columnMapping = buildColumnMapping({
-    groupField: mappedGroup,
-    metric: effectiveMetric,
-    chartType: tabular ? 'table' : chartType,
-  });
-
-  const widget = await AnalyticsWidget.create({
-    organizationId,
-    name,
-    apiName: widgetApiName,
-    description: tabular
-      ? `Pinned from Astra · ${inferred.moduleKey} list`
-      : (recordChart
-        ? `Pinned from Astra · ${inferred.moduleKey} records`
-        : `Pinned from Astra · ${inferred.moduleKey}`),
-    chartType: tabular ? 'table' : chartType,
-    category: 'custom',
-    reportId: report._id,
-    reportApiName: report.apiName,
-    reportVersion: report.version,
-    columnMapping,
-    kpiValueField: chartType === 'kpi' && !tabular ? columnMapping.metric : null,
-    kpiLabel: chartType === 'kpi' && !tabular ? name : null,
-    status: 'published',
-    version: 1,
-    publishedAt: new Date(),
-    visibility: 'private',
-    ownerId: userId,
-    createdBy: userId,
-    tags: ['astra', 'pinned'],
-    templateKey: 'astra_pin',
-  });
-
-  await AnalyticsReport.updateOne(
-    { _id: report._id, organizationId },
-    { $inc: { widgetCount: 1 } }
-  );
-
-  const dashboard = await resolveTargetDashboard({
+  return attachViewTile({
     organizationId,
     userId,
+    report,
+    widgetLike: { name, chartType: widgetChart, columnMapping },
     dashboardId,
     appKey,
+    bypassSharing,
   });
-
-  const layout = Array.isArray(dashboard.layout) ? [...dashboard.layout] : [];
-  const maxY = layout.reduce(
-    (max, item) => Math.max(max, Number(item.y || 0) + Number(item.h || 0)),
-    0
-  );
-  const instanceId = `astra_${crypto.randomUUID().slice(0, 12)}`;
-  layout.push({
-    widgetId: widget._id,
-    instanceId,
-    x: 0,
-    y: maxY,
-    w: chartType === 'kpi' ? 3 : 6,
-    h: chartType === 'kpi' ? 2 : 4,
-  });
-
-  dashboard.layout = layout;
-  dashboard.widgetCount = layout.length;
-  dashboard.updatedBy = userId;
-  if (dashboard.status === 'draft') {
-    dashboard.status = 'published';
-    dashboard.publishedAt = dashboard.publishedAt || new Date();
-  }
-  await dashboard.save();
-
-  await AnalyticsWidget.updateOne(
-    { _id: widget._id, organizationId },
-    { $inc: { dashboardCount: 1 } }
-  );
-
-  return {
-    dashboard: {
-      _id: String(dashboard._id),
-      name: dashboard.name,
-      category: dashboard.category,
-      appKey: dashboard.appKey,
-    },
-    widget: {
-      _id: String(widget._id),
-      name: widget.name,
-      chartType: widget.chartType,
-    },
-    report: {
-      _id: String(report._id),
-      name: report.name,
-      primaryModule: report.primaryModule,
-    },
-    instanceId,
-  };
 }
 
 /**
@@ -554,6 +474,7 @@ async function pinExistingReportToDashboard({
   appKey = 'SALES',
   chartType = 'bar',
   titleOverride = '',
+  bypassSharing = false,
 } = {}) {
   if (!report?._id) {
     const err = new Error('report is required');
@@ -593,100 +514,52 @@ async function pinExistingReportToDashboard({
     .trim()
     .slice(0, 120);
 
-  const widgetApiName = await ensureUniqueApiName(
-    organizationId,
-    slugify(name, 'astra_widget'),
-    AnalyticsWidget
-  );
+  const columnMapping = buildColumnMapping({ groupField, metric, chartType: resolvedChart });
 
-  const columnMapping = buildColumnMapping({
-    groupField,
-    metric,
-    chartType: resolvedChart,
-  });
-
-  const widget = await AnalyticsWidget.create({
-    organizationId,
-    name,
-    apiName: widgetApiName,
-    description: `Pinned from Astra Report Builder · ${report.primaryModule}`,
-    chartType: resolvedChart,
-    category: 'custom',
-    reportId: report._id,
-    reportApiName: report.apiName,
-    reportVersion: report.version || 1,
-    columnMapping,
-    kpiValueField: resolvedChart === 'kpi' ? columnMapping.metric : null,
-    kpiLabel: resolvedChart === 'kpi' ? name : null,
-    status: 'published',
-    version: 1,
-    publishedAt: new Date(),
-    visibility: 'private',
-    ownerId: userId,
-    createdBy: userId,
-    tags: ['astra', 'pinned', 'report-builder'],
-    templateKey: 'astra_report_pin',
-  });
-
-  await AnalyticsReport.updateOne(
-    { _id: report._id, organizationId },
-    { $inc: { widgetCount: 1 } }
-  );
-
-  const dashboard = await resolveTargetDashboard({
+  return attachViewTile({
     organizationId,
     userId,
+    report,
+    widgetLike: { name, chartType: resolvedChart, columnMapping },
     dashboardId,
     appKey,
+    bypassSharing,
   });
+}
 
-  const layout = Array.isArray(dashboard.layout) ? [...dashboard.layout] : [];
-  const maxY = layout.reduce(
-    (max, item) => Math.max(max, Number(item.y || 0) + Number(item.h || 0)),
-    0
-  );
-  const instanceId = `astra_${crypto.randomUUID().slice(0, 12)}`;
-  layout.push({
-    widgetId: widget._id,
-    instanceId,
-    x: 0,
-    y: maxY,
-    w: resolvedChart === 'kpi' ? 3 : 6,
-    h: resolvedChart === 'kpi' ? 2 : 4,
-  });
-
-  dashboard.layout = layout;
-  dashboard.widgetCount = layout.length;
-  dashboard.updatedBy = userId;
-  if (dashboard.status === 'draft') {
-    dashboard.status = 'published';
-    dashboard.publishedAt = dashboard.publishedAt || new Date();
+async function attachViewTile({ organizationId, userId, report, widgetLike, dashboardId, appKey, bypassSharing }) {
+  const { createDefaultView, viewDocFromWidget } = require('../../controllers/analyticsReportViewController');
+  if (!report.appKey) {
+    const source = (await listTenantAnalyticsModules(organizationId)).find((m) => m.moduleKey === report.primaryModule);
+    if (source?.appKey) {
+      report.appKey = source.appKey;
+      await AnalyticsReport.updateOne({ _id: report._id, organizationId }, { $set: { appKey: source.appKey } });
+    }
   }
+  const hasDefault = await AnalyticsReportView.exists({ organizationId, reportId: report._id, isDefault: true, deletedAt: null });
+  if (!hasDefault) await createDefaultView(report, userId);
+  const view = await AnalyticsReportView.create(viewDocFromWidget(widgetLike, report, userId));
+
+  const dashboard = await resolveTargetDashboard({ organizationId, userId, dashboardId, appKey, bypassSharing });
+  if (dashboard.category === 'app' && String(report.appKey || '').toUpperCase() !== String(dashboard.appKey || '').toUpperCase()) {
+    const err = new Error('App dashboards only accept widgets from the same app');
+    err.statusCode = 400;
+    err.code = 'APP_MISMATCH';
+    throw err;
+  }
+  const tiles = dashboard.tiles || [];
+  const maxY = tiles.reduce((max, t) => Math.max(max, (t.layout?.y || 0) + (t.layout?.h || 0)), 0);
+  const kpi = view.type === 'kpi';
+  tiles.push({ viewId: view._id, layout: { x: 0, y: maxY, w: kpi ? 3 : 6, h: kpi ? 2 : 4 } });
+  dashboard.tiles = tiles;
+  dashboard.updatedBy = userId;
   await dashboard.save();
 
-  await AnalyticsWidget.updateOne(
-    { _id: widget._id, organizationId },
-    { $inc: { dashboardCount: 1 } }
-  );
-
   return {
-    dashboard: {
-      _id: String(dashboard._id),
-      name: dashboard.name,
-      category: dashboard.category,
-      appKey: dashboard.appKey,
-    },
-    widget: {
-      _id: String(widget._id),
-      name: widget.name,
-      chartType: widget.chartType,
-    },
-    report: {
-      _id: String(report._id),
-      name: report.name,
-      primaryModule: report.primaryModule,
-    },
-    instanceId,
+    dashboard: { _id: String(dashboard._id), name: dashboard.name, category: dashboard.category, appKey: dashboard.appKey },
+    view: { _id: String(view._id), name: view.name, type: view.type, chartType: view.config?.chartType || null },
+    report: { _id: String(report._id), name: report.name, primaryModule: report.primaryModule },
+    tileId: String(tiles[tiles.length - 1]._id || ''),
   };
 }
 

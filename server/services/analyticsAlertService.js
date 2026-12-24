@@ -1,6 +1,8 @@
 const mongoose = require('mongoose');
 const AnalyticsAlert = require('../models/AnalyticsAlert');
-const AnalyticsWidget = require('../models/AnalyticsWidget');
+const AnalyticsReportView = require('../models/AnalyticsReportView');
+const AnalyticsReport = require('../models/AnalyticsReport');
+const { canViewReport } = require('./analytics/analyticsReportAccessService');
 const {
   ANALYTICS_ALERT_STATUSES,
   ANALYTICS_ALERT_OPERATORS,
@@ -14,8 +16,8 @@ function parseAlertPayload(body = {}) {
     throw err;
   }
 
-  if (!body.widgetId || !mongoose.Types.ObjectId.isValid(body.widgetId)) {
-    const err = new Error('Valid widgetId is required');
+  if (!body.viewId || !mongoose.Types.ObjectId.isValid(body.viewId)) {
+    const err = new Error('Valid viewId is required');
     err.statusCode = 400;
     throw err;
   }
@@ -43,7 +45,7 @@ function parseAlertPayload(body = {}) {
 
   return {
     name,
-    widgetId: body.widgetId,
+    viewId: body.viewId,
     metricField: body.metricField ? String(body.metricField).trim() : null,
     operator,
     threshold,
@@ -54,21 +56,15 @@ function parseAlertPayload(body = {}) {
   };
 }
 
-async function ensurePublishedWidget(widgetId, organizationId) {
-  const widget = await AnalyticsWidget.findOne({
-    _id: widgetId,
-    organizationId,
-    status: 'published',
-  })
-    .select('_id name apiName status ownerId')
-    .lean();
-
-  if (!widget) {
-    const err = new Error('Published widget not found');
+async function ensureAccessibleView(viewId, organizationId, user) {
+  const view = await AnalyticsReportView.findOne({ _id: viewId, organizationId, deletedAt: null }).select('_id reportId').lean();
+  const report = view && (await AnalyticsReport.findOne({ _id: view.reportId, organizationId, status: 'published' }).lean());
+  if (!report || !(await canViewReport(user, report, organizationId))) {
+    const err = new Error('Widget not found');
     err.statusCode = 404;
     throw err;
   }
-  return widget;
+  return view;
 }
 
 function assertCanManageAlert(user, alert) {
@@ -83,7 +79,7 @@ function assertCanManageAlert(user, alert) {
 
 async function listAlerts(organizationId, filters = {}) {
   const query = { organizationId };
-  if (filters.widgetId) query.widgetId = filters.widgetId;
+  if (filters.viewId) query.viewId = filters.viewId;
   if (filters.status) query.status = filters.status;
 
   const page = Math.max(parseInt(filters.page, 10) || 1, 1);
@@ -95,7 +91,7 @@ async function listAlerts(organizationId, filters = {}) {
       .sort({ updatedAt: -1 })
       .skip(skip)
       .limit(limit)
-      .populate('widgetId', 'name apiName chartType status')
+      .populate('viewId', 'name type reportId')
       .populate('ownerId', 'firstName lastName email')
       .populate('recipientUserIds', 'firstName lastName email')
       .lean(),
@@ -110,7 +106,7 @@ async function listAlerts(organizationId, filters = {}) {
 
 async function getAlertById(id, organizationId) {
   return AnalyticsAlert.findOne({ _id: id, organizationId })
-    .populate('widgetId', 'name apiName chartType status reportId')
+    .populate('viewId', 'name type reportId')
     .populate('ownerId', 'firstName lastName email')
     .populate('recipientUserIds', 'firstName lastName email')
     .lean();
@@ -118,7 +114,7 @@ async function getAlertById(id, organizationId) {
 
 async function createAlert(organizationId, user, body) {
   const payload = parseAlertPayload(body);
-  await ensurePublishedWidget(payload.widgetId, organizationId);
+  await ensureAccessibleView(payload.viewId, organizationId, user);
 
   const recipients =
     payload.recipientUserIds.length > 0 ? payload.recipientUserIds : [user._id];
@@ -144,13 +140,13 @@ async function updateAlert(id, organizationId, user, body) {
   }
   assertCanManageAlert(user, alert);
 
-  const payload = parseAlertPayload({ ...alert.toObject(), ...body, widgetId: body.widgetId || alert.widgetId });
-  if (body.widgetId && String(body.widgetId) !== String(alert.widgetId)) {
-    await ensurePublishedWidget(payload.widgetId, organizationId);
+  const payload = parseAlertPayload({ ...alert.toObject(), ...body, viewId: body.viewId || alert.viewId });
+  if (body.viewId && String(body.viewId) !== String(alert.viewId)) {
+    await ensureAccessibleView(payload.viewId, organizationId, user);
   }
 
   alert.name = payload.name;
-  alert.widgetId = payload.widgetId;
+  alert.viewId = payload.viewId;
   alert.metricField = payload.metricField;
   alert.operator = payload.operator;
   alert.threshold = payload.threshold;

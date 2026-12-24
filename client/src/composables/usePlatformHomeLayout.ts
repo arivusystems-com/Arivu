@@ -163,21 +163,21 @@ export function usePlatformHomeLayout() {
     return next;
   }
 
-  function hasAnalyticsWidget(widgetId: string) {
-    const id = String(widgetId);
+  function hasAnalyticsWidget(viewId: string) {
+    const id = String(viewId);
     return layout.value.items.some(
-      (item) => item.type === 'analytics' && String(item.widgetId) === id && item.enabled !== false,
+      (item) => item.type === 'analytics' && String(item.viewId) === id && item.enabled !== false,
     );
   }
 
-  function addAnalyticsWidget(widgetId: string, widgetName?: string) {
-    if (hasAnalyticsWidget(widgetId)) return null;
+  function addAnalyticsWidget(viewId: string, widgetName?: string) {
+    if (hasAnalyticsWidget(viewId)) return null;
 
     const instanceId = crypto.randomUUID();
     layout.value.items.push({
       instanceId,
       type: 'analytics',
-      widgetId: String(widgetId),
+      viewId: String(viewId),
       enabled: true,
       x: 0,
       y: nextPlatformHomeLayoutY(layout.value.items),

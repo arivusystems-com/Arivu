@@ -35,15 +35,15 @@
       <label class="block text-sm">
         <span class="mb-1 block font-medium">{{ t('analytics.alertsWidget') }}</span>
         <select
-          v-model="form.widgetId"
+          v-model="form.viewId"
           required
           :disabled="Boolean(editingId)"
           class="w-full rounded-lg border px-3 py-2 text-sm disabled:opacity-60 dark:border-neutral-600 dark:bg-neutral-900"
         >
           <option value="">{{ t('analytics.alertsSelectWidget') }}</option>
-          <option v-for="widget in publishedWidgets" :key="widget._id" :value="widget._id">
-            {{ widget.name }}
-          </option>
+          <optgroup v-for="report in viewCatalog" :key="report._id" :label="report.name">
+            <option v-for="view in report.views" :key="view._id" :value="view._id">{{ view.name }}</option>
+          </optgroup>
         </select>
       </label>
       <label class="block text-sm">
@@ -108,7 +108,7 @@
         <tbody class="divide-y divide-neutral-200 dark:divide-neutral-700">
           <tr v-for="row in alerts" :key="row._id">
             <td class="px-4 py-3 font-medium">{{ row.name }}</td>
-            <td class="px-4 py-3">{{ widgetLabel(row.widgetId) }}</td>
+            <td class="px-4 py-3">{{ widgetLabel(row.viewId) }}</td>
             <td class="px-4 py-3">{{ formatCondition(row) }}</td>
             <td class="px-4 py-3 capitalize">{{ row.status }}</td>
             <td class="px-4 py-3">{{ formatDate(row.lastTriggeredAt) }}</td>
@@ -151,7 +151,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useAuthStore } from '@/stores/authRegistry';
 import { useAnalyticsAlerts } from '@/composables/useAnalyticsAlerts';
-import { useAnalyticsWidgets } from '@/composables/useAnalyticsWidgets';
+import { useAnalyticsReports } from '@/composables/useAnalyticsReports';
 import {
   captureAnalyticsAlertCreated,
   captureAnalyticsAlertDeleted,
@@ -177,13 +177,13 @@ const {
   resumeAlert,
 } = useAnalyticsAlerts();
 
-const { widgets, fetchWidgets } = useAnalyticsWidgets();
+const { viewCatalog, fetchViewCatalog } = useAnalyticsReports();
 
 const showForm = ref(false);
 const editingId = ref(null);
 const form = reactive({
   name: '',
-  widgetId: '',
+  viewId: '',
   metricField: '',
   operator: 'lt',
   threshold: 80,
@@ -192,13 +192,12 @@ const form = reactive({
 });
 
 const canManage = computed(() => authStore.can('reports', 'edit'));
-const publishedWidgets = computed(() => widgets.value.filter((w) => w.status === 'published'));
+const viewNames = computed(() => new Map(viewCatalog.value.flatMap((r) => r.views.map((v) => [v._id, `${r.name} · ${v.name}`]))));
 
-function widgetLabel(widgetId) {
-  if (!widgetId) return '—';
-  if (typeof widgetId === 'object') return widgetId.name || '—';
-  const match = widgets.value.find((w) => w._id === widgetId);
-  return match?.name || widgetId;
+function widgetLabel(view) {
+  if (!view) return '—';
+  const id = typeof view === 'object' ? view._id : view;
+  return viewNames.value.get(id) || (typeof view === 'object' ? view.name : id);
 }
 
 function formatCondition(row) {
@@ -214,7 +213,7 @@ function formatDate(value) {
 
 function resetForm() {
   form.name = '';
-  form.widgetId = String(route.query.widgetId || '');
+  form.viewId = String(route.query.viewId || '');
   form.metricField = '';
   form.operator = 'lt';
   form.threshold = 80;
@@ -231,7 +230,7 @@ function openCreateForm() {
 function openEditForm(row) {
   editingId.value = row._id;
   form.name = row.name;
-  form.widgetId = typeof row.widgetId === 'object' ? row.widgetId._id : row.widgetId;
+  form.viewId = typeof row.viewId === 'object' ? row.viewId?._id : row.viewId;
   form.metricField = row.metricField || '';
   form.operator = row.operator;
   form.threshold = row.threshold;
@@ -248,7 +247,7 @@ function cancelForm() {
 async function submitForm() {
   const payload = {
     name: form.name,
-    widgetId: form.widgetId,
+    viewId: form.viewId,
     metricField: form.metricField || null,
     operator: form.operator,
     threshold: form.threshold,
@@ -268,7 +267,7 @@ async function submitForm() {
 
   const res = await createAlert(payload);
   if (res?.success) {
-    captureAnalyticsAlertCreated({ alert_id: res.data?._id, widget_id: form.widgetId });
+    captureAnalyticsAlertCreated({ alert_id: res.data?._id, view_id: form.viewId });
     cancelForm();
     await fetchAlerts();
   }
@@ -294,15 +293,15 @@ async function remove(id) {
 }
 
 function goHome() {
-  router.push({ name: 'analytics-home' });
+  router.push({ name: 'dashboards' });
 }
 
 onMounted(async () => {
   await Promise.all([
-    fetchWidgets({ status: 'published', limit: 200 }),
-    fetchAlerts({ widgetId: route.query.widgetId }),
+    fetchViewCatalog(),
+    fetchAlerts({ viewId: route.query.viewId }),
   ]);
-  if (route.query.widgetId && canManage.value) {
+  if (route.query.viewId && canManage.value) {
     openCreateForm();
   }
 });

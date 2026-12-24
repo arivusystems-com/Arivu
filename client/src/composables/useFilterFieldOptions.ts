@@ -40,7 +40,8 @@ function cacheKey(moduleKey: string, fieldKey: string) {
 
 export function useFilterFieldOptions(
   moduleKey: Ref<string> | ComputedRef<string>,
-  currentUserId: Ref<string | undefined>
+  currentUserId: Ref<string | undefined>,
+  settings: { valuesEndpoint?: string } = {}
 ) {
   const optionsByKey = reactive<Record<string, FilterConfig['options']>>({});
   const loadingKeys = new Set<string>();
@@ -181,7 +182,7 @@ export function useFilterFieldOptions(
     loadingKeys.add(scopedKey);
     try {
       const mod = moduleKeyOverride || moduleKey.value;
-      const response = await apiClient.get('/marketing/segments/field-options', {
+      const response = await apiClient.get(settings.valuesEndpoint || '/marketing/segments/field-options', {
         params: { moduleKey: mod, fieldKey: key },
         cache: 'no-store'
       });

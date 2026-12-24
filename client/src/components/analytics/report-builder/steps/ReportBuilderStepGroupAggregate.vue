@@ -5,7 +5,7 @@
       :subtitle="t('analytics.builderStepHint_groupAggregate')"
     />
 
-    <div class="grid gap-4 lg:grid-cols-2">
+    <div class="space-y-4">
       <div :class="rbPanel">
         <div class="border-b border-zinc-200/80 px-4 py-3 dark:border-zinc-800">
           <p class="text-sm font-medium text-zinc-900 dark:text-zinc-100">{{ t('analytics.builderRowGrouping') }}</p>
@@ -77,7 +77,35 @@
       </div>
     </div>
 
-    <div class="grid gap-4 lg:grid-cols-2">
+    <div v-if="rowGroups.length" :class="rbPanel">
+      <div class="flex items-center justify-between gap-2 border-b border-zinc-200/80 px-4 py-3 dark:border-zinc-800">
+        <p class="text-sm font-medium text-zinc-900 dark:text-zinc-100">{{ t('analytics.fieldMetrics') }}</p>
+        <button type="button" :class="rbLink" class="text-xs" @click="addMetric">{{ t('analytics.metricAdd') }}</button>
+      </div>
+      <div class="space-y-2 p-4">
+        <div
+          v-for="(metric, index) in metricsLocal"
+          :key="index"
+          class="flex items-center gap-2 rounded-lg bg-zinc-50 p-3 dark:bg-zinc-800/40"
+        >
+          <div class="grid flex-1 gap-2 sm:grid-cols-3">
+            <HeadlessSelect v-model="metric.fn" :options="aggregationFnOptions" teleport />
+            <HeadlessSelect
+              v-if="metric.fn !== 'count'"
+              v-model="metric.field"
+              :options="numericFieldOptions"
+              teleport
+            />
+            <input v-model="metric.label" type="text" :placeholder="t('analytics.metricLabel')" :class="rbInput" />
+          </div>
+          <button type="button" class="shrink-0 text-zinc-400 hover:text-red-500" @click="removeMetric(index)">
+            <XMarkIcon class="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="space-y-4">
       <div :class="rbPanel">
         <div class="border-b border-zinc-200/80 px-4 py-3 dark:border-zinc-800">
           <p class="text-sm font-medium text-zinc-900 dark:text-zinc-100">{{ t('analytics.builderGroupSettings') }}</p>
@@ -127,29 +155,6 @@
             </button>
           </div>
           <p v-if="!sortingLocal.length" class="text-sm text-zinc-400">{{ t('analytics.builderNoSorting') }}</p>
-        </div>
-      </div>
-    </div>
-
-    <div v-if="rowGroups.length" :class="rbPanel">
-      <div class="flex items-center justify-between gap-2 border-b border-zinc-200/80 px-4 py-3 dark:border-zinc-800">
-        <p class="text-sm font-medium text-zinc-900 dark:text-zinc-100">{{ t('analytics.fieldMetrics') }}</p>
-        <button type="button" :class="rbLink" class="text-xs" @click="addMetric">{{ t('analytics.metricAdd') }}</button>
-      </div>
-      <div class="space-y-2 p-4">
-        <div
-          v-for="(metric, index) in metricsLocal"
-          :key="index"
-          class="grid gap-2 rounded-lg bg-zinc-50 p-3 sm:grid-cols-3 dark:bg-zinc-800/40"
-        >
-          <HeadlessSelect v-model="metric.fn" :options="aggregationFnOptions" teleport />
-          <HeadlessSelect
-            v-if="metric.fn !== 'count'"
-            v-model="metric.field"
-            :options="numericFieldOptions"
-            teleport
-          />
-          <input v-model="metric.label" type="text" :placeholder="t('analytics.metricLabel')" :class="rbInput" />
         </div>
       </div>
     </div>
@@ -286,5 +291,9 @@ function removeSort(index: number) {
 function addMetric() {
   const field = props.numericFieldOptions[0]?.value || 'amount';
   metricsLocal.value = [...metricsLocal.value, { fn: 'sum', field, label: `${field}_sum` }];
+}
+
+function removeMetric(index: number) {
+  metricsLocal.value = metricsLocal.value.filter((_, idx) => idx !== index);
 }
 </script>

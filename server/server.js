@@ -443,7 +443,6 @@ app.use('/api/reports', (req, res, next) => {
   next();
 }, reportRoutes);
 app.use('/api/analytics/reports', require('./routes/analyticsReportRoutes'));
-app.use('/api/analytics/widgets', require('./routes/analyticsWidgetRoutes'));
 app.use('/api/analytics/dashboards', require('./routes/analyticsDashboardRoutes'));
 app.use('/api/analytics/schedules', require('./routes/analyticsScheduleRoutes'));
 app.use('/api/analytics/snapshots', require('./routes/analyticsSnapshotRoutes'));

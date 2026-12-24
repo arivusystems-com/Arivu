@@ -4,6 +4,7 @@ const Task = require('../../models/Task');
 const Quote = require('../../models/Quote');
 const Case = require('../../models/Case');
 const Event = require('../../models/Event');
+const { AUDIT_EVENT_TYPES } = require('../../utils/eventUtils');
 const Organization = require('../../models/Organization');
 const Item = require('../../models/Item');
 const FormResponse = require('../../models/FormResponse');
@@ -87,6 +88,15 @@ const ANALYTICS_MODULE_REGISTRY = Object.freeze({
     excludeTrash: true,
     defaultFields: ['eventName', 'eventType', 'status', 'assignedTo', 'startDateTime'],
   }),
+  audits: moduleConfigEntry({
+    model: Event,
+    moduleKey: 'audits',
+    label: 'Audit Visits',
+    appKey: 'AUDIT',
+    excludeTrash: true,
+    tenantScopeMatch: { eventType: { $in: AUDIT_EVENT_TYPES } },
+    defaultFields: ['eventName', 'eventType', 'auditState', 'assignedTo', 'startDateTime'],
+  }),
   organizations: moduleConfigEntry({
     model: Organization,
     moduleKey: 'organizations',
@@ -148,9 +158,50 @@ const ANALYTICS_MODULE_REGISTRY = Object.freeze({
   }),
 });
 
+const OWNERSHIP_FIELD_CANDIDATES = ['assignedTo', 'ownerId', 'createdBy'];
+const MODULE_KEY_PATTERN = /^[a-z][a-z0-9_]{1,63}$/;
+const dynamicConfigCache = new Map();
+
+function resolveDynamicConfig(key) {
+  if (dynamicConfigCache.has(key)) return dynamicConfigCache.get(key);
+  const { EXPORT_MODULES } = require('../export/exportModules');
+  const def = EXPORT_MODULES[key];
+  let config = null;
+  if (def && !def.baseQuery) {
+    const model = def.model();
+    if (model?.schema) {
+      config = moduleConfigEntry({
+        model,
+        moduleKey: key,
+        label: key,
+        appKey: null,
+        defaultFields: [],
+        ownershipField:
+          OWNERSHIP_FIELD_CANDIDATES.find((path) => model.schema.path(path)) || 'createdBy',
+        excludeTrash: Boolean(model.schema.path('deletedAt')),
+        tenantScopeMatch: def.filter || null,
+      });
+    }
+  } else if (!def && MODULE_KEY_PATTERN.test(key)) {
+    const model = require('../../models/CustomModuleRecord');
+    config = moduleConfigEntry({
+      model,
+      moduleKey: key,
+      label: key,
+      appKey: null,
+      defaultFields: [],
+      ownershipField: 'createdBy',
+      excludeTrash: Boolean(model.schema.path('deletedAt')),
+      tenantScopeMatch: { moduleKey: key },
+    });
+  }
+  dynamicConfigCache.set(key, config);
+  return config;
+}
+
 function getAnalyticsModuleConfig(moduleKey) {
   const key = String(moduleKey || '').trim().toLowerCase();
-  return ANALYTICS_MODULE_REGISTRY[key] || null;
+  return ANALYTICS_MODULE_REGISTRY[key] || resolveDynamicConfig(key);
 }
 
 function isReportableAnalyticsModule(moduleKey) {

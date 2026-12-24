@@ -1,7 +1,8 @@
 const AnalyticsReport = require('../../models/AnalyticsReport');
-const AnalyticsWidget = require('../../models/AnalyticsWidget');
+const AnalyticsReportView = require('../../models/AnalyticsReportView');
 const AnalyticsDashboard = require('../../models/AnalyticsDashboard');
 const { ANALYTICS_WIDGET_TEMPLATES } = require('../../constants/analyticsWidgetTemplates');
+const { createDefaultView, viewDocFromWidget } = require('../../controllers/analyticsReportViewController');
 
 function slugify(name, fallback = 'asset') {
   return String(name || fallback)
@@ -42,6 +43,7 @@ async function createPublishedReportFromPreset(organizationId, userId, preset, s
     selectedFields: preset.selectedFields || [],
     rowGroups: preset.rowGroups || null,
     aggregations: preset.aggregations || null,
+    appKey: preset.appKey || null,
     filterLogic: 'AND',
     status: 'published',
     version: 1,
@@ -52,34 +54,6 @@ async function createPublishedReportFromPreset(organizationId, userId, preset, s
   });
 
   return report;
-}
-
-async function createPublishedWidgetFromTemplate(organizationId, userId, templateKey, reportId) {
-  const template = ANALYTICS_WIDGET_TEMPLATES.find((t) => t.templateKey === templateKey);
-  if (!template) return null;
-
-  const apiName = await ensureUniqueApiName(organizationId, slugify(template.name), AnalyticsWidget);
-  const widget = await AnalyticsWidget.create({
-    organizationId,
-    name: template.name,
-    apiName,
-    description: template.description,
-    chartType: template.chartType,
-    category: template.category,
-    reportId,
-    columnMapping: template.columnMapping || {},
-    kpiValueField: template.kpiValueField || null,
-    kpiLabel: template.kpiLabel || null,
-    status: 'published',
-    version: 1,
-    publishedAt: new Date(),
-    visibility: 'organization',
-    ownerId: userId,
-    createdBy: userId,
-  });
-
-  await AnalyticsReport.updateOne({ _id: reportId, organizationId }, { $inc: { widgetCount: 1 } });
-  return widget;
 }
 
 /**
@@ -107,34 +81,20 @@ async function ensureDefaultAppDashboard(organizationId, userId, appKey) {
       ? ['pipeline_by_stage', 'open_deals_kpi']
       : ['cases_by_priority', 'cases_by_status'];
 
-  const presets = templateKeys
-    .map((key) => ANALYTICS_WIDGET_TEMPLATES.find((t) => t.templateKey === key))
-    .filter(Boolean);
-  const widgets = [];
-
-  for (const preset of presets) {
-    const reportPreset = preset.reportPreset;
-    if (!reportPreset) continue;
-    const report = await createPublishedReportFromPreset(organizationId, userId, reportPreset);
-    const widget = await createPublishedWidgetFromTemplate(
-      organizationId,
-      userId,
-      preset.templateKey,
-      report._id
-    );
-    if (widget) widgets.push(widget);
+  const tiles = [];
+  for (const preset of templateKeys.map((key) => ANALYTICS_WIDGET_TEMPLATES.find((t) => t.templateKey === key))) {
+    if (!preset?.reportPreset) continue;
+    const report = await createPublishedReportFromPreset(organizationId, userId, {
+      ...preset.reportPreset,
+      appKey: normalizedAppKey,
+    });
+    await createDefaultView(report, userId);
+    const view = await AnalyticsReportView.create(viewDocFromWidget(preset, report, userId));
+    const index = tiles.length;
+    tiles.push({ viewId: view._id, layout: { x: (index % 2) * 6, y: Math.floor(index / 2) * 4, w: 6, h: 4 } });
   }
 
-  if (!widgets.length) return null;
-
-  const layout = widgets.map((widget, index) => ({
-    widgetId: widget._id,
-    instanceId: `w_${index + 1}`,
-    x: (index % 2) * 6,
-    y: Math.floor(index / 2) * 4,
-    w: 6,
-    h: 4,
-  }));
+  if (!tiles.length) return null;
 
   const apiName = await ensureUniqueApiName(
     organizationId,
@@ -153,7 +113,8 @@ async function ensureDefaultAppDashboard(organizationId, userId, appKey) {
     category: 'app',
     appKey: normalizedAppKey,
     templateKey: normalizedAppKey === 'SALES' ? 'sales_pipeline' : 'helpdesk_sla',
-    layout,
+    layout: [],
+    tiles,
     variables: [
       {
         key: 'dateRange',
@@ -170,15 +131,8 @@ async function ensureDefaultAppDashboard(organizationId, userId, appKey) {
     allowViewerDateChange: true,
     ownerId: userId,
     createdBy: userId,
-    widgetCount: layout.length,
+    widgetCount: tiles.length,
   });
-
-  for (const widget of widgets) {
-    await AnalyticsWidget.updateOne(
-      { _id: widget._id, organizationId },
-      { $inc: { dashboardCount: 1 } }
-    );
-  }
 
   return dashboard.toObject();
 }

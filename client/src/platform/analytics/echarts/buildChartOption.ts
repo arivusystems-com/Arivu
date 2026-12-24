@@ -35,6 +35,13 @@ export interface WidgetChartConfig {
   showDataLabels?: boolean;
 }
 
+const CHART_TYPE_ALIASES: Readonly<Record<string, string>> = Object.freeze({
+  stacked_bar: 'bar',
+  horizontal_bar: 'bar',
+  stacked_area: 'area',
+  step: 'line',
+});
+
 function columnKeys(result: AnalyticsExecuteResult): string[] {
   return (result.columns || []).map((col) => col.key);
 }
@@ -186,8 +193,138 @@ export function buildChartOption(
 
   if (!metricKey) return null;
 
-  const chartType = String(config.chartType || 'bar').toLowerCase();
+  const requestedType = String(config.chartType || 'bar').toLowerCase();
+  const chartType = CHART_TYPE_ALIASES[requestedType] || requestedType;
+  if (requestedType === 'stacked_bar' || requestedType === 'stacked_area') config = { ...config, stacked: true };
+  if (requestedType === 'horizontal_bar') config = { ...config, orientation: 'horizontal' };
   const base = buildChartAnimationBase();
+  const tooltipItem = buildPremiumTooltip(themeMode, 'item');
+
+  if (chartType === 'treemap' || chartType === 'sunburst') {
+    return {
+      ...base,
+      color: palette,
+      tooltip: tooltipItem,
+      series: [
+        {
+          type: chartType,
+          roam: false,
+          radius: chartType === 'sunburst' ? ['15%', '90%'] : undefined,
+          breadcrumb: chartType === 'treemap' ? { show: false } : undefined,
+          itemStyle: { borderRadius: 6, borderColor: themeMode === 'dark' ? '#111827' : '#ffffff', borderWidth: 2 },
+          data: rows.map((row, index) => ({
+            name: rowLabel(row, dimensionKey),
+            value: toNumber(row[metricKey]),
+            itemStyle: { color: seriesColorAt(palette, index) },
+          })),
+        },
+      ],
+    };
+  }
+
+  if (chartType === 'sankey') {
+    const targetKey = resolveFieldKey(result, mapping.series?.[0]?.field);
+    const links = rows
+      .map((row) => ({ source: rowLabel(row, dimensionKey), target: rowLabel(row, targetKey), value: toNumber(row[metricKey]) }))
+      .filter((link) => link.source && link.target && link.source !== link.target);
+    const nodes = [...new Set(links.flatMap((link) => [link.source, link.target]))].map((name) => ({ name }));
+    return {
+      ...base,
+      color: palette,
+      tooltip: tooltipItem,
+      series: [{ type: 'sankey', emphasis: { focus: 'adjacency' }, lineStyle: { color: 'gradient', curveness: 0.5 }, data: nodes, links }],
+    };
+  }
+
+  if (chartType === 'boxplot') {
+    const sorted = rows.map((row) => toNumber(row[metricKey])).sort((a, b) => a - b);
+    const quantile = (q: number) => {
+      const pos = (sorted.length - 1) * q;
+      const low = sorted[Math.floor(pos)] ?? 0;
+      return low + ((sorted[Math.ceil(pos)] ?? low) - low) * (pos - Math.floor(pos));
+    };
+    return {
+      ...base,
+      grid: buildPremiumGrid(),
+      tooltip: tooltipItem,
+      xAxis: buildCategoryAxis(themeMode, [metricKey]),
+      yAxis: buildValueAxis(themeMode),
+      series: [{ type: 'boxplot', itemStyle: { color: palette[0] }, data: [[sorted[0], quantile(0.25), quantile(0.5), quantile(0.75), sorted[sorted.length - 1]]] }],
+    };
+  }
+
+  if (chartType === 'histogram') {
+    const nums = rows.map((row) => toNumber(row[metricKey]));
+    const min = Math.min(...nums);
+    const max = Math.max(...nums);
+    const binCount = Math.min(Math.max(Math.ceil(Math.sqrt(nums.length)), 1), 20);
+    const width = (max - min) / binCount || 1;
+    const bins = new Array<number>(binCount).fill(0);
+    for (const n of nums) {
+      const i = Math.min(Math.floor((n - min) / width), binCount - 1);
+      bins[i] = (bins[i] ?? 0) + 1;
+    }
+    return {
+      ...base,
+      grid: buildPremiumGrid(),
+      tooltip: buildPremiumTooltip(themeMode, 'axis'),
+      xAxis: buildCategoryAxis(themeMode, bins.map((_, i) => `${Math.round(min + i * width)}–${Math.round(min + (i + 1) * width)}`)),
+      yAxis: buildValueAxis(themeMode),
+      series: [{ type: 'bar', barCategoryGap: '2%', itemStyle: { color: palette[0], borderRadius: [4, 4, 0, 0] }, data: bins }],
+    };
+  }
+
+  if (chartType === 'waterfall') {
+    const deltas = rows.map((row) => toNumber(row[metricKey]));
+    const bases: number[] = [];
+    let running = 0;
+    for (const delta of deltas) {
+      bases.push(delta >= 0 ? running : running + delta);
+      running += delta;
+    }
+    return {
+      ...base,
+      grid: buildPremiumGrid(),
+      tooltip: buildPremiumTooltip(themeMode, 'axis'),
+      xAxis: buildCategoryAxis(themeMode, rows.map((row) => rowLabel(row, dimensionKey))),
+      yAxis: buildValueAxis(themeMode),
+      series: [
+        { type: 'bar', stack: 'wf', silent: true, itemStyle: { color: 'transparent' }, data: bases },
+        {
+          type: 'bar',
+          stack: 'wf',
+          data: deltas.map((delta) => ({
+            value: Math.abs(delta),
+            itemStyle: { color: delta >= 0 ? palette[0] : palette[3] || palette[1], borderRadius: 4 },
+          })),
+        },
+      ],
+    };
+  }
+
+  if (chartType === 'bubble') {
+    const numericKeys = columnKeys(result).filter((key) => isNumericColumn(result, key));
+    const [xKey, yKey, sizeKey] = [numericKeys[0] || metricKey, numericKeys[1] || metricKey, numericKeys[2] || metricKey];
+    const maxSize = Math.max(...rows.map((row) => toNumber(row[sizeKey])), 1);
+    return {
+      ...base,
+      grid: buildPremiumGrid(),
+      tooltip: tooltipItem,
+      xAxis: buildValueAxis(themeMode),
+      yAxis: buildValueAxis(themeMode),
+      series: [
+        {
+          type: 'scatter',
+          data: rows.map((row, index) => ({
+            name: rowLabel(row, dimensionKey),
+            value: [toNumber(row[xKey]), toNumber(row[yKey]), toNumber(row[sizeKey])],
+            symbolSize: 8 + (toNumber(row[sizeKey]) / maxSize) * 40,
+            itemStyle: { color: seriesColorAt(palette, index), opacity: 0.8 },
+          })),
+        },
+      ],
+    };
+  }
 
   if (chartType === 'pie' || chartType === 'donut') {
     return {
@@ -374,6 +511,8 @@ export function buildChartOption(
             smooth: config.smooth,
             area: chartType === 'area',
           }),
+          step: requestedType === 'step' ? 'middle' : undefined,
+          stack: config.stacked ? 'total' : undefined,
           data: seriesData,
         },
       ],

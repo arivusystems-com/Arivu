@@ -23,12 +23,25 @@ import { computed, onMounted, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { use } from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
-import { BarChart, LineChart, PieChart, FunnelChart } from 'echarts/charts';
+import {
+  BarChart,
+  LineChart,
+  PieChart,
+  FunnelChart,
+  GaugeChart,
+  ScatterChart,
+  HeatmapChart,
+  TreemapChart,
+  SunburstChart,
+  BoxplotChart,
+  SankeyChart,
+} from 'echarts/charts';
 import {
   GridComponent,
   TooltipComponent,
   LegendComponent,
   DatasetComponent,
+  VisualMapComponent,
 } from 'echarts/components';
 import VChart from 'vue-echarts';
 import type { AnalyticsExecuteResult } from '@/types/analytics.types';
@@ -51,10 +64,18 @@ use([
   LineChart,
   PieChart,
   FunnelChart,
+  GaugeChart,
+  ScatterChart,
+  HeatmapChart,
+  TreemapChart,
+  SunburstChart,
+  BoxplotChart,
+  SankeyChart,
   GridComponent,
   TooltipComponent,
   LegendComponent,
   DatasetComponent,
+  VisualMapComponent,
 ]);
 
 const props = withDefaults(

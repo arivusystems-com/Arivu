@@ -42,7 +42,6 @@ const {
 } = require('../constants/commercialPlatformParticipation');
 const {
   ANALYTICS_REPORT_ACTIONS,
-  ANALYTICS_WIDGET_ACTIONS,
   ANALYTICS_DASHBOARD_ACTIONS,
   ANALYTICS_ADMIN_ACTIONS,
 } = require('../permissions/analyticsPermissions');
@@ -50,7 +49,6 @@ const CORE_ENTITY_KEYS = new Set(CORE_MODULE_ORDER);
 const PLATFORM_ADMIN_KEYS = [
   'reports',
   'analytics_reports',
-  'analytics_widgets',
   'analytics_dashboards',
   'analytics_admin',
   'users',
@@ -76,7 +74,6 @@ const LEGACY_FLAT_STORAGE_KEYS = new Set([
   'templates',
   'reports',
   'analytics_reports',
-  'analytics_widgets',
   'analytics_dashboards',
   'analytics_admin',
   'users',
@@ -129,7 +126,6 @@ const DEFAULT_ACTIONS_BY_KIND = {
   crudImport: ['read', 'create', 'update', 'delete', 'export', 'import'],
   reports: ['read', 'create', 'update', 'delete', 'export'],
   analytics_reports: [...ANALYTICS_REPORT_ACTIONS],
-  analytics_widgets: [...ANALYTICS_WIDGET_ACTIONS],
   analytics_dashboards: [...ANALYTICS_DASHBOARD_ACTIONS],
   analytics_admin: [...ANALYTICS_ADMIN_ACTIONS],
   users: ['read', 'create', 'update', 'delete', 'manageRoles'],
@@ -186,7 +182,6 @@ function buildActionsFromDefinition(moduleDefPermissions = {}, moduleKey, kind) 
   if (kind === 'performance') return ['view', 'create', 'edit', 'activate', 'manageTypes', 'manageOrgSettings'];
   if (kind === 'reports') return [...DEFAULT_ACTIONS_BY_KIND.reports];
   if (kind === 'analytics_reports') return [...DEFAULT_ACTIONS_BY_KIND.analytics_reports];
-  if (kind === 'analytics_widgets') return [...DEFAULT_ACTIONS_BY_KIND.analytics_widgets];
   if (kind === 'analytics_dashboards') return [...DEFAULT_ACTIONS_BY_KIND.analytics_dashboards];
   if (kind === 'analytics_admin') return [...DEFAULT_ACTIONS_BY_KIND.analytics_admin];
   if (moduleKey === 'imports') return ['read', 'create', 'delete'];
@@ -242,7 +237,6 @@ function moduleKindForKey(moduleKey) {
   if (moduleKey === 'performance') return 'performance';
   if (moduleKey === 'reports') return 'reports';
   if (moduleKey === 'analytics_reports') return 'analytics_reports';
-  if (moduleKey === 'analytics_widgets') return 'analytics_widgets';
   if (moduleKey === 'analytics_dashboards') return 'analytics_dashboards';
   if (moduleKey === 'analytics_admin') return 'analytics_admin';
   return 'crud';
@@ -339,23 +333,11 @@ function buildPlatformAdminCatalogEntries() {
       key: 'analytics_reports',
       moduleKey: 'analytics_reports',
       label: 'Analytics Reports',
-      description: 'Build, run, publish, and export analytics reports',
+      description: 'Build, run, share, and export analytics reports',
       kind: 'analytics_reports',
       scope: 'platform',
       appKey: null,
       order: 201,
-      hasScope: false,
-      supportsViewAll: false
-    },
-    {
-      key: 'analytics_widgets',
-      moduleKey: 'analytics_widgets',
-      label: 'Analytics Widgets',
-      description: 'Chart and KPI widgets bound to reports',
-      kind: 'analytics_widgets',
-      scope: 'platform',
-      appKey: null,
-      order: 202,
       hasScope: false,
       supportsViewAll: false
     },
@@ -481,20 +463,9 @@ function normalizeModulePerms(mod, raw = {}) {
       create,
       update,
       delete: del,
-      publish: !!raw.publish,
       execute: !!raw.execute,
       export: exp,
       schedule: !!raw.schedule,
-      share: !!raw.share,
-    };
-  }
-  if (mod === 'analytics_widgets') {
-    return {
-      read,
-      create,
-      update,
-      delete: del,
-      publish: !!raw.publish,
       share: !!raw.share,
     };
   }
@@ -504,7 +475,6 @@ function normalizeModulePerms(mod, raw = {}) {
       create,
       update,
       delete: del,
-      publish: !!raw.publish,
       share: !!raw.share,
       export: exp,
     };
@@ -673,7 +643,6 @@ const PLATFORM_ADMIN_MODULE_KEYS = new Set([
   'imports',
   'reports',
   'analytics_reports',
-  'analytics_widgets',
   'analytics_dashboards',
   'analytics_admin',
   'users',
@@ -1062,8 +1031,8 @@ async function buildRolePermissionCatalog(organizationId) {
           scope: 'app',
           appKey,
           order: uiMod.sidebarOrder ?? 999,
-          hasScope: !['reports', 'analytics_reports', 'analytics_widgets', 'analytics_dashboards', 'analytics_admin', 'users', 'settings'].includes(moduleKey),
-          supportsViewAll: !['reports', 'analytics_reports', 'analytics_widgets', 'analytics_dashboards', 'analytics_admin', 'users', 'settings'].includes(moduleKey),
+          hasScope: !['reports', 'analytics_reports', 'analytics_dashboards', 'analytics_admin', 'users', 'settings'].includes(moduleKey),
+          supportsViewAll: !['reports', 'analytics_reports', 'analytics_dashboards', 'analytics_admin', 'users', 'settings'].includes(moduleKey),
           actions: buildActionsFromDefinition(def?.permissions, moduleKey, moduleKindForKey(moduleKey))
         },
         section.id

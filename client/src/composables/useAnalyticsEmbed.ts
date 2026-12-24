@@ -1,13 +1,11 @@
 import { ref } from 'vue';
 import apiClient from '@/utils/apiClient';
 import { getApiUrlForFetch } from '@/config/apiBase';
-import type { AnalyticsDashboardLayoutItem, AnalyticsDashboardRecord } from '@/types/analytics.types';
-
-import type { AnalyticsDashboardWidgetPayload } from '@/composables/useAnalyticsDashboards';
+import type { AnalyticsDashboardRecord, AnalyticsTileData } from '@/types/analytics.types';
 
 export interface AnalyticsEmbedExecutePayload {
-  dashboard: Partial<AnalyticsDashboardRecord> & { layout: AnalyticsDashboardLayoutItem[] };
-  widgets: AnalyticsDashboardWidgetPayload[];
+  dashboard: Partial<AnalyticsDashboardRecord>;
+  tiles: AnalyticsTileData[];
 }
 
 export function useAnalyticsEmbed() {
@@ -62,10 +60,6 @@ export function useAnalyticsEmbed() {
     return apiClient.post(`/analytics/dashboards/${dashboardId}/embed-tokens`, { name });
   }
 
-  function widgetPayloadByInstance(instanceId: string): AnalyticsDashboardWidgetPayload | null {
-    return executePayload.value?.widgets.find((w) => w.instanceId === instanceId) || null;
-  }
-
   return {
     dashboard,
     executePayload,
@@ -76,6 +70,5 @@ export function useAnalyticsEmbed() {
     fetchEmbedDashboard,
     executeEmbedDashboard,
     createEmbedToken,
-    widgetPayloadByInstance,
   };
 }

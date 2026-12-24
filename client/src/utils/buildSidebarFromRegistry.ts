@@ -436,9 +436,9 @@ async function fetchCoreModulesFromSettings(snapshot: PermissionSnapshot): Promi
 const IMPORTS_MODULE_KEY = 'imports';
 
 const CORE_MODULE_ROUTE_OVERRIDES: Record<string, string> = {
-  analytics: '/analytics',
-  reports: '/analytics/reports',
-  dashboards: '/analytics/dashboards',
+  analytics: '/dashboards',
+  reports: '/reports',
+  dashboards: '/dashboards',
 };
 
 function pinImportsLast(coreModules: SidebarItem[]): SidebarItem[] {

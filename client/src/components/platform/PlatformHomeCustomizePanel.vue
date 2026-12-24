@@ -130,8 +130,9 @@
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
                 <p class="font-medium text-neutral-900 dark:text-white">{{ widget.name }}</p>
-                <p class="text-xs capitalize text-neutral-500">
-                  {{ t(`analytics.chartType_${widget.chartType}`, widget.chartType) }}
+                <p class="truncate text-xs text-neutral-500">
+                  {{ widget.reportName }} ·
+                  {{ widget.chartType ? t(`reports.chart_${widget.chartType}`) : t(`reports.viewType_${widget.type}`) }}
                 </p>
               </div>
               <span
@@ -173,14 +174,14 @@
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { XMarkIcon } from '@heroicons/vue/24/outline';
-import type { AnalyticsWidgetRecord } from '@/types/analytics.types';
+import type { AnalyticsPaletteView } from '@/types/analytics.types';
 import type { PlatformHomeLayoutItem, PlatformHomeWidthMode } from '@/types/platformHome.types';
 import { PLATFORM_HOME_BUILTIN_WIDGETS, PLATFORM_HOME_WIDTH_MODES } from '@/utils/platformHomeWidgetRegistry';
 
 const props = defineProps<{
   layoutItems: PlatformHomeLayoutItem[];
   widthMode: PlatformHomeWidthMode;
-  paletteWidgets: AnalyticsWidgetRecord[];
+  paletteWidgets: AnalyticsPaletteView[];
   insetStyle: Record<string, string>;
   saving?: boolean;
 }>();
@@ -190,7 +191,7 @@ defineEmits<{
   (e: 'cancel'): void;
   (e: 'save'): void;
   (e: 'toggle-builtin', type: string, enabled: boolean): void;
-  (e: 'add-analytics', widget: AnalyticsWidgetRecord): void;
+  (e: 'add-analytics', widget: AnalyticsPaletteView): void;
   (e: 'remove-analytics', instanceId: string): void;
   (e: 'update-width-mode', mode: PlatformHomeWidthMode): void;
 }>();
@@ -203,9 +204,8 @@ const widthModes = PLATFORM_HOME_WIDTH_MODES;
 
 const filteredWidgets = computed(() => {
   const q = search.value.trim().toLowerCase();
-  const published = props.paletteWidgets.filter((widget) => widget.status === 'published');
-  if (!q) return published;
-  return published.filter((widget) => widget.name.toLowerCase().includes(q));
+  if (!q) return props.paletteWidgets;
+  return props.paletteWidgets.filter((widget) => `${widget.reportName} ${widget.name}`.toLowerCase().includes(q));
 });
 
 function isBuiltinEnabled(type: string) {
@@ -213,9 +213,9 @@ function isBuiltinEnabled(type: string) {
   return item ? item.enabled !== false : false;
 }
 
-function isAnalyticsAdded(widgetId: string) {
+function isAnalyticsAdded(viewId: string) {
   return props.layoutItems.some(
-    (item) => item.type === 'analytics' && String(item.widgetId) === String(widgetId) && item.enabled !== false,
+    (item) => item.type === 'analytics' && String(item.viewId) === String(viewId) && item.enabled !== false,
   );
 }
 
@@ -224,7 +224,7 @@ const addedAnalyticsWidgets = computed(() =>
 );
 
 function analyticsWidgetLabel(item: PlatformHomeLayoutItem) {
-  const match = props.paletteWidgets.find((widget) => String(widget._id) === String(item.widgetId));
+  const match = props.paletteWidgets.find((widget) => String(widget._id) === String(item.viewId));
   return match?.name || t('analytics.dashboardWidgetPlaceholder');
 }
 </script>

@@ -10,7 +10,7 @@ const {
   formatOperatorLabel,
 } = require('./analyticsMetricUtils');
 
-async function deliverAlertNotifications(alert, widget, metricValue, organizationId) {
+async function deliverAlertNotifications(alert, view, metricValue, organizationId) {
   const recipientIds = (alert.recipientUserIds || []).map((id) => String(id));
   if (!recipientIds.length) return;
 
@@ -21,7 +21,7 @@ async function deliverAlertNotifications(alert, widget, metricValue, organizatio
     .select('_id email firstName lastName')
     .lean();
 
-  const widgetName = widget?.name || 'Widget';
+  const widgetName = view?.name || 'Widget';
   const opLabel = formatOperatorLabel(alert.operator);
   const title = `Analytics alert: ${alert.name}`;
   const body = `${widgetName} metric is ${metricValue} (threshold ${opLabel} ${alert.threshold}).`;
@@ -63,24 +63,18 @@ async function deliverAlertNotifications(alert, widget, metricValue, organizatio
   }
 }
 
-async function evaluateAlertsForWidgetExecution({ organizationId, widget, result }) {
-  if (!organizationId || !widget?._id || !result) return;
+async function evaluateAlertsForView({ organizationId, view, result }) {
+  if (!organizationId || !view?._id || !result) return;
 
-  const alerts = await AnalyticsAlert.find({
-    organizationId,
-    widgetId: widget._id,
-    status: 'active',
-  }).lean();
-
+  const alerts = await AnalyticsAlert.find({ organizationId, viewId: view._id, status: 'active' }).lean();
   if (!alerts.length) return;
 
+  const dimension = view.config?.dimensions?.[0];
+  const measure = view.config?.measures?.[0];
   for (const alert of alerts) {
-    const metricValue = extractMetricFromResult(
-      result,
-      alert.metricField,
-      widget.columnMapping,
-      widget.kpiValueField
-    );
+    const metricValue = measure === '__count'
+      ? result?.meta?.totalRows ?? result?.rows?.length ?? 0
+      : extractMetricFromResult(result, alert.metricField, { dimension, metric: measure }, measure);
 
     if (!evaluateThresholdOperator(metricValue, alert.operator, alert.threshold)) continue;
 
@@ -91,7 +85,7 @@ async function evaluateAlertsForWidgetExecution({ organizationId, widget, result
       continue;
     }
 
-    await deliverAlertNotifications(alert, widget, metricValue, organizationId);
+    await deliverAlertNotifications(alert, view, metricValue, organizationId);
     await AnalyticsAlert.updateOne(
       { _id: alert._id },
       { $set: { lastTriggeredAt: new Date(), lastTriggeredValue: metricValue } }
@@ -100,5 +94,5 @@ async function evaluateAlertsForWidgetExecution({ organizationId, widget, result
 }
 
 module.exports = {
-  evaluateAlertsForWidgetExecution,
+  evaluateAlertsForView,
 };

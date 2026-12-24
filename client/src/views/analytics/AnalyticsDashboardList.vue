@@ -105,6 +105,8 @@
         />
       </template>
     </ModuleList>
+
+    <CreateDashboardDialog :open="createOpen" @close="createOpen = false" @created="onCreated" />
   </div>
 </template>
 
@@ -117,6 +119,7 @@ import AnalyticsListHeaderActions from '@/components/analytics/AnalyticsListHead
 import BadgeCell from '@/components/common/table/BadgeCell.vue';
 import DateCell from '@/components/common/table/DateCell.vue';
 import ReportRowActionsMenu from '@/components/analytics/ReportRowActionsMenu.vue';
+import CreateDashboardDialog from '@/components/dashboards/CreateDashboardDialog.vue';
 import { useAnalyticsDashboards } from '@/composables/useAnalyticsDashboards';
 import { useAuthStore } from '@/stores/authRegistry';
 import {
@@ -133,10 +136,12 @@ const {
   fetchTemplates,
   createDashboard,
   archiveDashboard,
+  duplicateToMine,
 } = useAnalyticsDashboards();
 
 const moduleListRef = ref(null);
 const showTemplates = ref(false);
+const createOpen = ref(false);
 
 const canCreate = computed(() => authStore.can('reports', 'create'));
 const canEdit = computed(() => authStore.can('reports', 'edit'));
@@ -159,19 +164,24 @@ function refreshList() {
 }
 
 function goCreate() {
-  router.push({ name: 'analytics-dashboard-create' });
+  createOpen.value = true;
+}
+
+function onCreated(id) {
+  createOpen.value = false;
+  editDashboard(id);
 }
 
 function openDashboard(row) {
   const id = row?._id || row?.id;
   if (!id) return;
-  router.push({ name: 'analytics-dashboard-view', params: { id } });
+  router.push({ name: 'dashboard-view', params: { id } });
 }
 
 function editDashboard(idOrRow) {
   const id = typeof idOrRow === 'object' ? idOrRow?._id || idOrRow?.id : idOrRow;
   if (!id) return;
-  router.push({ name: 'analytics-dashboard-edit', params: { id } });
+  router.push({ name: 'dashboard-view', params: { id } });
 }
 
 async function useTemplate(template) {
@@ -188,8 +198,9 @@ async function useTemplate(template) {
   }
 }
 
-function duplicateRow(id) {
-  router.push({ name: 'analytics-dashboard-create', query: { duplicateFrom: String(id) } });
+async function duplicateRow(id) {
+  const res = await duplicateToMine(String(id));
+  if (res?.success) editDashboard(res.data._id);
 }
 
 async function archiveRow(row) {

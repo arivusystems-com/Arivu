@@ -289,31 +289,6 @@ function computeReportsStatistics(
 }
 
 /**
- * Compute Analytics widgets statistics
- */
-function computeWidgetsStatistics(
-  data: ModuleListRow[],
-  _currentUserId?: string,
-  context?: ModuleListStatisticsContext
-): Record<string, number> {
-  const stats = {
-    totalWidgets: context?.totalRecords ?? data.length,
-    draft: 0,
-    published: 0,
-    archived: 0,
-  };
-
-  data.forEach((row) => {
-    const status = String(row?.status || '');
-    if (status === 'draft') stats.draft += 1;
-    else if (status === 'published') stats.published += 1;
-    else if (status === 'archived') stats.archived += 1;
-  });
-
-  return stats;
-}
-
-/**
  * Compute Analytics dashboards statistics
  */
 function computeDashboardsStatistics(
@@ -1187,25 +1162,6 @@ function normalizeReportsFilters(filters: ModuleListFilterMap): ModuleListFilter
   }
   if ('folderId' in normalized && (normalized.folderId === '' || normalized.folderId == null)) {
     delete normalized.folderId;
-  }
-
-  return normalized;
-}
-
-function normalizeWidgetsFilters(filters: ModuleListFilterMap): ModuleListFilterMap {
-  const normalized = { ...filters };
-
-  if (normalized.mine === true || normalized.mine === 'true') {
-    normalized.mine = 'true';
-  } else {
-    delete normalized.mine;
-  }
-
-  if ('status' in normalized && (normalized.status === '' || normalized.status == null)) {
-    delete normalized.status;
-  }
-  if ('chartType' in normalized && (normalized.chartType === '' || normalized.chartType == null)) {
-    delete normalized.chartType;
   }
 
   return normalized;
@@ -2370,7 +2326,7 @@ export const MODULE_LIST_REGISTRY: Record<string, ModuleListConfig> = {
 
   reports: {
     defaultColumns: {
-      defaultVisibleColumns: ['name', 'type', 'primaryModule', 'status', 'ownerId', 'updatedAt'],
+      defaultVisibleColumns: ['name', 'primaryModule', 'appKey', 'ownerId', 'updatedAt'],
       lockedColumn: 'name',
       excludedFromDefault: []
     },
@@ -2384,42 +2340,16 @@ export const MODULE_LIST_REGISTRY: Record<string, ModuleListConfig> = {
       { id: 'all', name: 'All', filters: {}, isDefault: true },
       { id: 'mine', name: 'My reports', filters: { mine: true } },
       { id: 'shared', name: 'Shared with me', filters: { shared: true } },
-      { id: 'scheduled', name: 'Scheduled', filters: { scheduled: true } },
-      { id: 'draft', name: 'Drafts', filters: { status: 'draft' } },
-      { id: 'published', name: 'Published', filters: { status: 'published' } },
-      { id: 'archived', name: 'Archived', filters: { status: 'archived' } }
+      { id: 'scheduled', name: 'Scheduled', filters: { scheduled: true } }
     ],
     apiEndpoint: '/analytics/reports',
     normalizeFilters: normalizeReportsFilters,
     normalizeViewFilters: normalizeReportsFilters
   },
 
-  widgets: {
-    defaultColumns: {
-      defaultVisibleColumns: ['name', 'chartType', 'reportId', 'status', 'updatedAt'],
-      lockedColumn: 'name',
-      excludedFromDefault: []
-    },
-    statistics: {
-      scope: 'view',
-      stats: resolvePublishableStatsConfig('totalWidgets', 'Total Widgets'),
-      resolveStats: () => resolvePublishableStatsConfig('totalWidgets', 'Total Widgets'),
-      computeFunction: computeWidgetsStatistics
-    },
-    systemViews: [
-      { id: 'all', name: 'All', filters: {}, isDefault: true },
-      { id: 'draft', name: 'Drafts', filters: { status: 'draft' } },
-      { id: 'published', name: 'Published', filters: { status: 'published' } },
-      { id: 'archived', name: 'Archived', filters: { status: 'archived' } }
-    ],
-    apiEndpoint: '/analytics/widgets',
-    normalizeFilters: normalizeWidgetsFilters,
-    normalizeViewFilters: normalizeWidgetsFilters
-  },
-
   dashboards: {
     defaultColumns: {
-      defaultVisibleColumns: ['name', 'category', 'widgetCount', 'status', 'updatedAt'],
+      defaultVisibleColumns: ['name', 'category', 'appKey', 'ownerId', 'updatedAt'],
       lockedColumn: 'name',
       excludedFromDefault: []
     },
@@ -2431,9 +2361,9 @@ export const MODULE_LIST_REGISTRY: Record<string, ModuleListConfig> = {
     },
     systemViews: [
       { id: 'all', name: 'All', filters: {}, isDefault: true },
-      { id: 'draft', name: 'Drafts', filters: { status: 'draft' } },
-      { id: 'published', name: 'Published', filters: { status: 'published' } },
-      { id: 'archived', name: 'Archived', filters: { status: 'archived' } }
+      { id: 'app', name: 'App dashboards', filters: { category: 'app' } },
+      { id: 'mine', name: 'My dashboards', filters: { mine: true } },
+      { id: 'shared', name: 'Shared with me', filters: { shared: true } }
     ],
     apiEndpoint: '/analytics/dashboards',
     normalizeFilters: normalizeDashboardsFilters,

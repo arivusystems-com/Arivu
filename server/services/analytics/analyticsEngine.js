@@ -11,7 +11,7 @@ const {
   buildPostJoinDrillMatchStage,
 } = require('./analyticsJoinPipeline');
 const { applyCalculatedFields } = require('./analyticsFormulaService');
-const { applyFieldLevelSecurityToResult } = require('./analyticsFieldAccess');
+const { applyFieldLevelSecurityToResult, loadModuleFields } = require('./analyticsFieldAccess');
 const { resolveReferenceDisplayValues } = require('./analyticsReferenceResolver');
 const {
   buildMatrixAggregatePipeline,
@@ -278,19 +278,87 @@ function buildTabularPipeline(report, match, limit, config, primaryModule) {
   return { pipeline, columns: fields };
 }
 
-function rowsToColumnMeta(columns, moduleKey) {
+function columnLabelMap(report) {
+  const labels = {};
+  for (const { field, label } of normalizeSelectedFields(report.selectedFields)) {
+    if (label !== field) labels[field] = label;
+  }
+  const custom = report.customLabels;
+  if (custom && typeof custom === 'object' && !Array.isArray(custom)) {
+    for (const [key, label] of Object.entries(custom)) {
+      if (typeof label === 'string' && label.trim()) labels[key] = label.trim();
+    }
+  }
+  return labels;
+}
+
+function mapFieldDefType(field) {
+  const dataType = String(field?.dataType || field?.type || '').toLowerCase();
+  if (!dataType) return null;
+  if (
+    dataType.includes('number') ||
+    dataType.includes('currency') ||
+    dataType.includes('percent') ||
+    dataType.includes('integer') ||
+    dataType.includes('decimal')
+  ) {
+    return 'number';
+  }
+  if (dataType.includes('date')) return 'date';
+  if (dataType.includes('user')) return 'user';
+  if (dataType.includes('boolean') || dataType === 'checkbox') return 'boolean';
+  return 'string';
+}
+
+async function buildFieldTypeMap(organizationId, primaryModule, relatedModules = []) {
+  const map = new Map();
+  if (!organizationId || !primaryModule) return map;
+  const modules = [
+    String(primaryModule).toLowerCase(),
+    ...(relatedModules || []).map((m) => String(m || '').toLowerCase()).filter(Boolean),
+  ];
+  const uniqueModules = [...new Set(modules)];
+  await Promise.all(
+    uniqueModules.map(async (modKey) => {
+      try {
+        const { fields } = await loadModuleFields(organizationId, modKey);
+        for (const field of fields || []) {
+          const mapped = mapFieldDefType(field);
+          if (!mapped || !field?.key) continue;
+          const qualified = `${modKey}.${field.key}`;
+          map.set(qualified, mapped);
+          if (modKey === String(primaryModule).toLowerCase() && !map.has(field.key)) {
+            map.set(field.key, mapped);
+          }
+        }
+      } catch {
+        // Fallback to name-based inference if module metadata cannot be loaded.
+      }
+    }),
+  );
+  return map;
+}
+
+function rowsToColumnMeta(columns, moduleKey, labels = {}, fieldTypeMap = null) {
   return columns.map((key) => ({
     key,
-    label: key,
-    type: inferColumnType(key),
+    label: labels[key] || key,
+    type: inferColumnType(key, fieldTypeMap),
     moduleKey,
   }));
 }
 
-function inferColumnType(key) {
-  const bareKey = String(key || '').includes('.')
-    ? key.slice(key.indexOf('.') + 1)
-    : String(key || '');
+function inferColumnType(key, fieldTypeMap = null) {
+  const rawKey = String(key || '');
+  if (fieldTypeMap && fieldTypeMap.has(rawKey)) {
+    return fieldTypeMap.get(rawKey);
+  }
+  const bareKey = rawKey.includes('.')
+    ? rawKey.slice(rawKey.indexOf('.') + 1)
+    : rawKey;
+  if (fieldTypeMap && fieldTypeMap.has(bareKey)) {
+    return fieldTypeMap.get(bareKey);
+  }
   const normalized = bareKey.toLowerCase();
   if (
     normalized === 'assignedto' ||
@@ -302,8 +370,8 @@ function inferColumnType(key) {
   ) {
     return 'user';
   }
-  if (key.includes('Date') || key.endsWith('At')) return 'date';
-  if (['amount', 'probability', 'version', 'count'].some((k) => key.includes(k))) return 'number';
+  if (rawKey.includes('Date') || rawKey.endsWith('At')) return 'date';
+  if (['amount', 'probability', 'version', 'count'].some((k) => rawKey.includes(k))) return 'number';
   return 'string';
 }
 
@@ -409,7 +477,12 @@ async function executeMatrixDrillReport(report, context, rawType, started) {
   rows = remapRows(rows, aliasToQualified);
   columns = remapColumns(columns, moduleKey, aliasToQualified);
 
-  const columnMeta = rowsToColumnMeta(columns, moduleKey);
+  const fieldTypeMap = await buildFieldTypeMap(
+    context.organizationId,
+    moduleKey,
+    report.relatedModules || [],
+  );
+  const columnMeta = rowsToColumnMeta(columns, moduleKey, columnLabelMap(report), fieldTypeMap);
   const executionMs = Date.now() - started;
 
   let result = {
@@ -487,11 +560,20 @@ async function executeAnalyticsReport(report, context = {}) {
     const pipeline = [matrixPlan.pipeline[0], ...joinStages, ...matrixPlan.pipeline.slice(1)];
     pipeline.push({ $limit: rowLimit });
     const flatRows = await Model.aggregate(pipeline);
-    const remappedFlatRows = remapRows(flattenSummaryRows(flatRows, matrixPlan.rowFieldKeys), aliasToQualified);
+    const rowFields = remapColumns(matrixPlan.rowFieldKeys, moduleKey, aliasToQualified);
+    const columnFields = remapColumns(matrixPlan.colFieldKeys, moduleKey, aliasToQualified);
+    const { rows: remappedFlatRows } = await resolveReferenceDisplayValues(
+      {
+        rows: remapRows(flattenSummaryRows(flatRows, matrixPlan.rowFieldKeys), aliasToQualified),
+        columns: [...rowFields, ...columnFields],
+      },
+      report,
+      context.organizationId
+    );
 
     const pivoted = pivotMatrixResult(remappedFlatRows, {
-      rowFields: remapColumns(matrixPlan.rowFieldKeys, moduleKey, aliasToQualified),
-      columnFields: remapColumns(matrixPlan.colFieldKeys, moduleKey, aliasToQualified),
+      rowFields,
+      columnFields,
       metricKeys: matrixPlan.metricKeys,
       showGrandTotal: report.showGrandTotal !== false,
     });
@@ -531,15 +613,20 @@ async function executeAnalyticsReport(report, context = {}) {
     columns = remapColumns(columns, moduleKey, aliasToQualified);
   }
 
+  const fieldTypeMap = await buildFieldTypeMap(
+    context.organizationId,
+    moduleKey,
+    report.relatedModules || [],
+  );
   const columnMeta = pivotedColumnDefs
     ? pivotedColumnDefs.map((col) => ({
         key: col.key,
         label: col.label || col.key,
-        type: inferColumnType(col.key),
+        type: inferColumnType(col.key, fieldTypeMap),
         moduleKey,
         ...(col.role ? { role: col.role } : {}),
       }))
-    : rowsToColumnMeta(columns, moduleKey);
+    : rowsToColumnMeta(columns, moduleKey, columnLabelMap(report), fieldTypeMap);
   const executionMs = Date.now() - started;
 
   let result = {

@@ -1,5 +1,5 @@
 const AnalyticsReport = require('../models/AnalyticsReport');
-const AnalyticsWidget = require('../models/AnalyticsWidget');
+const AnalyticsReportView = require('../models/AnalyticsReportView');
 const AnalyticsDashboard = require('../models/AnalyticsDashboard');
 const { runAnalyticsReportWithLogging } = require('../services/analytics/analyticsExecutionService');
 const {
@@ -192,12 +192,13 @@ async function v1ListWidgets(req, res) {
       });
     }
 
-    const widgets = await AnalyticsWidget.find({
+    const widgets = await AnalyticsReportView.find({
       organizationId: req.user.organizationId,
-      status: 'published',
+      deletedAt: null,
     })
       .sort({ updatedAt: -1 })
-      .select('name apiName chartType status reportId certified updatedAt')
+      .select('name type config.chartType reportId updatedAt')
+      .limit(1000)
       .lean();
 
     return res.json({ success: true, data: widgets });
@@ -216,14 +217,14 @@ async function v1ExecuteWidget(req, res) {
       });
     }
 
-    const widget = await AnalyticsWidget.findOne({
+    const widget = await AnalyticsReportView.findOne({
       _id: req.params.id,
       organizationId: req.user.organizationId,
-      status: 'published',
+      deletedAt: null,
     }).lean();
 
     if (!widget) {
-      return res.status(404).json({ success: false, message: 'Published widget not found' });
+      return res.status(404).json({ success: false, message: 'Widget not found' });
     }
 
     const report = await AnalyticsReport.findOne({
