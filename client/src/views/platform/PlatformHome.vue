@@ -10,7 +10,7 @@ import { usePlatformHomeLayout } from '@/composables/usePlatformHomeLayout';
 import { useOnboarding } from '@/composables/useOnboarding';
 import { useAttentionItems } from '@/composables/useAttentionItems';
 import { useApprovalDecision } from '@/composables/useApprovalDecision';
-import { useAnalyticsWidgets } from '@/composables/useAnalyticsWidgets';
+import { useAnalyticsReports } from '@/composables/useAnalyticsReports';
 import { useColorMode } from '@/composables/useColorMode';
 import { useWorkspaceCustomizeDrawer } from '@/composables/useWorkspaceCustomizeDrawer';
 import {
@@ -40,7 +40,7 @@ import PlatformHomeGrid from '@/components/platform/PlatformHomeGrid.vue';
 import PlatformHomeCustomizePanel from '@/components/platform/PlatformHomeCustomizePanel.vue';
 import PlatformHomeWidgetShell from '@/components/platform/PlatformHomeWidgetShell.vue';
 import PlatformHomeWidgetHeader from '@/components/platform/PlatformHomeWidgetHeader.vue';
-import DashboardWidgetCell from '@/components/analytics/DashboardWidgetCell.vue';
+import ReportViewRenderer from '@/components/reports/ReportViewRenderer.vue';
 import apiClient from '@/utils/apiClient';
 import { getBuiltinWidgetDefinition, PLATFORM_HOME_WIDTH_CLASS, clonePlatformHomeLayout } from '@/utils/platformHomeWidgetRegistry';
 import {
@@ -106,7 +106,18 @@ const {
   syncDrawerPosition,
   drawerInsetStyle,
 } = useWorkspaceCustomizeDrawer(customizeMode, customizeAnchorRef);
-const { widgets: paletteWidgets, fetchWidgets } = useAnalyticsWidgets();
+const { viewCatalog, fetchViewCatalog } = useAnalyticsReports();
+const paletteWidgets = computed(() =>
+  viewCatalog.value.flatMap((report) =>
+    report.views.map((view) => ({
+      _id: view._id,
+      name: view.name,
+      type: view.type,
+      chartType: view.config?.chartType || null,
+      reportName: report.name,
+    })),
+  ),
+);
 const { completeTask } = useAttentionItems();
 const {
   processingId: approvalProcessingId,
@@ -134,7 +145,6 @@ const pageLoading = ref(true);
 const layoutEditMode = ref(false);
 const analyticsExecuting = ref(false);
 const analyticsPayloadByInstance = ref(new Map());
-const analyticsWidgetMeta = ref(new Map());
 const quickAccessApps = ref([]);
 const alerts = ref([]);
 const rejectingApproval = ref(null);
@@ -297,7 +307,7 @@ const displayApps = computed(() => {
 const themeMode = computed(() => (effectiveDark.value ? 'dark' : 'light'));
 
 const analyticsLayoutItems = computed(() =>
-  layout.value.items.filter((item) => item.type === 'analytics' && item.enabled !== false && item.widgetId)
+  layout.value.items.filter((item) => item.type === 'analytics' && item.enabled !== false && item.viewId)
 );
 
 async function executeAnalyticsWidgets() {
@@ -307,48 +317,19 @@ async function executeAnalyticsWidgets() {
   analyticsExecuting.value = true;
   try {
     await Promise.all(items.map(async (item) => {
-      const widgetId = String(item.widgetId);
       try {
-        const response = await apiClient.post(`/analytics/widgets/${widgetId}/execute`, {}, {
-          skipAuthLogout: true,
-        });
-
-        if (response?.success && response.data) {
-          analyticsPayloadByInstance.value.set(item.instanceId, {
-            instanceId: item.instanceId,
-            widgetId: item.widgetId,
-            name: response.data.name,
-            chartType: response.data.chartType,
-            columnMapping: response.data.columnMapping,
-            thresholds: response.data.thresholds,
-            kpiValueField: response.data.kpiValueField,
-            kpiLabel: response.data.kpiLabel,
-            kpiPrefix: response.data.kpiPrefix,
-            kpiSuffix: response.data.kpiSuffix,
-            showLegend: response.data.showLegend,
-            orientation: response.data.orientation,
-            stacked: response.data.stacked,
-            smooth: response.data.smooth,
-            showDataLabels: response.data.showDataLabels,
-            result: response.data.result,
-          });
-          return;
-        }
-
-        analyticsPayloadByInstance.value.set(item.instanceId, {
-          instanceId: item.instanceId,
-          widgetId: item.widgetId,
-          chartType: widgetCellChartType(item),
-          error: response?.message || t('analytics.dashboardWidgetLoadError'),
-          result: null,
-        });
+        const response = await apiClient.post(`/analytics/reports/views/${item.viewId}/run`, {}, { skipAuthLogout: true });
+        analyticsPayloadByInstance.value.set(
+          item.instanceId,
+          response?.success
+            ? { view: response.data.view, result: response.data.result, error: null }
+            : { view: null, result: null, error: response?.message || t('analytics.dashboardWidgetLoadError') },
+        );
       } catch (error) {
         analyticsPayloadByInstance.value.set(item.instanceId, {
-          instanceId: item.instanceId,
-          widgetId: item.widgetId,
-          chartType: widgetCellChartType(item),
-          error: error?.message || t('analytics.dashboardWidgetLoadError'),
+          view: null,
           result: null,
+          error: error?.message || t('analytics.dashboardWidgetLoadError'),
         });
       }
     }));
@@ -359,17 +340,12 @@ async function executeAnalyticsWidgets() {
 
 function widgetCellTitle(item) {
   if (item.type === 'analytics') {
-    const meta = analyticsWidgetMeta.value.get(String(item.widgetId));
-    return meta?.name || t('analytics.dashboardWidgetPlaceholder');
+    return analyticsPayload(item)?.view?.name
+      || paletteWidgets.value.find((view) => view._id === String(item.viewId))?.name
+      || t('analytics.dashboardWidgetPlaceholder');
   }
   const def = getBuiltinWidgetDefinition(item.type);
   return def ? t(def.labelKey) : item.type;
-}
-
-function widgetCellChartType(item) {
-  if (item.type !== 'analytics') return null;
-  const meta = analyticsWidgetMeta.value.get(String(item.widgetId));
-  return meta?.chartType || analyticsPayloadByInstance.value.get(item.instanceId)?.chartType || null;
 }
 
 function analyticsPayload(item) {
@@ -384,7 +360,6 @@ function handleToggleBuiltin(type, enabled) {
 function handleAddAnalyticsWidget(widget) {
   const added = addAnalyticsWidget(String(widget._id), widget.name);
   if (!added) return;
-  analyticsWidgetMeta.value.set(String(widget._id), widget);
   nextTick(() => {
     platformHomeGridRef.value?.syncGridToLayout?.();
     executeAnalyticsWidgets();
@@ -430,16 +405,10 @@ function handleCustomizeCancel() {
   cancelCustomizeMode();
 }
 
-function hydrateAnalyticsMeta() {
-  for (const widget of paletteWidgets.value) {
-    analyticsWidgetMeta.value.set(String(widget._id), widget);
-  }
-}
-
 watch(
   () => layout.value.items
     .filter((item) => item.type === 'analytics' && item.enabled !== false)
-    .map((item) => `${item.instanceId}:${item.widgetId}`)
+    .map((item) => `${item.instanceId}:${item.viewId}`)
     .sort()
     .join('|'),
   () => {
@@ -654,9 +623,8 @@ const loadData = async () => {
       fetchLayout(),
       loadQuickAccessApps(),
       loadAlerts(),
-      fetchWidgets({ status: 'published', limit: 200 }),
+      fetchViewCatalog(),
     ]);
-    hydrateAnalyticsMeta();
     await executeAnalyticsWidgets();
   } catch (error) {
     console.error('[PlatformHome] Error loading data:', error);
@@ -1151,16 +1119,27 @@ onActivated(() => {
                 @select-mail="handleMailSelect"
               />
 
-              <DashboardWidgetCell
+              <section
                 v-else-if="item.type === 'analytics'"
-                surface="platform-home"
-                :title="widgetCellTitle(item)"
-                :chart-type="widgetCellChartType(item)"
-                :payload="analyticsPayload(item)"
-                :theme-mode="themeMode"
-                :loading="analyticsExecuting"
-                :show-remove="false"
-              />
+                class="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-neutral-200/70 bg-white dark:border-white/10 dark:bg-neutral-900"
+              >
+                <h3 class="truncate border-b border-neutral-200/70 px-4 py-2.5 text-sm font-semibold text-neutral-900 dark:border-white/10 dark:text-white">
+                  {{ widgetCellTitle(item) }}
+                </h3>
+                <div class="min-h-0 flex-1 p-3">
+                  <ReportViewRenderer
+                    v-if="analyticsPayload(item)?.view"
+                    :view="analyticsPayload(item).view"
+                    :result="analyticsPayload(item).result"
+                    :loading="analyticsExecuting"
+                    :theme-mode="themeMode"
+                  />
+                  <p v-else-if="analyticsPayload(item)?.error" class="text-sm text-red-600 dark:text-red-400">
+                    {{ analyticsPayload(item).error }}
+                  </p>
+                  <div v-else class="h-full animate-pulse rounded-lg bg-neutral-100 dark:bg-neutral-800" />
+                </div>
+              </section>
             </PlatformHomeWidgetShell>
           </template>
         </PlatformHomeGrid>

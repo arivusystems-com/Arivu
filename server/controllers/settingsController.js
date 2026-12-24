@@ -1072,7 +1072,7 @@ async function ensurePlatformTemplatesModuleDefinition() {
 async function ensurePlatformReportsModuleDefinition() {
     try {
         const reportsUi = {
-            routeBase: '/analytics/reports',
+            routeBase: '/reports',
             icon: 'chart-bar',
             showInSidebar: true,
             sidebarOrder: 210,
@@ -1159,10 +1159,10 @@ async function ensurePlatformReportsModuleDefinition() {
 async function ensurePlatformDashboardsModuleDefinition() {
     try {
         const dashboardsUi = {
-            routeBase: '/analytics/dashboards',
+            routeBase: '/dashboards',
             icon: 'squares-2x2',
-            showInSidebar: false,
-            sidebarOrder: 211,
+            showInSidebar: true,
+            sidebarOrder: 209,
             createLabel: 'New Dashboard',
             listLabel: 'Dashboards',
             navigationEntity: true,
@@ -1191,7 +1191,7 @@ async function ensurePlatformDashboardsModuleDefinition() {
             const patch = {};
             if (!existing.label) patch.label = 'Dashboard';
             if (!existing.pluralLabel) patch.pluralLabel = 'Dashboards';
-            patch.ui = { ...(existing.ui || {}), ...dashboardsUi, showInSidebar: false };
+            patch.ui = { ...(existing.ui || {}), ...dashboardsUi };
             if (Object.keys(patch).length) {
                 await ModuleDefinition.updateOne({ _id: existing._id }, { $set: patch });
             }
@@ -1249,7 +1249,7 @@ async function ensurePlatformAnalyticsModuleDefinition() {
             routeBase: '/analytics',
             icon: 'chart-pie',
             showInSidebar: false,
-            sidebarOrder: 209,
+            sidebarOrder: 212,
             createLabel: 'New Report',
             listLabel: 'Analytics',
             navigationEntity: true,

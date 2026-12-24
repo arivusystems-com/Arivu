@@ -71,6 +71,7 @@ test('listReports applies scheduled filter via active schedule report ids', asyn
     t,
   );
   patchMethod(AnalyticsReport, 'countDocuments', async () => 0, t);
+  patchMethod(AnalyticsReport, 'aggregate', async () => [], t);
 
   const res = createRes();
   const controller = loadController();

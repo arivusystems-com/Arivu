@@ -3,6 +3,7 @@ import {
   getThisWeekRange,
   getTodayRange,
 } from '@/utils/dateFilterOptions';
+import type { AnalyticsFilterNode } from '@/types/analytics.types';
 
 export type AnalyticsDateRangePreset =
   | 'today'
@@ -80,4 +81,14 @@ export function resolveDateRange(value: AnalyticsDateRangeValue | null | undefin
   }
 
   return { preset: value.preset, field };
+}
+
+export function dateRangeToFilter(value: AnalyticsDateRangeValue | null | undefined): AnalyticsFilterNode | null {
+  const range = resolveDateRange(value);
+  const fieldKey = range.field || 'createdAt';
+  const children = [
+    ...(range.from ? [{ fieldKey, operator: 'gte', value: range.from }] : []),
+    ...(range.to ? [{ fieldKey, operator: 'lte', value: range.to }] : []),
+  ];
+  return children.length ? { logic: 'AND', children } : null;
 }

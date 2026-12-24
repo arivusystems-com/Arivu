@@ -24,7 +24,7 @@ const PlatformHomeLayoutItemSchema = new mongoose.Schema({
     type: String,
     required: true
   },
-  widgetId: {
+  viewId: {
     type: String,
     default: null
   },
@@ -82,8 +82,8 @@ function sanitizePlatformHomeLayoutItem(raw) {
   if (!type) return null;
 
   if (type === 'analytics') {
-    const widgetId = String(raw.widgetId || '').trim();
-    if (!widgetId) return null;
+    const viewId = String(raw.viewId || '').trim();
+    if (!viewId) return null;
   } else if (!BUILTIN_PLATFORM_HOME_TYPES.has(type)) {
     return null;
   }
@@ -100,7 +100,7 @@ function sanitizePlatformHomeLayoutItem(raw) {
   return {
     instanceId,
     type,
-    widgetId: type === 'analytics' ? String(raw.widgetId) : null,
+    viewId: type === 'analytics' ? String(raw.viewId) : null,
     enabled: raw.enabled !== false,
     x: Math.max(0, Math.min(11, x)),
     y: Math.max(0, y),

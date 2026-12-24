@@ -60,7 +60,20 @@ const ANALYTICS_CHART_TYPES = Object.freeze([
   'heatmap',
   'scatter',
   'combo',
+  'stacked_bar',
+  'horizontal_bar',
+  'stacked_area',
+  'step',
+  'treemap',
+  'sunburst',
+  'waterfall',
+  'histogram',
+  'boxplot',
+  'bubble',
+  'sankey',
 ]);
+
+const ANALYTICS_REPORT_VIEW_TYPES = Object.freeze(['table', 'summary', 'matrix', 'chart', 'kpi']);
 
 const ANALYTICS_CHART_ORIENTATIONS = Object.freeze(['horizontal', 'vertical']);
 
@@ -94,6 +107,7 @@ module.exports = {
   ANALYTICS_EXPORT_FORMATS,
   ANALYTICS_COMPARISON_PERIODS,
   ANALYTICS_CHART_TYPES,
+  ANALYTICS_REPORT_VIEW_TYPES,
   ANALYTICS_CHART_ORIENTATIONS,
   ANALYTICS_LEGEND_POSITIONS,
   ANALYTICS_DRILL_DOWN_TARGETS,

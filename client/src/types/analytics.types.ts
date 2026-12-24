@@ -308,6 +308,81 @@ export interface AnalyticsDashboardVariable {
   bindTo?: string;
 }
 
+export type AnalyticsReportViewType = 'table' | 'summary' | 'matrix' | 'chart' | 'kpi';
+
+export interface AnalyticsFilterRule {
+  fieldKey: string;
+  operator: string;
+  value?: unknown;
+}
+
+export interface AnalyticsFilterNode {
+  logic: 'AND' | 'OR';
+  children: Array<AnalyticsFilterRule | AnalyticsFilterNode>;
+}
+
+export interface AnalyticsReportViewConfig {
+  chartType?: string | null;
+  dimensions?: string[];
+  measures?: string[];
+  series?: string | null;
+  colors?: string[];
+  thresholds?: Array<{ min: number | null; max: number | null; color: string }> | null;
+  limit?: number | null;
+  sort?: { field: string; dir: 'asc' | 'desc' } | null;
+}
+
+export interface AnalyticsReportView {
+  _id: string;
+  reportId: string;
+  appKey?: string | null;
+  name: string;
+  type: AnalyticsReportViewType;
+  config: AnalyticsReportViewConfig;
+  isDefault: boolean;
+}
+
+export interface AnalyticsDashboardTile {
+  _id: string;
+  viewId: string;
+  layout: { x: number; y: number; w: number; h: number };
+  titleOverride?: string | null;
+  filterOverride?: AnalyticsFilterNode | null;
+}
+
+export type AnalyticsTileStatus = 'ok' | 'error' | 'no_access' | 'removed';
+
+export interface AnalyticsTileData {
+  tileId: string;
+  status: AnalyticsTileStatus;
+  view: AnalyticsReportView | null;
+  report: { _id: string; name: string; primaryModule: string; appKey?: string | null } | null;
+  result?: AnalyticsExecuteResult;
+  message?: string;
+}
+
+export interface AnalyticsViewCatalogEntry {
+  _id: string;
+  name: string;
+  primaryModule: string;
+  appKey?: string | null;
+  views: Array<Pick<AnalyticsReportView, '_id' | 'name' | 'type' | 'isDefault'> & { config?: { chartType?: string | null } }>;
+}
+
+export interface AnalyticsPaletteView {
+  _id: string;
+  name: string;
+  type: AnalyticsReportViewType;
+  chartType: string | null;
+  reportName: string;
+}
+
+export interface AnalyticsDrillStep {
+  field: string;
+  value: unknown;
+  label: string;
+}
+
 export interface AnalyticsDashboardRecord {
   _id: string;
   organizationId: string;
@@ -325,6 +400,9 @@ export interface AnalyticsDashboardRecord {
   color?: string | null;
   isDefault?: boolean;
   layout: AnalyticsDashboardLayoutItem[];
+  tiles?: AnalyticsDashboardTile[];
+  globalFilters?: AnalyticsFilterNode | null;
+  sourceDashboardId?: string | null;
   layoutMode?: 'fixed' | 'responsive';
   columnCount?: number;
   rowHeight?: number;
@@ -494,7 +572,7 @@ export type AnalyticsAlertStatus = 'active' | 'paused';
 export interface AnalyticsAlertRecord {
   _id: string;
   name: string;
-  widgetId: string | AnalyticsWidgetRecord;
+  viewId: string | Pick<AnalyticsReportView, '_id' | 'name' | 'type' | 'reportId'>;
   metricField?: string | null;
   operator: AnalyticsAlertOperator;
   threshold: number;

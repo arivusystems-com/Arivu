@@ -2,7 +2,7 @@ const AnalyticsSchedule = require('../../models/AnalyticsSchedule');
 const AnalyticsSnapshot = require('../../models/AnalyticsSnapshot');
 const AnalyticsReport = require('../../models/AnalyticsReport');
 const AnalyticsDashboard = require('../../models/AnalyticsDashboard');
-const AnalyticsWidget = require('../../models/AnalyticsWidget');
+const AnalyticsReportView = require('../../models/AnalyticsReportView');
 const User = require('../../models/User');
 const emailService = require('../emailService');
 const {
@@ -57,39 +57,34 @@ async function sendScheduleEmail({ schedule, assetName, attachment, filename, co
   return { sent: true, recipients };
 }
 
-async function resolveWidgetReport(widget, organizationId) {
-  const query = {
-    _id: widget.reportId,
-    organizationId,
-    status: 'published',
-  };
-  if (widget.reportVersion) query.version = widget.reportVersion;
-  return AnalyticsReport.findOne(query).lean();
-}
-
 async function executeDashboardWidgetResults(dashboard, user, organizationId) {
-  const layout = Array.isArray(dashboard.layout) ? dashboard.layout : [];
-  const widgetIds = layout.map((item) => item.widgetId).filter(Boolean);
-  const widgets = await AnalyticsWidget.find({
-    _id: { $in: widgetIds },
+  const tiles = Array.isArray(dashboard.tiles) ? dashboard.tiles : [];
+  const views = await AnalyticsReportView.find({
+    _id: { $in: tiles.map((tile) => tile.viewId) },
+    organizationId,
+    deletedAt: null,
+  }).lean();
+  const reports = await AnalyticsReport.find({
+    _id: { $in: [...new Set(views.map((view) => String(view.reportId)))] },
     organizationId,
     status: 'published',
   }).lean();
 
-  const widgetMap = new Map(widgets.map((widget) => [String(widget._id), widget]));
+  const viewMap = new Map(views.map((view) => [String(view._id), view]));
+  const reportMap = new Map(reports.map((report) => [String(report._id), report]));
+  const resultByReport = new Map();
   const results = [];
 
-  for (const item of layout) {
-    const widget = widgetMap.get(String(item.widgetId));
-    if (!widget) continue;
-    const report = await resolveWidgetReport(widget, organizationId);
+  for (const tile of tiles) {
+    const view = viewMap.get(String(tile.viewId));
+    const report = view && reportMap.get(String(view.reportId));
     if (!report) continue;
-    const { result } = await runAnalyticsReportWithLogging(report, {
-      organizationId,
-      user,
-      preview: false,
-    });
-    results.push({ widget, result });
+    const key = String(report._id);
+    if (!resultByReport.has(key)) {
+      const { result } = await runAnalyticsReportWithLogging(report, { organizationId, user, preview: false });
+      resultByReport.set(key, result);
+    }
+    results.push({ widget: { name: tile.titleOverride || view.name }, result: resultByReport.get(key) });
   }
 
   return results;

@@ -103,12 +103,12 @@ export function normalizePlatformHomeLayout(raw: unknown): PlatformHomeLayout {
       continue;
     }
 
-    if (type === 'analytics' && !entry.widgetId) continue;
+    if (type === 'analytics' && !entry.viewId) continue;
 
     const normalizedItem: PlatformHomeLayoutItem = {
       instanceId: String(entry.instanceId || (type === 'analytics' ? crypto.randomUUID() : type)),
       type: type as PlatformHomeLayoutItem['type'],
-      widgetId: type === 'analytics' ? String(entry.widgetId) : null,
+      viewId: type === 'analytics' ? String(entry.viewId) : null,
       enabled: entry.enabled !== false,
       x: Number(entry.x) || 0,
       y: Number(entry.y) || 0,

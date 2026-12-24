@@ -1,5 +1,10 @@
 const AnalyticsReport = require('../models/AnalyticsReport');
 const AnalyticsSchedule = require('../models/AnalyticsSchedule');
+const AnalyticsReportView = require('../models/AnalyticsReportView');
+const AnalyticsDashboard = require('../models/AnalyticsDashboard');
+const { createDefaultView } = require('./analyticsReportViewController');
+const { listTenantAnalyticsModules } = require('../services/analytics/analyticsModuleCatalogService');
+const { writeSettingsAuditFromRequest } = require('../services/settingsAuditService');
 const { buildOrgPermissionContext } = require('../services/runtimePermissionResolver');
 const {
   runAnalyticsReportWithLogging,
@@ -7,7 +12,11 @@ const {
   getExecutionById,
   createExecutionRecord,
 } = require('../services/analytics/analyticsExecutionService');
-const { executeAnalyticsReport } = require('../services/analytics/analyticsEngine');
+const { executeAnalyticsReport, buildBaseMatch } = require('../services/analytics/analyticsEngine');
+const { getAnalyticsModuleConfig } = require('../services/analytics/analyticsModuleRegistry');
+const { loadModuleFields } = require('../services/analytics/analyticsFieldAccess');
+const { resolvePhysicalField } = require('../services/analytics/analyticsJoinPipeline');
+const { filterFieldsByReadAccess } = require('../utils/fieldAccessControl');
 const { resultToCsv, renderExportPayload, contentTypeForFormat, fileExtensionForFormat } = require('../services/analytics/analyticsExportService');
 const { getAnalyticsCatalogPayload } = require('../services/analytics/analyticsCatalogService');
 const { invalidateReportCache } = require('../services/analytics/analyticsCacheService');
@@ -96,7 +105,7 @@ async function listReports(req, res) {
     const organizationId = req.user.organizationId;
     const filters = {};
 
-    if (req.query.status) filters.status = req.query.status;
+    filters.status = req.query.status || { $ne: 'archived' };
     if (req.query.type) filters.type = req.query.type;
     if (req.query.category) filters.category = req.query.category;
     if (req.query.primaryModule) filters.primaryModule = req.query.primaryModule;
@@ -203,17 +212,28 @@ async function createReport(req, res) {
     const baseApiName = String(req.body?.apiName || slugifyApiName(name)).trim() || slugifyApiName(name);
     const apiName = await resolveUniqueReportApiName(organizationId, baseApiName);
 
+    const primaryModule = String(req.body?.primaryModule || '').trim().toLowerCase();
+    const sourceModule = (await listTenantAnalyticsModules(organizationId)).find(
+      (mod) => mod.moduleKey === primaryModule
+    );
+    if (!sourceModule) {
+      return res.status(400).json({ success: false, message: 'Select a module available to your organization' });
+    }
+
     const report = await AnalyticsReport.create({
       ...req.body,
       name,
       apiName,
+      primaryModule,
+      appKey: sourceModule.appKey,
       organizationId,
       ownerId: req.user._id,
       createdBy: req.user._id,
-      status: 'draft',
+      status: 'published',
       version: 1,
       selectedFields: req.body?.selectedFields ?? [],
     });
+    await createDefaultView(report, req.user._id);
 
     const populated = await AnalyticsReport.findById(report._id)
       .populate('createdBy', 'firstName lastName email')
@@ -326,11 +346,26 @@ async function deleteReport(req, res) {
     assertCanEditCertifiedAsset(req.user, report);
     await assertReportEditAccess(req.user, report, req.user.organizationId);
 
-    if (report.widgetCount > 0) {
+    const viewIds = await AnalyticsReportView.find({
+      organizationId: req.user.organizationId,
+      reportId: report._id,
+      deletedAt: null,
+    }).distinct('_id');
+    const dependentDashboards = viewIds.length
+      ? await AnalyticsDashboard.find({
+          organizationId: req.user.organizationId,
+          status: { $ne: 'archived' },
+          'tiles.viewId': { $in: viewIds },
+        })
+          .select('_id name')
+          .lean()
+      : [];
+    if (dependentDashboards.length && req.query.force !== 'true') {
       return res.status(409).json({
         success: false,
-        message: 'Report is referenced by widgets and cannot be deleted',
+        message: 'This report is used on dashboards',
         code: 'REPORT_IN_USE',
+        data: { dashboards: dependentDashboards },
       });
     }
 
@@ -338,6 +373,10 @@ async function deleteReport(req, res) {
     report.archivedAt = new Date();
     report.updatedBy = req.user._id;
     await report.save();
+    await AnalyticsReportView.updateMany(
+      { organizationId: req.user.organizationId, reportId: report._id, deletedAt: null },
+      { $set: { deletedAt: new Date(), updatedBy: req.user._id } }
+    );
     await invalidateReportCache(req.user.organizationId, report._id);
 
     return res.json({ success: true, message: 'Report archived' });
@@ -466,6 +505,51 @@ async function executeReport(req, res) {
   }
 }
 
+const FIELD_VALUES_LIMIT = 200;
+const FIELD_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_.]{0,99}$/;
+
+async function getFieldValues(req, res) {
+  try {
+    let moduleKey = String(req.query.moduleKey || '').trim().toLowerCase();
+    let fieldKey = String(req.query.fieldKey || '').trim();
+    const dot = fieldKey.indexOf('.');
+    if (dot > 0) {
+      const relatedModule = fieldKey.slice(0, dot).toLowerCase();
+      if (relatedModule !== moduleKey && getAnalyticsModuleConfig(relatedModule)) {
+        moduleKey = relatedModule;
+        fieldKey = fieldKey.slice(dot + 1);
+      }
+    }
+    const config = moduleKey ? getAnalyticsModuleConfig(moduleKey) : null;
+    if (!config || !FIELD_KEY_PATTERN.test(fieldKey)) {
+      return res.status(400).json({ success: false, message: 'Valid moduleKey and fieldKey are required' });
+    }
+
+    const { fields } = await loadModuleFields(req.user.organizationId, moduleKey);
+    const readable = filterFieldsByReadAccess(fields, req.user, moduleKey);
+    if (!readable.some((field) => field.key === fieldKey)) {
+      return res.status(403).json({ success: false, message: 'Field not accessible', code: 'FIELD_FORBIDDEN' });
+    }
+
+    const { match } = buildBaseMatch({ primaryModule: moduleKey }, buildExecutionContext(req));
+    const path = `$${resolvePhysicalField(moduleKey, fieldKey)}`;
+    const rows = await config.model.aggregate([
+      { $match: match },
+      { $unwind: path },
+      { $match: { [path.slice(1)]: { $type: ['string', 'number', 'bool'], $ne: '' } } },
+      { $group: { _id: path } },
+      { $sort: { _id: 1 } },
+      { $limit: FIELD_VALUES_LIMIT },
+    ]);
+
+    const options = rows.map((row) => ({ value: String(row._id), label: String(row._id) }));
+    return res.json({ success: true, data: { options } });
+  } catch (error) {
+    const status = error.statusCode || 400;
+    return res.status(status).json({ success: false, message: error.message || 'Error loading field values', code: error.code });
+  }
+}
+
 async function previewReport(req, res) {
   try {
     const body = req.body || {};
@@ -532,11 +616,17 @@ async function exportReport(req, res) {
     const payload = await renderExportPayload(result, format, { title: report.name });
     const filename = `${report.apiName || 'report'}_${Date.now()}.${fileExtensionForFormat(format)}`;
 
+    void writeSettingsAuditFromRequest(req, {
+      surface: 'analytics',
+      entityType: 'AnalyticsReport',
+      action: 'invoke',
+      summary: `Exported report "${report.name}" as ${format}`,
+      after: null,
+      metadata: { format, rows: result?.meta?.totalRows ?? result?.rows?.length ?? 0 },
+    });
+
     res.setHeader('Content-Type', contentTypeForFormat(format));
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    if (Buffer.isBuffer(payload)) {
-      return res.send(payload);
-    }
     return res.send(payload);
   } catch (error) {
     const status = error.statusCode || (error.code === 'FORBIDDEN' ? 403 : 400);
@@ -639,7 +729,7 @@ async function duplicateReport(req, res) {
       ...rest,
       name: copyName,
       apiName,
-      status: 'draft',
+      status: 'published',
       version: 1,
       publishedAt: null,
       archivedAt: null,
@@ -659,6 +749,28 @@ async function duplicateReport(req, res) {
       lastRunAt: null,
       nextRunAt: null,
     });
+
+    const sourceViews = await AnalyticsReportView.find({
+      organizationId: req.user.organizationId,
+      reportId: source._id,
+      deletedAt: null,
+    }).lean();
+    if (sourceViews.length) {
+      await AnalyticsReportView.insertMany(
+        sourceViews.map(({ name, type, config, isDefault }) => ({
+          organizationId: req.user.organizationId,
+          reportId: report._id,
+          appKey: report.appKey || null,
+          name,
+          type,
+          config,
+          isDefault,
+          createdBy: req.user._id,
+        }))
+      );
+    } else {
+      await createDefaultView(report, req.user._id);
+    }
 
     const populated = await AnalyticsReport.findById(report._id)
       .populate('createdBy', 'firstName lastName email')
@@ -766,6 +878,7 @@ module.exports = {
   publishReport,
   executeReport,
   previewReport,
+  getFieldValues,
   exportReport,
   listReportExecutions,
   getExecution,

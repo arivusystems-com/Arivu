@@ -1,7 +1,7 @@
 <template>
   <div class="overflow-hidden rounded-lg border border-neutral-200 dark:border-neutral-700">
     <FilterBuilderPanel
-      :filter-config="filterConfig"
+      :filter-config="enrichedFilterConfig"
       :filters="filterValues"
       :filter-by-key="filterByKey"
       :filter-operators="filterOperators"
@@ -66,11 +66,13 @@ const filterConfig = computed(() => {
 const { handleFilterOpened: loadFilterFieldOptions, enrichFilterMap } = useFilterFieldOptions(
   computed(() => props.moduleKey),
   computed(() => String(authStore.user?._id || '')),
+  { valuesEndpoint: '/analytics/reports/field-values' },
 );
 
 const filterByKey = computed(() =>
   enrichFilterMap(buildAnalyticsFilterConfigByKey(filterConfig.value), props.moduleKey),
 );
+const enrichedFilterConfig = computed(() => Object.values(filterByKey.value));
 
 /** structuredClone fails on Vue Proxies — unwrap + JSON fallback for Dates/ObjectIds. */
 function clonePlain<T>(value: T): T {

@@ -47,6 +47,24 @@ const AnalyticsDashboardSchema = new Schema(
     isDefault: { type: Boolean, default: false, index: true },
 
     layout: { type: Schema.Types.Mixed, required: true, default: [] },
+    tiles: {
+      type: [
+        {
+          viewId: { type: Schema.Types.ObjectId, ref: 'AnalyticsReportView', required: true },
+          layout: {
+            x: { type: Number, default: 0, min: 0 },
+            y: { type: Number, default: 0, min: 0 },
+            w: { type: Number, default: 4, min: 1 },
+            h: { type: Number, default: 3, min: 1 },
+          },
+          titleOverride: { type: String, trim: true, default: null },
+          filterOverride: { type: Schema.Types.Mixed, default: null },
+        },
+      ],
+      default: [],
+    },
+    globalFilters: { type: Schema.Types.Mixed, default: null },
+    sourceDashboardId: { type: Schema.Types.ObjectId, ref: 'AnalyticsDashboard', default: null },
     layoutMode: { type: String, enum: ANALYTICS_LAYOUT_MODES, default: 'responsive' },
     columnCount: { type: Number, default: 12, min: 1 },
     rowHeight: { type: Number, default: 80, min: 1 },
@@ -119,6 +137,7 @@ AnalyticsDashboardSchema.index(
   { unique: true, partialFilterExpression: { status: { $ne: 'archived' } } }
 );
 AnalyticsDashboardSchema.index({ organizationId: 1, category: 1, appKey: 1, status: 1 });
+AnalyticsDashboardSchema.index({ organizationId: 1, ownerId: 1, status: 1 });
 AnalyticsDashboardSchema.index(
   { organizationId: 1, category: 1, appKey: 1, isDefault: 1 },
   { partialFilterExpression: { isDefault: true } }

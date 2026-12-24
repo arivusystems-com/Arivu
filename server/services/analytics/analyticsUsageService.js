@@ -1,6 +1,5 @@
 const mongoose = require('mongoose');
 const AnalyticsReport = require('../../models/AnalyticsReport');
-const AnalyticsWidget = require('../../models/AnalyticsWidget');
 const AnalyticsDashboard = require('../../models/AnalyticsDashboard');
 
 const MAX_UNIQUE_VIEWERS = 500;
@@ -32,12 +31,6 @@ async function recordReportView(reportId, organizationId, userId) {
   if (userId) await trimUniqueViewers(AnalyticsReport, reportId, organizationId);
 }
 
-async function recordWidgetView(widgetId, organizationId, userId) {
-  if (!widgetId || !organizationId) return;
-  await AnalyticsWidget.updateOne({ _id: widgetId, organizationId }, viewerUpdate(userId));
-  if (userId) await trimUniqueViewers(AnalyticsWidget, widgetId, organizationId);
-}
-
 async function recordDashboardView(dashboardId, organizationId, userId) {
   if (!dashboardId || !organizationId) return;
   await AnalyticsDashboard.updateOne({ _id: dashboardId, organizationId }, viewerUpdate(userId));
@@ -46,6 +39,5 @@ async function recordDashboardView(dashboardId, organizationId, userId) {
 
 module.exports = {
   recordReportView,
-  recordWidgetView,
   recordDashboardView,
 };

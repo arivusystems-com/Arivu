@@ -63,6 +63,7 @@ export const SHARED_NAMESPACES = [
   'marketing',
   'learning',
   'analytics',
+  'reports',
   'audit',
   'platform',
   'onboarding',

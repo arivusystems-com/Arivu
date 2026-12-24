@@ -15,15 +15,15 @@
         />
       </div>
     </div>
-    <div class="max-h-[28rem] flex-1 overflow-y-auto p-2">
-      <Disclosure v-slot="{ open }" :default-open="true">
+    <div class="divide-y divide-zinc-200/80 p-2 dark:divide-zinc-800">
+      <Disclosure v-slot="{ open }" :default-open="true" as="div" class="pb-1">
         <DisclosureButton
           class="flex w-full items-center justify-between rounded-lg px-2 py-2 text-left text-sm font-medium text-zinc-800 hover:bg-zinc-50 dark:text-zinc-200 dark:hover:bg-zinc-800/60"
         >
           <span>{{ primaryModuleLabel }}</span>
           <ChevronDownIcon class="h-4 w-4 text-zinc-400 transition" :class="open ? 'rotate-180' : ''" />
         </DisclosureButton>
-        <DisclosurePanel class="mt-0.5 space-y-0.5">
+        <DisclosurePanel class="mt-0.5 max-h-52 space-y-0.5 overflow-y-auto pr-1">
           <label
             v-for="field in filteredPrimaryFields"
             :key="field.key"
@@ -43,16 +43,16 @@
       <div
         v-for="group in filteredRelatedGroups"
         :key="group.moduleKey"
-        class="mt-2"
+        class="pt-1"
       >
-        <Disclosure v-slot="{ open }" :default-open="true">
+        <Disclosure v-slot="{ open }" :default-open="false" as="div">
           <DisclosureButton
             class="flex w-full items-center justify-between rounded-lg px-2 py-2 text-left text-sm font-medium text-zinc-800 hover:bg-zinc-50 dark:text-zinc-200 dark:hover:bg-zinc-800/60"
           >
             <span>{{ group.label }}</span>
             <ChevronDownIcon class="h-4 w-4 text-zinc-400 transition" :class="open ? 'rotate-180' : ''" />
           </DisclosureButton>
-          <DisclosurePanel class="mt-0.5 space-y-0.5">
+          <DisclosurePanel class="mt-0.5 max-h-52 space-y-0.5 overflow-y-auto pr-1">
             <label
               v-for="field in group.fields"
               :key="field.key"

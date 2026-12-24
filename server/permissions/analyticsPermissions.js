@@ -5,7 +5,6 @@
 
 const ANALYTICS_MODULE_KEYS = Object.freeze({
   REPORTS: 'analytics_reports',
-  WIDGETS: 'analytics_widgets',
   DASHBOARDS: 'analytics_dashboards',
   ADMIN: 'analytics_admin',
 });
@@ -18,19 +17,9 @@ const ANALYTICS_REPORT_ACTIONS = Object.freeze([
   'create',
   'update',
   'delete',
-  'publish',
   'execute',
   'export',
   'schedule',
-  'share',
-]);
-
-const ANALYTICS_WIDGET_ACTIONS = Object.freeze([
-  'read',
-  'create',
-  'update',
-  'delete',
-  'publish',
   'share',
 ]);
 
@@ -39,7 +28,6 @@ const ANALYTICS_DASHBOARD_ACTIONS = Object.freeze([
   'create',
   'update',
   'delete',
-  'publish',
   'share',
   'export',
 ]);
@@ -76,18 +64,9 @@ const ANALYTICS_PERSONA_DEFAULTS = Object.freeze({
       create: true,
       update: true,
       delete: true,
-      publish: true,
       execute: true,
       export: true,
       schedule: true,
-      share: true,
-    },
-    analytics_widgets: {
-      read: true,
-      create: true,
-      update: true,
-      delete: true,
-      publish: true,
       share: true,
     },
     analytics_dashboards: {
@@ -95,7 +74,6 @@ const ANALYTICS_PERSONA_DEFAULTS = Object.freeze({
       create: true,
       update: true,
       delete: true,
-      publish: true,
       share: true,
       export: true,
     },
@@ -111,18 +89,9 @@ const ANALYTICS_PERSONA_DEFAULTS = Object.freeze({
       create: true,
       update: true,
       delete: true,
-      publish: true,
       execute: true,
       export: true,
       schedule: true,
-      share: true,
-    },
-    analytics_widgets: {
-      read: true,
-      create: true,
-      update: true,
-      delete: true,
-      publish: true,
       share: true,
     },
     analytics_dashboards: {
@@ -130,7 +99,6 @@ const ANALYTICS_PERSONA_DEFAULTS = Object.freeze({
       create: true,
       update: true,
       delete: true,
-      publish: true,
       share: true,
       export: true,
     },
@@ -141,18 +109,15 @@ const ANALYTICS_PERSONA_DEFAULTS = Object.freeze({
       create: true,
       update: true,
       delete: true,
-      publish: false,
       execute: true,
       export: true,
       schedule: false,
       share: false,
     },
-    analytics_widgets: { read: true },
     analytics_dashboards: { read: true },
   },
   viewer: {
     analytics_reports: { read: true, execute: true, export: true },
-    analytics_widgets: { read: true },
     analytics_dashboards: { read: true },
   },
 });
@@ -174,7 +139,7 @@ function hasAnalyticsPermission(userPermissions, moduleKey, action) {
     const legacy = userPermissions[LEGACY_REPORTS_MODULE_KEY];
     if (!legacy || typeof legacy !== 'object') return false;
     const legacyAction = LEGACY_REPORTS_ACTION_MAP[action] || action;
-    if (action === 'execute' || action === 'publish' || action === 'schedule') {
+    if (action === 'execute' || action === 'schedule') {
       if (action === 'execute') return legacy.read === true || legacy.view === true;
       return false;
     }
@@ -187,7 +152,7 @@ function hasAnalyticsPermission(userPermissions, moduleKey, action) {
 
 /**
  * Map checkPermission-style action to analytics action.
- * @param {string} action - view|create|edit|delete|export|run|publish
+ * @param {string} action - view|create|edit|delete|export|run
  * @returns {string}
  */
 function normalizeAnalyticsAction(action) {
@@ -203,7 +168,6 @@ module.exports = {
   ANALYTICS_MODULE_KEYS,
   LEGACY_REPORTS_MODULE_KEY,
   ANALYTICS_REPORT_ACTIONS,
-  ANALYTICS_WIDGET_ACTIONS,
   ANALYTICS_DASHBOARD_ACTIONS,
   ANALYTICS_ADMIN_ACTIONS,
   LEGACY_REPORTS_ACTION_MAP,

@@ -1,13 +1,20 @@
 const AnalyticsDashboard = require('../models/AnalyticsDashboard');
-const AnalyticsWidget = require('../models/AnalyticsWidget');
 const AnalyticsReport = require('../models/AnalyticsReport');
-const { runAnalyticsReportWithLogging, resolveWidgetBoundReport } = require('../services/analytics/analyticsExecutionService');
 const { ANALYTICS_DASHBOARD_TEMPLATES } = require('../constants/analyticsDashboardTemplates');
-const { buildOrgPermissionContext } = require('../services/runtimePermissionResolver');
-const { evaluateAlertsForWidgetExecution } = require('../services/analytics/analyticsAlertEvaluator');
 const { ensureDefaultAppDashboard } = require('../services/analytics/analyticsAppDashboardSeedService');
 const { canCertifyAnalyticsAssets } = require('../services/analytics/analyticsCertificationService');
 const { recordDashboardView } = require('../services/analytics/analyticsUsageService');
+const {
+  buildReportListVisibilityFilter,
+  userBypassesReportSharing,
+  assertReportEditAccess,
+} = require('../services/analytics/analyticsReportAccessService');
+const {
+  canViewDashboard,
+  canEditDashboard,
+  computeTileData,
+  buildDateRangeRuntimeFilters,
+} = require('./analyticsReportViewController');
 
 function slugifyApiName(name) {
   return String(name || 'dashboard')
@@ -39,87 +46,6 @@ function handleError(res, error, fallbackMessage) {
   });
 }
 
-function buildExecutionContext(req, body = {}) {
-  return {
-    user: req.user,
-    organizationId: req.user.organizationId,
-    orgContext: req.organization ? buildOrgPermissionContext(req.organization) : undefined,
-    runtimeFilters: body.runtimeFilters,
-    rowLimit: body.rowLimit,
-    preview: body.preview === true,
-  };
-}
-
-async function resolveBoundReport(widget, organizationId) {
-  return resolveWidgetBoundReport(widget, organizationId);
-}
-
-function mergeRuntimeFilters(...filters) {
-  const children = filters.filter(Boolean);
-  if (!children.length) return null;
-  if (children.length === 1) return children[0];
-  return { logic: 'AND', children };
-}
-
-function buildDateRangeRuntimeFilters(dateRange) {
-  if (!dateRange || typeof dateRange !== 'object') return null;
-  const field = String(dateRange.field || 'createdAt');
-  const children = [];
-  if (dateRange.from) {
-    children.push({ field, operator: 'gte', value: dateRange.from });
-  }
-  if (dateRange.to) {
-    children.push({ field, operator: 'lte', value: dateRange.to });
-  }
-  if (!children.length) return null;
-  return { logic: 'AND', children };
-}
-
-function buildDashboardRuntimeFilters(dashboard, variables = {}, drillFilters = null) {
-  const dateRange = variables.dateRange;
-  return mergeRuntimeFilters(
-    buildDateRangeRuntimeFilters(dateRange),
-    drillFilters || null
-  );
-}
-
-function normalizeLayout(layout) {
-  if (!Array.isArray(layout)) return [];
-  return layout
-    .filter((item) => item && item.widgetId && item.instanceId)
-    .map((item) => ({
-      widgetId: String(item.widgetId),
-      instanceId: String(item.instanceId),
-      x: Number(item.x) || 0,
-      y: Number(item.y) || 0,
-      w: Math.max(Number(item.w) || 4, 1),
-      h: Math.max(Number(item.h) || 3, 1),
-      minW: item.minW != null ? Number(item.minW) : undefined,
-      minH: item.minH != null ? Number(item.minH) : undefined,
-      locked: Boolean(item.locked),
-    }));
-}
-
-function widgetIdsFromLayout(layout) {
-  return [...new Set(normalizeLayout(layout).map((item) => item.widgetId))];
-}
-
-async function syncWidgetDashboardCounts(organizationId, oldLayout, newLayout) {
-  const oldIds = new Set(widgetIdsFromLayout(oldLayout));
-  const newIds = new Set(widgetIdsFromLayout(newLayout));
-
-  for (const id of newIds) {
-    if (!oldIds.has(id)) {
-      await AnalyticsWidget.updateOne({ _id: id, organizationId }, { $inc: { dashboardCount: 1 } });
-    }
-  }
-  for (const id of oldIds) {
-    if (!newIds.has(id)) {
-      await AnalyticsWidget.updateOne({ _id: id, organizationId }, { $inc: { dashboardCount: -1 } });
-    }
-  }
-}
-
 const DEFAULT_VARIABLES = Object.freeze([
   {
     key: 'dateRange',
@@ -132,19 +58,27 @@ const DEFAULT_VARIABLES = Object.freeze([
 async function listDashboards(req, res) {
   try {
     const organizationId = req.user.organizationId;
-    const query = { organizationId };
+    const visibility = await buildReportListVisibilityFilter(req.user, organizationId);
+    const query = {
+      organizationId,
+      status: req.query.status || { $ne: 'archived' },
+      $and: [{ $or: [{ category: 'app' }, ...(visibility.$or || [{}])] }],
+    };
 
-    if (req.query.status) query.status = req.query.status;
     if (req.query.category) query.category = req.query.category;
     const requestedAppKey = req.query.appKey ? String(req.query.appKey).trim() : '';
     if (requestedAppKey && requestedAppKey.toUpperCase() !== 'PLATFORM') {
       query.appKey = requestedAppKey;
     }
     if (req.query.mine === 'true') query.ownerId = req.user._id;
+    if (req.query.shared === 'true') {
+      query.ownerId = { $ne: req.user._id };
+      query.category = { $ne: 'app' };
+    }
 
     if (req.query.search) {
-      const regex = new RegExp(String(req.query.search), 'i');
-      query.$or = [{ name: regex }, { apiName: regex }, { tags: regex }];
+      const regex = new RegExp(String(req.query.search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      query.$and.push({ $or: [{ name: regex }, { apiName: regex }, { tags: regex }] });
     }
 
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
@@ -199,31 +133,34 @@ async function createDashboard(req, res) {
       return res.status(400).json({ success: false, message: 'name is required' });
     }
 
+    const category = req.body?.category || 'personal';
+    if (category === 'app') {
+      if (!userBypassesReportSharing(req.user)) {
+        return res.status(403).json({ success: false, message: 'Only administrators can create app dashboards' });
+      }
+      if (!req.body?.appKey) {
+        return res.status(400).json({ success: false, message: 'appKey is required for app dashboards' });
+      }
+    }
+
     const apiName = String(req.body?.apiName || slugifyApiName(name)).trim();
     await ensureUniqueDashboardApiName(organizationId, apiName);
 
-    const layout = normalizeLayout(req.body?.layout || []);
     const dashboard = await AnalyticsDashboard.create({
       name,
       apiName,
       description: req.body?.description || null,
-      category: req.body?.category || 'personal',
-      appKey: req.body?.appKey || null,
+      category,
+      appKey: category === 'app' ? String(req.body.appKey).toUpperCase() : null,
       templateKey: req.body?.templateKey || null,
-      layout,
       variables: req.body?.variables ?? DEFAULT_VARIABLES,
       visibility: req.body?.visibility || 'private',
       organizationId,
       ownerId: req.user._id,
       createdBy: req.user._id,
-      status: 'draft',
+      status: 'published',
       version: 1,
-      widgetCount: layout.length,
     });
-
-    if (layout.length) {
-      await syncWidgetDashboardCounts(organizationId, [], layout);
-    }
 
     const populated = await AnalyticsDashboard.findById(dashboard._id)
       .populate('ownerId', 'firstName lastName email');
@@ -246,6 +183,9 @@ async function getDashboardById(req, res) {
     if (!dashboard) {
       return res.status(404).json({ success: false, message: 'Dashboard not found' });
     }
+    if (!(await canViewDashboard(req, { ...dashboard, ownerId: dashboard.ownerId?._id || dashboard.ownerId }))) {
+      return res.status(403).json({ success: false, message: 'You do not have access to this dashboard' });
+    }
 
     return res.json({ success: true, data: dashboard });
   } catch (error) {
@@ -267,8 +207,10 @@ async function updateDashboard(req, res) {
     if (dashboard.status === 'archived') {
       return res.status(400).json({ success: false, message: 'Archived dashboards cannot be edited' });
     }
+    if (!canEditDashboard(req, dashboard)) {
+      return res.status(403).json({ success: false, message: 'You do not have permission to edit this dashboard' });
+    }
 
-    const previousLayout = dashboard.layout;
     const blocked = [
       '_id',
       'organizationId',
@@ -277,25 +219,22 @@ async function updateDashboard(req, res) {
       'widgetCount',
       'viewCount',
       'lastViewedAt',
+      'ownerId',
+      'category',
+      'appKey',
+      'tiles',
+      'layout',
+      'sourceDashboardId',
     ];
 
     for (const [key, value] of Object.entries(req.body || {})) {
       if (blocked.includes(key)) continue;
-      if (key === 'layout') {
-        dashboard.layout = normalizeLayout(value);
-        continue;
-      }
       dashboard[key] = value;
     }
 
     if (req.body?.apiName && req.body.apiName !== dashboard.apiName) {
       await ensureUniqueDashboardApiName(req.user.organizationId, req.body.apiName, dashboard._id);
       dashboard.apiName = req.body.apiName;
-    }
-
-    if (req.body?.layout) {
-      await syncWidgetDashboardCounts(req.user.organizationId, previousLayout, dashboard.layout);
-      dashboard.widgetCount = dashboard.layout.length;
     }
 
     dashboard.updatedBy = req.user._id;
@@ -320,13 +259,13 @@ async function deleteDashboard(req, res) {
     if (!dashboard) {
       return res.status(404).json({ success: false, message: 'Dashboard not found' });
     }
+    if (!canEditDashboard(req, dashboard)) {
+      return res.status(403).json({ success: false, message: 'You do not have permission to delete this dashboard' });
+    }
 
-    await syncWidgetDashboardCounts(req.user.organizationId, dashboard.layout, []);
     dashboard.status = 'archived';
     dashboard.archivedAt = new Date();
     dashboard.updatedBy = req.user._id;
-    dashboard.layout = [];
-    dashboard.widgetCount = 0;
     await dashboard.save();
 
     return res.json({ success: true, message: 'Dashboard archived' });
@@ -346,39 +285,8 @@ async function publishDashboard(req, res) {
       return res.status(404).json({ success: false, message: 'Dashboard not found' });
     }
 
-    const layout = normalizeLayout(dashboard.layout);
-    if (!layout.length) {
-      return res.status(400).json({
-        success: false,
-        message: 'Dashboard must contain at least one widget before publishing',
-        code: 'EMPTY_LAYOUT',
-      });
-    }
-
-    const widgetIds = widgetIdsFromLayout(layout);
-    const widgets = await AnalyticsWidget.find({
-      _id: { $in: widgetIds },
-      organizationId: req.user.organizationId,
-    })
-      .select('_id status name')
-      .lean();
-
-    if (widgets.length !== widgetIds.length) {
-      return res.status(400).json({
-        success: false,
-        message: 'One or more layout widgets were not found',
-        code: 'WIDGET_NOT_FOUND',
-      });
-    }
-
-    const unpublished = widgets.filter((w) => w.status !== 'published');
-    if (unpublished.length) {
-      return res.status(400).json({
-        success: false,
-        message: 'All widgets must be published before publishing the dashboard',
-        code: 'WIDGET_NOT_PUBLISHED',
-        data: { widgets: unpublished.map((w) => ({ _id: w._id, name: w.name })) },
-      });
+    if (!canEditDashboard(req, dashboard)) {
+      return res.status(403).json({ success: false, message: 'You do not have permission to edit this dashboard' });
     }
 
     dashboard.status = 'published';
@@ -393,128 +301,42 @@ async function publishDashboard(req, res) {
   }
 }
 
-async function executeWidgetForDashboard(widget, report, context, dashboardFilters) {
-  const mergedFilters = mergeRuntimeFilters(
-    dashboardFilters,
-    widget.filterOverrides || null,
-    context.runtimeFilters || null
-  );
-
-  const { result } = await runAnalyticsReportWithLogging(report, {
-    ...context,
-    runtimeFilters: mergedFilters,
-  });
-
-  return {
-    widgetId: widget._id,
-    chartType: widget.chartType,
-    columnMapping: widget.columnMapping,
-    thresholds: widget.thresholds,
-    kpiValueField: widget.kpiValueField,
-    kpiLabel: widget.kpiLabel,
-    kpiPrefix: widget.kpiPrefix,
-    kpiSuffix: widget.kpiSuffix,
-    name: widget.name,
-    showLegend: widget.showLegend,
-    orientation: widget.orientation,
-    stacked: widget.stacked,
-    smooth: widget.smooth,
-    showDataLabels: widget.showDataLabels,
-    result,
-  };
-}
-
 async function executeDashboard(req, res) {
   try {
     const dashboard = await AnalyticsDashboard.findOne({
       _id: req.params.id,
       organizationId: req.user.organizationId,
+      status: { $ne: 'archived' },
     }).lean();
 
     if (!dashboard) {
       return res.status(404).json({ success: false, message: 'Dashboard not found' });
     }
+    if (!(await canViewDashboard(req, dashboard))) {
+      return res.status(403).json({ success: false, message: 'You do not have access to this dashboard' });
+    }
 
     const body = req.body || {};
-    const preview = body.preview === true;
-    if (dashboard.status !== 'published' && !preview) {
-      return res.status(400).json({
-        success: false,
-        message: 'Only published dashboards can be executed. Use preview: true for drafts.',
-        code: 'DASHBOARD_NOT_PUBLISHED',
-      });
-    }
-
-    const layout = normalizeLayout(dashboard.layout);
-    const dashboardFilters = buildDashboardRuntimeFilters(
-      dashboard,
-      body.variables || {},
-      body.drillFilters || null
-    );
-    const context = buildExecutionContext(req, body);
+    const filters = [
+      dashboard.globalFilters,
+      buildDateRangeRuntimeFilters(body.variables?.dateRange),
+      body.drillFilters,
+    ].filter(Boolean);
     const startedAt = Date.now();
-
-    const widgetIds = widgetIdsFromLayout(layout);
-    const widgetsById = new Map(
-      (
-        await AnalyticsWidget.find({
-          _id: { $in: widgetIds },
-          organizationId: req.user.organizationId,
-        }).lean()
-      ).map((w) => [String(w._id), w])
+    const tiles = await computeTileData(
+      req,
+      dashboard,
+      filters.length > 1 ? { logic: 'AND', children: filters } : filters[0] || null
     );
 
-    const executeOne = async (item) => {
-      const widget = widgetsById.get(String(item.widgetId));
-      if (!widget) return null;
-      if (widget.status !== 'published' && !preview) return null;
-
-      const report = await resolveBoundReport(widget, req.user.organizationId);
-      if (!report) return null;
-      if (report.status !== 'published' && !preview) return null;
-
-      const payload = await executeWidgetForDashboard(widget, report, context, dashboardFilters);
-      if (payload?.result) {
-        evaluateAlertsForWidgetExecution({
-          organizationId: req.user.organizationId,
-          widget,
-          result: payload.result,
-        }).catch((err) => console.error('[analyticsAlertEvaluator]', err));
-      }
-      return { instanceId: item.instanceId, ...payload };
-    };
-
-    let widgets;
-    if (dashboard.loadStrategy === 'sequential') {
-      widgets = [];
-      for (const item of layout) {
-        const payload = await executeOne(item);
-        if (payload) widgets.push(payload);
-      }
-    } else {
-      const results = await Promise.all(layout.map((item) => executeOne(item)));
-      widgets = results.filter(Boolean);
-    }
-
-    if (!preview && dashboard.status === 'published') {
-      recordDashboardView(dashboard._id, req.user.organizationId, req.user._id).catch(() => {});
-    }
+    recordDashboardView(dashboard._id, req.user.organizationId, req.user._id).catch(() => {});
 
     return res.json({
       success: true,
-      data: {
-        dashboardId: dashboard._id,
-        widgets,
-        meta: { executionMs: Date.now() - startedAt },
-      },
+      data: { dashboardId: dashboard._id, tiles, meta: { executionMs: Date.now() - startedAt } },
     });
   } catch (error) {
-    const status = error.statusCode || (error.code === 'FORBIDDEN' ? 403 : 400);
-    return res.status(status).json({
-      success: false,
-      message: error.message || 'Error executing dashboard',
-      code: error.code,
-    });
+    return handleError(res, error, 'Error executing dashboard');
   }
 }
 
@@ -558,17 +380,18 @@ async function duplicateDashboard(req, res) {
       }
     }
 
-    const layout = normalizeLayout(source.layout).map((item) => ({
-      ...item,
-      instanceId: `${item.instanceId}_copy_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    }));
-
     const dashboard = await AnalyticsDashboard.create({
       ...rest,
       name: copyName,
       apiName,
-      layout,
-      status: 'draft',
+      tiles: (source.tiles || []).map(({ viewId, layout, titleOverride, filterOverride }) => ({
+        viewId,
+        layout,
+        titleOverride,
+        filterOverride,
+      })),
+      sourceDashboardId: source._id,
+      status: 'published',
       version: 1,
       publishedAt: null,
       archivedAt: null,
@@ -577,16 +400,11 @@ async function duplicateDashboard(req, res) {
       updatedBy: null,
       viewCount: 0,
       lastViewedAt: null,
-      widgetCount: layout.length,
       certified: false,
       certifiedBy: null,
       certifiedAt: null,
       isDefault: false,
     });
-
-    if (layout.length) {
-      await syncWidgetDashboardCounts(req.user.organizationId, [], layout);
-    }
 
     const populated = await AnalyticsDashboard.findById(dashboard._id)
       .populate('ownerId', 'firstName lastName email');
@@ -726,6 +544,7 @@ async function pinAstraVisual(req, res) {
       dashboardId: String(req.body?.dashboardId || '').trim(),
       appKey: String(req.body?.appKey || req.appKey || 'SALES'),
       titleOverride: String(req.body?.title || '').trim(),
+      bypassSharing: userBypassesReportSharing(req.user),
     });
 
     return res.status(201).json({ success: true, data: result });
@@ -757,6 +576,7 @@ async function pinAstraReport(req, res) {
     if (!report) {
       return res.status(404).json({ success: false, message: 'Report not found' });
     }
+    await assertReportEditAccess(req.user, report, organizationId);
 
     const result = await pinExistingReportToDashboard({
       organizationId,
@@ -766,6 +586,7 @@ async function pinAstraReport(req, res) {
       appKey: String(req.body?.appKey || req.appKey || 'SALES'),
       chartType: String(req.body?.chartType || 'bar'),
       titleOverride: String(req.body?.title || '').trim(),
+      bypassSharing: userBypassesReportSharing(req.user),
     });
 
     return res.status(201).json({ success: true, data: result });

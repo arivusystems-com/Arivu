@@ -12,7 +12,7 @@ export type PlatformHomeWidgetType = PlatformHomeBuiltinWidgetType | 'analytics'
 export interface PlatformHomeLayoutItem {
   instanceId: string;
   type: PlatformHomeWidgetType;
-  widgetId?: string | null;
+  viewId?: string | null;
   enabled: boolean;
   x: number;
   y: number;
