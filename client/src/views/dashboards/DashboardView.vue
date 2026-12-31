@@ -1,7 +1,7 @@
 <template>
-  <div class="flex min-h-full flex-col bg-gray-50 dark:bg-gray-950">
-    <header class="sticky top-0 z-10 border-b border-gray-200 bg-white/90 backdrop-blur dark:border-gray-800 dark:bg-gray-900/90">
-      <div class="flex flex-wrap items-center gap-3 px-4 py-3 lg:px-6">
+  <div class="flex h-full min-h-0 flex-col overflow-hidden bg-gray-50 dark:bg-gray-950">
+    <header class="z-10 shrink-0 border-b border-gray-200 bg-white/90 backdrop-blur dark:border-gray-800 dark:bg-gray-900/90">
+      <div class="flex flex-wrap items-center gap-2 px-3 py-2 sm:px-4">
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-2">
             <h1 class="truncate text-lg font-semibold text-gray-900 dark:text-white">{{ dashboard?.name }}</h1>
@@ -10,44 +10,46 @@
             </span>
           </div>
         </div>
-        <DashboardDateRangeBar v-model="dateRange" />
-        <div class="flex items-center gap-1.5">
-          <button type="button" :class="iconBtn" :title="t('reports.refresh')" :disabled="executing" @click="loadData">
-            <ArrowPathIcon :class="['h-5 w-5', executing ? 'animate-spin' : '']" />
-          </button>
-          <template v-if="canEdit">
-            <button v-if="!editMode" type="button" :class="secondaryBtn" @click="editMode = true">
-              <PencilSquareIcon class="h-4 w-4" />
-              {{ t('reports.editLayout') }}
-            </button>
-            <template v-else>
-              <button type="button" :class="secondaryBtn" @click="pickerOpen = true">
-                <PlusIcon class="h-4 w-4" />
-                {{ t('reports.addWidgets') }}
+        <div class="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
+          <DashboardDateRangeBar v-model="dateRange" compact />
+          <div class="flex items-center gap-1.5">
+            <template v-if="canEdit">
+              <button v-if="!editMode" type="button" :class="secondaryBtn" @click="editMode = true">
+                <PencilSquareIcon class="h-4 w-4" />
+                {{ t('reports.editLayout') }}
               </button>
-              <button type="button" :class="primaryBtn" :disabled="saving" @click="saveLayout">
-                {{ t('reports.done') }}
-              </button>
+              <template v-else>
+                <button type="button" :class="secondaryBtn" @click="pickerOpen = true">
+                  <PlusIcon class="h-4 w-4" />
+                  {{ t('reports.addWidgets') }}
+                </button>
+                <button type="button" :class="primaryBtn" :disabled="saving" @click="saveLayout">
+                  {{ t('reports.done') }}
+                </button>
+              </template>
             </template>
-          </template>
-          <Menu as="div" class="relative">
-            <MenuButton :class="iconBtn">
-              <EllipsisVerticalIcon class="h-5 w-5" />
-            </MenuButton>
-            <MenuItems class="absolute right-0 z-20 mt-1 w-56 rounded-xl border border-gray-200 bg-white p-1 shadow-lg focus:outline-none dark:border-gray-700 dark:bg-gray-800">
-              <MenuItem v-slot="{ active }">
-                <button type="button" :class="menuItem(active)" @click="duplicate">{{ t('reports.duplicateToMine') }}</button>
-              </MenuItem>
-              <MenuItem v-if="canEdit" v-slot="{ active }">
-                <button type="button" :class="menuItem(active)" @click="shareOpen = true">{{ t('reports.share') }}</button>
-              </MenuItem>
-            </MenuItems>
-          </Menu>
+            <button type="button" :class="iconBtn" :title="t('reports.refresh')" :disabled="executing" @click="loadData">
+              <ArrowPathIcon :class="['h-5 w-5', executing ? 'animate-spin' : '']" />
+            </button>
+            <Menu as="div" class="relative">
+              <MenuButton :class="iconBtn">
+                <EllipsisVerticalIcon class="h-5 w-5" />
+              </MenuButton>
+              <MenuItems class="absolute right-0 z-20 mt-1 w-56 rounded-xl border border-gray-200 bg-white p-1 shadow-lg focus:outline-none dark:border-gray-700 dark:bg-gray-800">
+                <MenuItem v-slot="{ active }">
+                  <button type="button" :class="menuItem(active)" @click="duplicate">{{ t('reports.duplicateToMine') }}</button>
+                </MenuItem>
+                <MenuItem v-if="canEdit" v-slot="{ active }">
+                  <button type="button" :class="menuItem(active)" @click="shareOpen = true">{{ t('reports.share') }}</button>
+                </MenuItem>
+              </MenuItems>
+            </Menu>
+          </div>
         </div>
       </div>
     </header>
 
-    <main class="flex-1 p-4 lg:p-6">
+    <main class="min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-4">
       <ListPageSkeleton v-if="loading && !dashboard" />
       <div v-else-if="!tiles.length" class="mx-auto mt-16 max-w-sm text-center">
         <Squares2X2Icon class="mx-auto h-10 w-10 text-gray-300 dark:text-gray-600" />
@@ -57,21 +59,23 @@
           {{ t('reports.addWidgets') }}
         </button>
       </div>
-      <PlatformHomeGrid v-else :items="gridItems" :edit-mode="editMode" @update:items="onGridChange">
-        <template #cell="{ item }">
-          <DashboardTile
-            :tile="tileById.get(item.instanceId)!"
-            :data="dataByTile.get(item.instanceId) || null"
-            :loading="executing && !dataByTile.has(item.instanceId)"
-            :can-edit="canEdit"
-            :edit-mode="editMode"
-            :theme-mode="themeMode"
-            @open-report="openReport(item.instanceId)"
-            @rename="renameTile(item.instanceId)"
-            @remove="removeTile(item.instanceId)"
-          />
-        </template>
-      </PlatformHomeGrid>
+      <div v-else class="sm:px-2">
+        <PlatformHomeGrid :items="gridItems" :edit-mode="editMode" @update:items="onGridChange">
+          <template #cell="{ item }">
+            <DashboardTile
+              :tile="tileById.get(item.instanceId)!"
+              :data="dataByTile.get(item.instanceId) || null"
+              :loading="executing && !dataByTile.has(item.instanceId)"
+              :can-edit="canEdit"
+              :edit-mode="editMode"
+              :theme-mode="themeMode"
+              @open-report="openReport(item.instanceId)"
+              @rename="renameTile(item.instanceId)"
+              @remove="removeTile(item.instanceId)"
+            />
+          </template>
+        </PlatformHomeGrid>
+      </div>
     </main>
 
     <WidgetPickerDrawer
@@ -126,6 +130,7 @@ import ListPageSkeleton from '@/components/common/ListPageSkeleton.vue';
 import DashboardTile from '@/components/dashboards/DashboardTile.vue';
 import WidgetPickerDrawer from '@/components/dashboards/WidgetPickerDrawer.vue';
 import { useAnalyticsDashboards } from '@/composables/useAnalyticsDashboards';
+import { useTabs } from '@/composables/useTabs';
 import { useColorMode } from '@/composables/useColorMode';
 import { useAuthStore } from '@/stores/authRegistry';
 import { dateRangeToFilter, type AnalyticsDateRangeValue } from '@/utils/analyticsDateRange';
@@ -142,6 +147,7 @@ const props = defineProps<{ id: string }>();
 const { t } = useI18n();
 const router = useRouter();
 const authStore = useAuthStore();
+const { activeTabId, updateTabTitle } = useTabs();
 const { effectiveDark } = useColorMode();
 const { error: notifyError } = useNotifications();
 const {
@@ -283,4 +289,13 @@ async function saveShare() {
 
 watch(dateRange, () => void loadData(), { deep: true });
 watch(() => props.id, () => void load(), { immediate: true });
+watch(
+  () => dashboard.value?.name,
+  (name) => {
+    const trimmed = String(name || '').trim();
+    if (!trimmed || !activeTabId.value) return;
+    updateTabTitle(activeTabId.value, trimmed);
+  },
+  { immediate: true },
+);
 </script>

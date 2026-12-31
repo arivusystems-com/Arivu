@@ -32,6 +32,14 @@
         </div>
         <div class="flex flex-wrap gap-2 shrink-0">
           <button
+            v-if="canEdit"
+            type="button"
+            class="rounded-lg border border-gray-300 dark:border-gray-600 px-3 py-2 text-sm font-medium hover:bg-white dark:hover:bg-gray-800"
+            @click="openEdit"
+          >
+            {{ t('performance.detailEdit') }}
+          </button>
+          <button
             v-if="target.lifecycleStatus === 'active'"
             type="button"
             class="rounded-lg border border-gray-300 dark:border-gray-600 px-3 py-2 text-sm font-medium hover:bg-white dark:hover:bg-gray-800"
@@ -165,6 +173,104 @@
         </ul>
       </div>
     </div>
+
+    <div
+      v-if="editing"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      @click.self="closeEdit"
+    >
+      <div class="w-full max-w-lg rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-6 shadow-xl">
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
+          {{ t('performance.detailEditTitle') }}
+        </h2>
+
+        <form class="mt-4 space-y-4" @submit.prevent="saveEdit">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+              {{ t('performance.detailEditName') }}
+            </label>
+            <input
+              v-model="editForm.name"
+              type="text"
+              required
+              class="mt-1 w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white"
+            />
+          </div>
+
+          <div>
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+              {{ t('performance.detailEditDescription') }}
+            </label>
+            <textarea
+              v-model="editForm.description"
+              rows="2"
+              class="mt-1 w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white"
+            />
+          </div>
+
+          <div>
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+              {{ t('performance.detailEditTargetValue') }}
+            </label>
+            <input
+              v-model.number="editForm.targetValue"
+              type="number"
+              min="1"
+              step="any"
+              required
+              class="mt-1 w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white"
+            />
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t('performance.detailEditPeriodStart') }}
+              </label>
+              <input
+                v-model="editForm.periodStart"
+                type="date"
+                required
+                class="mt-1 w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white"
+              />
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t('performance.detailEditPeriodEnd') }}
+              </label>
+              <input
+                v-model="editForm.periodEnd"
+                type="date"
+                required
+                class="mt-1 w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white"
+              />
+            </div>
+          </div>
+
+          <p v-if="editError" class="text-sm text-red-600 dark:text-red-400">
+            {{ editError }}
+          </p>
+
+          <div class="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              class="rounded-lg border border-gray-300 dark:border-gray-600 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700"
+              :disabled="saving"
+              @click="closeEdit"
+            >
+              {{ t('performance.detailEditCancel') }}
+            </button>
+            <button
+              type="submit"
+              class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              :disabled="saving"
+            >
+              {{ saving ? t('performance.detailEditSaving') : t('performance.detailEditSave') }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -199,10 +305,84 @@ const contributions = ref([]);
 const versions = ref([]);
 const forecastBreakdown = ref(null);
 const loading = ref(true);
+const editing = ref(false);
+const saving = ref(false);
+const editError = ref('');
+const editForm = ref({
+  name: '',
+  description: '',
+  targetValue: 0,
+  periodStart: '',
+  periodEnd: '',
+});
 
 const targetId = computed(() => props.id || route.params.id);
 
+const canEdit = computed(() =>
+  Boolean(target.value && ['draft', 'active'].includes(target.value.lifecycleStatus))
+);
+
 const progressPct = computed(() => targetProgressPercent(target.value));
+
+function toDateInputValue(d) {
+  if (!d) return '';
+  const date = new Date(d);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toISOString().slice(0, 10);
+}
+
+function openEdit() {
+  if (!target.value) return;
+  editError.value = '';
+  editForm.value = {
+    name: target.value.name || '',
+    description: target.value.description || '',
+    targetValue: Number(target.value.targetValue) || 0,
+    periodStart: toDateInputValue(target.value.periodStart),
+    periodEnd: toDateInputValue(target.value.periodEnd),
+  };
+  editing.value = true;
+}
+
+function closeEdit() {
+  editing.value = false;
+  editError.value = '';
+}
+
+async function saveEdit() {
+  editError.value = '';
+  const name = editForm.value.name.trim();
+  const targetValue = Number(editForm.value.targetValue);
+  if (!name) {
+    editError.value = 'Name is required.';
+    return;
+  }
+  if (!Number.isFinite(targetValue) || targetValue <= 0) {
+    editError.value = 'Goal must be greater than 0.';
+    return;
+  }
+  if (editForm.value.periodEnd < editForm.value.periodStart) {
+    editError.value = 'End date must be on or after start date.';
+    return;
+  }
+
+  saving.value = true;
+  try {
+    await apiClient.patch(`/targets/${targetId.value}`, {
+      name,
+      description: editForm.value.description,
+      targetValue,
+      periodStart: editForm.value.periodStart,
+      periodEnd: editForm.value.periodEnd,
+    });
+    editing.value = false;
+    await load();
+  } catch (err) {
+    editError.value = err?.response?.data?.message || err?.message || 'Failed to update target.';
+  } finally {
+    saving.value = false;
+  }
+}
 
 function formatDate(d) {
   return d ? formatUserDate(d) : '';

@@ -202,6 +202,7 @@ const useFillHeightContent = computed(
     || isRecordDetailRoute.value
     || route.name === 'template-detail'
     || route.name === 'platform-home'
+    || route.name === 'dashboard-view'
     || route.name === 'analytics-report-create'
     || route.name === 'analytics-report-edit'
 );

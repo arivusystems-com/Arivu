@@ -728,6 +728,7 @@ connectMasterWithRetry(masterUri)
         analyticsScheduleQueueService.startWorker();
         const { startAnalyticsAlertScheduler } = require('./services/analytics/analyticsAlertScheduler');
         startAnalyticsAlertScheduler();
+        require('./services/analytics/analyticsKpiTrendService').startAnalyticsKpiSnapshotScheduler();
         const { startTallySyncScheduler } = require('./services/connectors/tally/tallySyncScheduler');
         startTallySyncScheduler();
         const {

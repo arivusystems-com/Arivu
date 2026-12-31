@@ -63,6 +63,7 @@ async function run() {
 
   const { startAnalyticsAlertScheduler } = require('./services/analytics/analyticsAlertScheduler');
   startAnalyticsAlertScheduler();
+  require('./services/analytics/analyticsKpiTrendService').startAnalyticsKpiSnapshotScheduler();
   const { startTallySyncScheduler } = require('./services/connectors/tally/tallySyncScheduler');
   startTallySyncScheduler();
   const { startMailroomFailureRetryWorker } = require('./platform/mailroom/workers/processingFailureRetryWorker');
@@ -137,6 +138,7 @@ async function stop(signal) {
   try {
     const { stopAnalyticsAlertScheduler } = require('./services/analytics/analyticsAlertScheduler');
     stopAnalyticsAlertScheduler();
+    require('./services/analytics/analyticsKpiTrendService').stopAnalyticsKpiSnapshotScheduler();
   } catch (e) {
     console.error('[worker] analytics alert scheduler stop', e.message);
   }

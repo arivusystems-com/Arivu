@@ -106,7 +106,10 @@ async function loadModuleFields(organizationId, moduleKey) {
   const registryDefaults = getAnalyticsModuleConfig(normalized)?.defaultFields || [];
 
   let fields = mergeSavedFieldsWithBase(baseFields, savedFields);
-  if (!fields.length && registryDefaults.length) {
+  const catalogFields = getAnalyticsModuleConfig(normalized)?.catalogFields;
+  if (!fields.length && catalogFields) {
+    fields = catalogFields.map((field) => ({ ...field }));
+  } else if (!fields.length && registryDefaults.length) {
     fields = registryDefaults.map((fieldKey) => ({
       key: fieldKey,
       label: fieldKey,
@@ -202,6 +205,7 @@ function clearFieldAccessCache() {
 
 module.exports = {
   loadModuleFields,
+  isColumnReadable,
   applyFieldLevelSecurityToResult,
   clearFieldAccessCache,
 };

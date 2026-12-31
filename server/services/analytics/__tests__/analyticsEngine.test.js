@@ -205,3 +205,59 @@ describe('analyticsExportService', () => {
     assert.ok(csv.includes('Proposal,100'));
   });
 });
+
+describe('analyticsEngine summary measures', () => {
+  const { buildSummaryPipeline } = require('../analyticsEngine');
+  const { compileFormula, evaluateFormula } = require('../analyticsFormulaService');
+
+  it('builds one $group with date bucket, conditional and expression measures', () => {
+    const report = {
+      rowGroups: [{ field: 'createdAt', dateGranularity: 'week' }],
+      aggregations: [
+        { fn: 'sum', field: 'amount', label: 'won', where: [{ fieldKey: 'status', operator: 'eq', value: 'Won' }] },
+        { fn: 'avg', label: 'cycle', expression: { type: 'date_diff_days', from: 'createdAt', to: 'actualCloseDate' } },
+        { fn: 'sum', label: 'weighted', expression: { type: 'product', fields: ['amount', 'probability'], scale: 0.01 } },
+      ],
+    };
+    const { pipeline } = buildSummaryPipeline(report, { organizationId: 'org' }, 'deals');
+    const groups = pipeline.filter((stage) => stage.$group);
+    assert.equal(groups.length, 1);
+    const { $group } = groups[0];
+    assert.deepEqual($group._id, { $dateTrunc: { date: '$createdAt', unit: 'week', startOfWeek: 'monday' } });
+    assert.ok($group.won.$sum.$cond);
+    assert.ok($group.cycle.$avg.$dateDiff);
+    assert.ok($group.weighted.$sum.$multiply);
+  });
+
+  it('nulls negative date_diff_days when nonNegative is set', () => {
+    const report = {
+      primaryModule: 'deals',
+      aggregations: [
+        { fn: 'avg', label: 'cycle', expression: { type: 'date_diff_days', from: 'createdAt', to: 'actualCloseDate', nonNegative: true } },
+      ],
+    };
+    const { pipeline } = buildSummaryPipeline(report, { organizationId: 'org' }, 'deals');
+    const { $group } = pipeline.find((stage) => stage.$group);
+    const [condition, diff, fallback] = $group.cycle.$avg.$cond;
+    assert.ok(condition.$gte);
+    assert.ok(diff.$dateDiff);
+    assert.equal(fallback, null);
+  });
+
+  it('drops unsupported where operators and sanitizes output keys', () => {
+    const [agg] = normalizeAggregations([
+      { fn: 'sum', field: 'amount', label: 'a.$b', where: [{ fieldKey: 'status', operator: '$where', value: 'x' }] },
+    ]);
+    assert.equal(agg.label, 'a__b');
+    assert.equal(agg.where, undefined);
+    assert.equal(normalizeAggregations([{ fn: 'sum', field: 'x', label: '__proto__' }])[0].label, 'sum_x');
+  });
+
+  it('formula evaluator rejects code and returns null on divide by zero', () => {
+    assert.equal(compileFormula('process.exit(1)', ['won']), null);
+    assert.equal(compileFormula('constructor', ['won']), null);
+    const rpn = compileFormula('won / (won + lost) * 100', ['won', 'lost']);
+    assert.equal(evaluateFormula(rpn, { won: 3, lost: 1 }), 75);
+    assert.equal(evaluateFormula(rpn, { won: 0, lost: 0 }), null);
+  });
+});

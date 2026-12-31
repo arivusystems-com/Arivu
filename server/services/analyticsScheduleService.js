@@ -317,7 +317,7 @@ async function archiveSchedule(scheduleId, organizationId, user) {
 }
 
 async function listSnapshots(organizationId, filters = {}) {
-  const query = { organizationId };
+  const query = { organizationId, kind: { $ne: 'kpi_daily' } };
   if (filters.scheduleId) query.scheduleId = filters.scheduleId;
   if (filters.reportId) query.reportId = filters.reportId;
   if (filters.status) query.status = filters.status;
@@ -346,7 +346,7 @@ async function listSnapshots(organizationId, filters = {}) {
 }
 
 async function getSnapshotById(snapshotId, organizationId) {
-  return AnalyticsSnapshot.findOne({ _id: snapshotId, organizationId })
+  return AnalyticsSnapshot.findOne({ _id: snapshotId, organizationId, kind: { $ne: 'kpi_daily' } })
     .populate('scheduleId', 'name frequency status recipients')
     .populate('reportId', 'name apiName type primaryModule version')
     .populate('triggeredBy', 'firstName lastName email')

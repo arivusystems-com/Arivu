@@ -87,6 +87,25 @@ describe('targetContribution', () => {
     assert.strictEqual(result.amount, 500);
   });
 
+  it('shouldCredit reversal when a won deal is reopened', () => {
+    const rule = {
+      moduleKey: 'deals',
+      metricKind: 'currency',
+      metricField: 'amount',
+      filters: [{ field: 'status', operator: 'equals', value: 'Won' }],
+      weight: 1
+    };
+    const result = shouldCredit(
+      { eventType: 'deal.updated' },
+      rule,
+      { status: 'Won', amount: 16000 },
+      { status: 'Open', stage: 'Negotiation', amount: 16000 }
+    );
+    assert.strictEqual(result.direction, 'debit');
+    assert.strictEqual(result.kind, 'transition');
+    assert.strictEqual(result.amount, 16000);
+  });
+
   it('does not debit won deals on spurious filter mismatch', () => {
     const rule = {
       moduleKey: 'deals',
