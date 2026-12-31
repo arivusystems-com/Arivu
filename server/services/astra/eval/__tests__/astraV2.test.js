@@ -1746,7 +1746,7 @@ describe('astra v2 — intelligence runtime jobs', () => {
   });
 });
 
-describe('astra v2 — background record NBA', () => {
+describe('astra v2 — record NBA', () => {
   const { deriveSignals, derivePracticalSuggestionCards } = require('../../context/situationContext');
   const nba = require('../../nba/nbaService');
   const ORG = new mongoose.Types.ObjectId().toString();
@@ -1807,7 +1807,7 @@ describe('astra v2 — background record NBA', () => {
     const store = fakeStore({
       status: 'ready',
       contextHash: nba.computeContextHash(situation),
-      expiresAt: new Date(Date.now() + 60000),
+      expiresAt: new Date(Date.now() - 60000),
       cards: [],
     });
     let llmCalls = 0;
@@ -1851,7 +1851,7 @@ describe('astra v2 — background record NBA', () => {
     assert.equal(doc.cards.length > 0, true);
   });
 
-  it('returns rule cards on a miss and enqueues the AI refresh', async () => {
+  it('returns no cards on a miss while the AI refresh is pending', async () => {
     const situation = situationFor(closedWonDeal);
     const store = fakeStore();
     const enqueued = [];
@@ -1864,22 +1864,91 @@ describe('astra v2 — background record NBA', () => {
     });
     assert.equal(result.pending, true);
     assert.equal(result.source, 'rules');
-    assert.equal(result.cards.length > 0, true);
+    assert.equal(result.cards.length, 0);
+    assert.equal(enqueued.length, 1);
+    assert.equal(store.state.writes[0].status, 'pending');
+  });
+
+  it('reuses cached cards on open when the context hash is unchanged', async () => {
+    const situation = situationFor(closedWonDeal);
+    const card = { key: 'won-thanks', title: 'Thank Ben', rationale: 'Won', prompt: 'Draft', recordId: 'd1', refRecordIds: [], risk: 'write' };
+    const store = fakeStore({
+      status: 'ready',
+      source: 'ai',
+      contextHash: nba.computeContextHash(situation),
+      expiresAt: new Date(Date.now() - 60000),
+      lastViewedAt: new Date(),
+      cards: [card],
+      dismissals: [],
+    });
+    const enqueued = [];
+    const result = await nba.getRecordNba({
+      organizationId: ORG,
+      userId: 'u1',
+      moduleKey: 'deals',
+      recordId: 'd1',
+      deps: {
+        nbaStore: store,
+        loadSituation: async () => situation,
+        nbaQueue: { enqueueRecordNba: (j) => enqueued.push(j) },
+        user: { _id: 'u1', isOwner: true },
+      },
+    });
+    assert.equal(result.pending, false);
+    assert.equal(result.source, 'ai');
+    assert.equal(result.cards.length, 1);
+    assert.equal(enqueued.length, 0);
+    assert.equal(store.state.writes.length, 0);
+  });
+
+  it('enqueues a refresh on open when the context hash changed', async () => {
+    const situation = situationFor({ ...closedWonDeal, stage: 'Negotiation', closed: false });
+    const store = fakeStore({
+      status: 'ready',
+      source: 'ai',
+      contextHash: nba.computeContextHash(situationFor(closedWonDeal)),
+      expiresAt: new Date(Date.now() + 60000),
+      lastViewedAt: new Date(),
+      cards: [{ key: 'old', title: 'Old', rationale: 'Old', prompt: 'Old', recordId: 'd1', refRecordIds: [], risk: 'read' }],
+      dismissals: [],
+    });
+    const enqueued = [];
+    const result = await nba.getRecordNba({
+      organizationId: ORG,
+      userId: 'u1',
+      moduleKey: 'deals',
+      recordId: 'd1',
+      deps: {
+        nbaStore: store,
+        loadSituation: async () => situation,
+        nbaQueue: { enqueueRecordNba: (j) => enqueued.push(j) },
+        user: { _id: 'u1', isOwner: true },
+      },
+    });
+    assert.equal(result.pending, true);
+    assert.equal(result.cards.length, 0);
     assert.equal(enqueued.length, 1);
     assert.equal(store.state.writes[0].status, 'pending');
   });
 
   it('hides a dismissed card for that user only', async () => {
+    const situation = situationFor(closedWonDeal);
     const card = { key: 'won-thanks', title: 'Thank Ben', rationale: 'Won', prompt: 'Draft', recordId: 'd1', refRecordIds: [], risk: 'write' };
     const doc = {
       status: 'ready',
       source: 'ai',
+      contextHash: nba.computeContextHash(situation),
       expiresAt: new Date(Date.now() + 60000),
       lastViewedAt: new Date(),
       cards: [card],
       dismissals: [{ userId: 'u1', cardKey: 'won-thanks' }],
     };
-    const deps = { nbaStore: fakeStore(doc), nbaQueue: { enqueueRecordNba: () => {} }, user: { _id: 'u', isOwner: true } };
+    const deps = {
+      nbaStore: fakeStore(doc),
+      loadSituation: async () => situation,
+      nbaQueue: { enqueueRecordNba: () => {} },
+      user: { _id: 'u', isOwner: true },
+    };
     const forU1 = await nba.getRecordNba({ organizationId: ORG, userId: 'u1', moduleKey: 'deals', recordId: 'd1', deps });
     const forU2 = await nba.getRecordNba({ organizationId: ORG, userId: 'u2', moduleKey: 'deals', recordId: 'd1', deps });
     assert.equal(forU1.cards.length, 0);
