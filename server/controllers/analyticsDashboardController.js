@@ -1,7 +1,10 @@
 const AnalyticsDashboard = require('../models/AnalyticsDashboard');
 const AnalyticsReport = require('../models/AnalyticsReport');
 const { ANALYTICS_DASHBOARD_TEMPLATES } = require('../constants/analyticsDashboardTemplates');
-const { ensureDefaultAppDashboard } = require('../services/analytics/analyticsAppDashboardSeedService');
+const {
+  ensureDefaultAppDashboard,
+  seedSalesOverviewDashboard,
+} = require('../services/analytics/analyticsAppDashboardSeedService');
 const { canCertifyAnalyticsAssets } = require('../services/analytics/analyticsCertificationService');
 const { recordDashboardView } = require('../services/analytics/analyticsUsageService');
 const {
@@ -105,7 +108,7 @@ async function listDashboards(req, res) {
 
     return res.json({
       success: true,
-      data,
+      data: data.map((d) => ({ ...d, canEdit: canEditDashboard(req, d) })),
       meta: { page, perPage: limit, total, totalPages: Math.ceil(total / limit) },
       pagination: {
         currentPage: page,
@@ -128,6 +131,12 @@ async function listDashboards(req, res) {
 async function createDashboard(req, res) {
   try {
     const organizationId = req.user.organizationId;
+    if (req.body?.templateKey === 'sales_overview') {
+      if (!userBypassesReportSharing(req.user)) {
+        return res.status(403).json({ success: false, message: 'Only administrators can install this template' });
+      }
+      return res.status(201).json({ success: true, data: await seedSalesOverviewDashboard(organizationId, req.user._id) });
+    }
     const name = String(req.body?.name || '').trim();
     if (!name) {
       return res.status(400).json({ success: false, message: 'name is required' });

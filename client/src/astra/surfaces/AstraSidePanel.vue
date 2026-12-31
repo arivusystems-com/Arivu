@@ -945,11 +945,9 @@ function pickContextualNba(items: AstraNbaItem[]): AstraNbaItem[] {
   return fallbackRecommendations.value;
 }
 
-const NBA_AI_WAIT_MS = 5000;
+const NBA_AI_WAIT_MS = 22000;
 const NBA_AI_WAIT_STEP_MS = 1200;
-const NBA_WARM_TTL_MS = 5 * 60 * 1000;
 let nbaLoadSeq = 0;
-const nbaWarmedAt = new Map<string, number>();
 
 function nbaRequestFor(ctx: typeof pageContext.value) {
   const recordId = ctx?.kind === 'record' ? ctx.recordId : undefined;
@@ -969,16 +967,6 @@ function waitMs(ms: number) {
   return new Promise<void>((resolve) => setTimeout(resolve, ms));
 }
 
-/** Silent prefetch on record navigation so AI cards are stored before the panel opens. */
-function warmRecordNba() {
-  const { contextKey, recordId, params } = nbaRequestFor(pageContext.value);
-  if (!recordId) return;
-  const last = nbaWarmedAt.get(contextKey) || 0;
-  if (Date.now() - last < NBA_WARM_TTL_MS) return;
-  nbaWarmedAt.set(contextKey, Date.now());
-  void fetchNbaResult(params);
-}
-
 async function loadRecommendations() {
   if (!panelOpen.value) return;
   const { contextKey, recordId, params } = nbaRequestFor(pageContext.value);
@@ -991,14 +979,14 @@ async function loadRecommendations() {
   try {
     const deadline = Date.now() + NBA_AI_WAIT_MS;
     let result = await fetchNbaResult(params);
-    // AI still computing: hold the skeleton briefly so the user sees one stable set.
-    while (recordId && result.pending && result.source !== 'ai' && Date.now() < deadline) {
+    // Hold the skeleton until AI cards are ready. Do not flash rule cards.
+    while (recordId && result.pending && Date.now() < deadline) {
       await waitMs(NBA_AI_WAIT_STEP_MS);
       if (seq !== nbaLoadSeq) return;
       result = await fetchNbaResult(params);
     }
     if (seq !== nbaLoadSeq) return;
-    recommendations.value = pickContextualNba(result.items);
+    recommendations.value = result.pending ? [] : pickContextualNba(result.items);
     nbaSource.value = result.source;
   } finally {
     if (seq === nbaLoadSeq) recommendationsLoading.value = false;
@@ -1607,7 +1595,6 @@ watch(
   () => {
     historyMenuOpen.value = false;
     if (panelOpen.value) void loadRecommendations();
-    else warmRecordNba();
   },
   { immediate: true },
 );

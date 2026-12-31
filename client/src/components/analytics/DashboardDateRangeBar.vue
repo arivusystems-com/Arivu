@@ -1,35 +1,27 @@
 <template>
-  <div class="flex flex-wrap items-end gap-3">
-    <label class="block min-w-[12rem] text-sm">
-      <span class="mb-1.5 block text-neutral-700 dark:text-neutral-300">
+  <div :class="compact ? 'flex flex-wrap items-center gap-2' : 'flex flex-wrap items-end gap-3'">
+    <label :class="compact ? 'flex items-center gap-2 text-sm' : 'block min-w-[12rem] text-sm'">
+      <span :class="compact ? 'shrink-0 text-xs font-medium text-neutral-600 dark:text-neutral-300' : 'mb-1.5 block text-neutral-700 dark:text-neutral-300'">
         {{ t('analytics.dashboardDateRangeLabel') }}
       </span>
       <HeadlessSelect
         :model-value="preset"
         :options="presetOptions"
+        :wrapper-class="compact ? 'min-w-[9.5rem]' : undefined"
+        :button-class="compact ? '!py-1.5' : undefined"
         teleport
         @update:model-value="onPresetChange"
       />
     </label>
     <template v-if="preset === 'custom'">
-      <label class="block min-w-[10rem] text-sm">
-        <span class="mb-1.5 block text-neutral-600 dark:text-neutral-400">{{ t('analytics.dateFrom') }}</span>
-        <input
-          type="date"
-          class="block w-full rounded-md border-0 bg-gray-100 px-3 py-2 text-sm text-gray-900 outline-1 -outline-offset-1 outline-gray-300/20 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-500 dark:bg-gray-700 dark:text-white dark:outline-white/10 dark:focus:bg-gray-800 dark:focus:outline-indigo-500"
-          :value="fromDate"
-          @change="onFromChange"
-        />
-      </label>
-      <label class="block min-w-[10rem] text-sm">
-        <span class="mb-1.5 block text-neutral-600 dark:text-neutral-400">{{ t('analytics.dateTo') }}</span>
-        <input
-          type="date"
-          class="block w-full rounded-md border-0 bg-gray-100 px-3 py-2 text-sm text-gray-900 outline-1 -outline-offset-1 outline-gray-300/20 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-500 dark:bg-gray-700 dark:text-white dark:outline-white/10 dark:focus:bg-gray-800 dark:focus:outline-indigo-500"
-          :value="toDate"
-          @change="onToChange"
-        />
-      </label>
+      <div :class="compact ? 'flex items-center gap-2 text-sm' : 'block min-w-[10rem] text-sm'">
+        <span :class="compact ? 'shrink-0 text-xs text-neutral-600 dark:text-neutral-400' : 'mb-1.5 block text-neutral-600 dark:text-neutral-400'">{{ t('analytics.dateFrom') }}</span>
+        <DatePicker :model-value="fromDate" :max="toDate || undefined" @update:model-value="onFromChange" />
+      </div>
+      <div :class="compact ? 'flex items-center gap-2 text-sm' : 'block min-w-[10rem] text-sm'">
+        <span :class="compact ? 'shrink-0 text-xs text-neutral-600 dark:text-neutral-400' : 'mb-1.5 block text-neutral-600 dark:text-neutral-400'">{{ t('analytics.dateTo') }}</span>
+        <DatePicker :model-value="toDate" :min="fromDate || undefined" @update:model-value="onToChange" />
+      </div>
     </template>
   </div>
 </template>
@@ -37,11 +29,19 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
+import DatePicker from '@/components/common/DatePicker.vue';
 import HeadlessSelect from '@/components/ui/HeadlessSelect.vue';
-import type { AnalyticsDateRangePreset, AnalyticsDateRangeValue } from '@/utils/analyticsDateRange';
+import {
+  ANALYTICS_DATE_RANGE_PRESETS,
+  resolveDateRange,
+  type AnalyticsDateRangePreset,
+  type AnalyticsDateRangeValue,
+} from '@/utils/analyticsDateRange';
+import { getZonedDayBounds, toZonedYmd } from '@/utils/dateFilterOptions';
 
 const props = defineProps<{
   modelValue: AnalyticsDateRangeValue;
+  compact?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -50,41 +50,56 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-const presetOptions = computed(() => [
-  { value: 'today', label: t('analytics.datePresetToday') },
-  { value: 'yesterday', label: t('analytics.datePresetYesterday') },
-  { value: 'thisWeek', label: t('analytics.datePresetThisWeek') },
-  { value: 'last7days', label: t('analytics.datePresetLast7') },
-  { value: 'last30days', label: t('analytics.datePresetLast30') },
-  { value: 'thisMonth', label: t('analytics.datePresetThisMonth') },
-  { value: 'custom', label: t('analytics.datePresetCustom') },
-]);
+const PRESET_LABEL_KEYS: Record<AnalyticsDateRangePreset, string> = {
+  today: 'datePresetToday',
+  yesterday: 'datePresetYesterday',
+  thisWeek: 'datePresetThisWeek',
+  lastWeek: 'datePresetLastWeek',
+  last7days: 'datePresetLast7',
+  last30days: 'datePresetLast30',
+  last90days: 'datePresetLast90',
+  thisMonth: 'datePresetThisMonth',
+  lastMonth: 'datePresetLastMonth',
+  thisQuarter: 'datePresetThisQuarter',
+  lastQuarter: 'datePresetLastQuarter',
+  thisYear: 'datePresetThisYear',
+  lastYear: 'datePresetLastYear',
+  allTime: 'datePresetAllTime',
+  custom: 'datePresetCustom',
+};
+
+const presetOptions = computed(() =>
+  ANALYTICS_DATE_RANGE_PRESETS.map((value) => ({ value, label: t(`analytics.${PRESET_LABEL_KEYS[value]}`) }))
+);
 
 const preset = computed(() => props.modelValue.preset || 'last30days');
 
-const fromDate = computed(() => (props.modelValue.from ? props.modelValue.from.slice(0, 10) : ''));
-const toDate = computed(() => (props.modelValue.to ? props.modelValue.to.slice(0, 10) : ''));
+const fromDate = computed(() => toZonedYmd(props.modelValue.from));
+const toDate = computed(() => toZonedYmd(props.modelValue.to));
 
 function onPresetChange(value: string | number | null) {
   const next = String(value || 'last30days') as AnalyticsDateRangePreset;
-  emit('update:modelValue', { ...props.modelValue, preset: next });
+  if (next !== 'custom') {
+    emit('update:modelValue', { ...props.modelValue, preset: next });
+    return;
+  }
+  const seeded = resolveDateRange(props.modelValue);
+  emit('update:modelValue', { ...props.modelValue, preset: 'custom', from: seeded.from, to: seeded.to });
 }
 
-function onFromChange(event: Event) {
-  const value = (event.target as HTMLInputElement).value;
+function onFromChange(value: string) {
   emit('update:modelValue', {
     ...props.modelValue,
     preset: 'custom',
-    from: value ? new Date(`${value}T00:00:00`).toISOString() : undefined,
+    from: getZonedDayBounds(value)?.from.toISOString(),
   });
 }
 
-function onToChange(event: Event) {
-  const value = (event.target as HTMLInputElement).value;
+function onToChange(value: string) {
   emit('update:modelValue', {
     ...props.modelValue,
     preset: 'custom',
-    to: value ? new Date(`${value}T23:59:59.999`).toISOString() : undefined,
+    to: getZonedDayBounds(value)?.to.toISOString(),
   });
 }
 </script>

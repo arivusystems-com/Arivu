@@ -31,7 +31,39 @@
               :key="col.key"
               class="whitespace-nowrap px-4 py-2.5 text-sm text-gray-900 dark:text-gray-100"
             >
-              {{ formatCell(row[col.key], col) }}
+              <span
+                v-if="columnFormats?.[col.key] === 'badge'"
+                class="inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold"
+                :class="badgeClassFor(row[col.key])"
+              >
+                {{ formatCell(row[col.key], col) }}
+              </span>
+              <span
+                v-else-if="columnFormats?.[col.key] === 'signedCurrency'"
+                class="font-semibold tabular-nums"
+                :class="signedClassFor(row[col.key])"
+              >
+                {{ formatSignedCurrency(row[col.key]) }}
+              </span>
+              <span v-else-if="columnFormats?.[col.key] === 'percent'" class="tabular-nums">
+                {{ formatPercent(row[col.key]) }}
+              </span>
+              <span v-else-if="columnFormats?.[col.key] === 'currency'" class="tabular-nums">
+                {{ formatCurrencyCell(row[col.key]) }}
+              </span>
+              <span v-else-if="columnFormats?.[col.key] === 'progress'" class="flex min-w-[7rem] items-center gap-2">
+                <span class="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                  <span class="block h-full rounded-full bg-indigo-500" :style="{ width: `${clampPct(row[col.key])}%` }" />
+                </span>
+                <span class="w-10 text-right text-xs tabular-nums">{{ formatPercent(row[col.key]) }}</span>
+              </span>
+              <span v-else-if="columnFormats?.[col.key] === 'avatar'" class="flex items-center gap-2">
+                <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-xs font-semibold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+                  {{ String(row[col.key] ?? '?').trim().slice(0, 1).toUpperCase() || '?' }}
+                </span>
+                <span class="truncate">{{ formatCell(row[col.key], col) }}</span>
+              </span>
+              <template v-else>{{ formatCell(row[col.key], col) }}</template>
             </td>
           </tr>
           <tr v-if="canExpand && expandedRows?.[rowKey(row, idx)]" class="bg-gray-50/70 dark:bg-gray-900/50">
@@ -105,7 +137,8 @@ import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ChevronRightIcon } from '@heroicons/vue/24/outline';
 import { formatAnalyticsCellValue } from '@/utils/analyticsCellFormat';
-import type { AnalyticsExecuteResult } from '@/types/analytics.types';
+import { formatCurrency } from '@/utils/localeFormat';
+import type { AnalyticsColumnFormat, AnalyticsExecuteResult } from '@/types/analytics.types';
 
 export interface ExpandedGroupState {
   loading: boolean;
@@ -122,7 +155,49 @@ const props = defineProps<{
   expandedRows?: Record<string, ExpandedGroupState>;
   showGrandTotal?: boolean;
   showRecordCount?: boolean;
+  columnFormats?: Record<string, AnalyticsColumnFormat> | null;
 }>();
+
+function badgeClassFor(val: unknown): string {
+  const s = String(val ?? '').toLowerCase();
+  if (/(verified|won|active|paid|completed|success|approved|open)/.test(s)) {
+    return 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300';
+  }
+  if (/(rejected|lost|failed|overdue|error|cancelled|closed)/.test(s)) {
+    return 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300';
+  }
+  if (/(pending|waiting|draft|in_progress|review)/.test(s)) {
+    return 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300';
+  }
+  return 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200';
+}
+
+function signedClassFor(val: unknown): string {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n === 0) return 'text-gray-700 dark:text-gray-300';
+  return n > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400';
+}
+
+function formatCurrencyCell(val: unknown): string {
+  const n = Number(val);
+  return Number.isFinite(n) ? formatCurrency(n, { maximumFractionDigits: 0 }) ?? String(n) : String(val ?? '—');
+}
+
+function formatSignedCurrency(val: unknown): string {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return String(val ?? '—');
+  return `${n > 0 ? '+' : n < 0 ? '-' : ''}${formatCurrencyCell(Math.abs(n))}`;
+}
+
+function clampPct(val: unknown): number {
+  const n = Number(val);
+  return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 0;
+}
+
+function formatPercent(val: unknown): string {
+  const n = Number(val);
+  return Number.isFinite(n) ? `${n.toFixed(1)}%` : String(val ?? '—');
+}
 
 const emit = defineEmits<{
   (e: 'row-click', row: Record<string, unknown>): void;

@@ -1544,6 +1544,38 @@
     "message": "This month",
     "description": "Date preset this month"
   },
+  "datePresetLastWeek": {
+    "message": "Last week",
+    "description": "Date preset previous week"
+  },
+  "datePresetLast90": {
+    "message": "Last 90 days",
+    "description": "Date preset last 90 days"
+  },
+  "datePresetLastMonth": {
+    "message": "Last month",
+    "description": "Date preset previous month"
+  },
+  "datePresetThisQuarter": {
+    "message": "This quarter",
+    "description": "Date preset this quarter"
+  },
+  "datePresetLastQuarter": {
+    "message": "Last quarter",
+    "description": "Date preset previous quarter"
+  },
+  "datePresetThisYear": {
+    "message": "This year",
+    "description": "Date preset this year"
+  },
+  "datePresetLastYear": {
+    "message": "Last year",
+    "description": "Date preset previous year"
+  },
+  "datePresetAllTime": {
+    "message": "All time",
+    "description": "Date preset with no date bounds"
+  },
   "datePresetCustom": {
     "message": "Custom",
     "description": "Date preset custom"

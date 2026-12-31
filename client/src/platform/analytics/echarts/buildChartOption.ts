@@ -1,4 +1,10 @@
-import type { AnalyticsExecuteResult } from '@/types/analytics.types';
+import type {
+  AnalyticsExecuteResult,
+  AnalyticsViewVariant,
+  AnalyticsWidgetDisplayConfig,
+} from '@/types/analytics.types';
+import { formatUserDate } from '@/utils/localeFormat';
+import { formatMeasureValue } from '@/utils/reportViewMeasures';
 import {
   ANALYTICS_CHART_PALETTE,
   ANALYTICS_CHART_TOKENS,
@@ -27,6 +33,8 @@ export interface WidgetColumnMapping {
 
 export interface WidgetChartConfig {
   chartType: string;
+  variant?: AnalyticsViewVariant | null;
+  display?: AnalyticsWidgetDisplayConfig | null;
   columnMapping?: WidgetColumnMapping;
   orientation?: 'horizontal' | 'vertical';
   stacked?: boolean;
@@ -327,16 +335,40 @@ export function buildChartOption(
   }
 
   if (chartType === 'pie' || chartType === 'donut') {
+    const isCenterDonut = chartType === 'donut' && config.variant === 'donut-center';
+    const pieData = buildDistinctPieData(rows, dimensionKey, metricKey, palette, themeMode);
+    const total = pieData.reduce((acc, item) => acc + toNumber(item.value), 0);
+    const tokens = ANALYTICS_CHART_TOKENS[themeMode];
     return {
       ...base,
       color: palette,
       tooltip: buildPremiumTooltip(themeMode, 'item'),
       legend: buildLegend(themeMode, config.showLegend !== false),
+      ...(isCenterDonut
+        ? {
+            title: {
+              text: `${config.display?.prefix || ''}${total.toLocaleString()}${config.display?.suffix || ''}`,
+              subtext: config.display?.subtitle || 'Total',
+              left: 'center',
+              top: '42%',
+              itemGap: 4,
+              textStyle: {
+                fontSize: 20,
+                fontWeight: 700,
+                color: tokens.text,
+              },
+              subtextStyle: {
+                fontSize: 11,
+                color: tokens.textMuted,
+              },
+            },
+          }
+        : {}),
       series: [
         {
           ...buildPieSeriesOptions(chartType, themeMode),
           colorBy: 'data',
-          data: buildDistinctPieData(rows, dimensionKey, metricKey, palette, themeMode),
+          data: pieData,
         },
       ],
     };
@@ -387,25 +419,196 @@ export function buildChartOption(
   const horizontal = config.orientation === 'horizontal';
   const primary = seriesColorAt(palette, 0);
 
+  if (
+    config.variant === 'sparkline-bar' ||
+    config.variant === 'sparkline-area' ||
+    config.variant === 'sparkline-line'
+  ) {
+    const isBar = config.variant === 'sparkline-bar';
+    const isArea = config.variant === 'sparkline-area';
+    const formatCategory = (raw: string) =>
+      /^\d{4}-\d{2}-\d{2}/.test(raw) ? formatUserDate(raw) : raw;
+    return {
+      ...base,
+      animationDuration: 350,
+      grid: { left: 2, right: 2, top: 6, bottom: 2, containLabel: false },
+      tooltip: {
+        ...buildPremiumTooltip(themeMode, 'axis'),
+        appendToBody: true,
+        formatter: (params: unknown) => {
+          const item = (Array.isArray(params) ? params[0] : params) as { axisValueLabel?: string; value?: unknown } | undefined;
+          if (!item) return '';
+          const label = formatCategory(String(item.axisValueLabel ?? ''));
+          const val = formatMeasureValue(toNumber(item.value), config.display);
+          return `<div style="font-size:11px;opacity:.75">${label}</div><div style="font-weight:600;margin-top:2px">${val}</div>`;
+        },
+      },
+      xAxis: { type: 'category', data: categories, show: false, boundaryGap: isBar },
+      yAxis: { type: 'value', show: false },
+      series: [
+        isBar
+          ? {
+              type: 'bar',
+              data: values,
+              barMaxWidth: 10,
+              showBackground: true,
+              backgroundStyle: {
+                color: themeMode === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.06)',
+                borderRadius: 4,
+              },
+              itemStyle: { color: primary, borderRadius: [4, 4, 4, 4] },
+            }
+          : {
+              type: 'line',
+              name: metricKey,
+              smooth: true,
+              symbol: 'none',
+              lineStyle: { width: 2, color: primary },
+              itemStyle: { color: primary },
+              areaStyle: isArea ? { opacity: 0.18, color: primary } : undefined,
+              data: values,
+            },
+      ],
+    };
+  }
+
+  if (config.variant === 'proportion-bar') {
+    const total = values.reduce((acc, v) => acc + Math.max(0, v), 0) || 1;
+    return {
+      ...base,
+      grid: { left: 0, right: 0, top: 6, bottom: 6, containLabel: false },
+      tooltip: {
+        ...buildPremiumTooltip(themeMode, 'item'),
+        formatter: '{a}: {c}%',
+      },
+      xAxis: { type: 'value', max: 100, show: false },
+      yAxis: { type: 'category', data: [''], show: false },
+      series: categories.map((cat, idx) => {
+        const pct = Math.round((Math.max(0, values[idx] || 0) / total) * 1000) / 10;
+        const isFirst = idx === 0;
+        const isLast = idx === categories.length - 1;
+        return {
+          name: cat,
+          type: 'bar',
+          stack: 'proportion',
+          barWidth: 28,
+          data: [pct],
+          itemStyle: {
+            color: seriesColorAt(palette, idx),
+            borderRadius: [
+              isFirst ? 8 : 0,
+              isLast ? 8 : 0,
+              isLast ? 8 : 0,
+              isFirst ? 8 : 0,
+            ],
+          },
+          label: {
+            show: pct >= 10,
+            position: 'inside',
+            formatter: `${pct}%`,
+            color: '#ffffff',
+            fontSize: 11,
+            fontWeight: 600,
+          },
+        };
+      }),
+    };
+  }
+
+  if (chartType === 'radar') {
+    const maxVal = Math.max(...values, 1) * 1.15;
+    const rawSeries = Array.isArray(mapping.series) ? mapping.series : [];
+    const seriesFields = rawSeries.map((s) => s.field).filter((f) => f && f !== dimensionKey);
+    const radarSeriesData = seriesFields.length > 0
+      ? seriesFields.map((field, idx) => ({
+          name: rawSeries[idx]?.label || field,
+          value: rows.map((row) => toNumber(row[field])),
+          areaStyle: { opacity: 0.25 },
+          itemStyle: { color: seriesColorAt(palette, idx) },
+        }))
+      : [
+          {
+            name: metricKey,
+            value: values,
+            areaStyle: { opacity: 0.25 },
+            itemStyle: { color: primary },
+          },
+        ];
+    return {
+      ...base,
+      color: palette,
+      tooltip: buildPremiumTooltip(themeMode, 'item'),
+      legend: buildLegend(themeMode, config.showLegend !== false && radarSeriesData.length > 1),
+      radar: {
+        indicator: categories.map((name) => ({ name, max: maxVal })),
+        radius: '64%',
+        splitNumber: 4,
+        axisName: { color: ANALYTICS_CHART_TOKENS[themeMode].textMuted, fontSize: 11 },
+      },
+      series: [{ type: 'radar', data: radarSeriesData }],
+    };
+  }
+
   if (chartType === 'gauge') {
     const value = toNumber(rows[0]?.[metricKey]);
+    const gaugeStyle =
+      config.display?.gaugeStyle ||
+      (config.variant === 'gauge-semicircle'
+        ? 'semicircle'
+        : config.variant === 'gauge-segmented'
+          ? 'segmented'
+          : 'default');
+    const max = config.display?.targetValue || Math.max(value * 1.25, 100);
+    const pct = Math.round((value / max) * 100);
+    const suffix = config.display?.suffix || (config.display?.targetValue ? '%' : '');
+    const displayVal = config.display?.targetValue ? pct : value;
+    const isSemi = gaugeStyle === 'semicircle';
+    const isSegmented = gaugeStyle === 'segmented';
     return {
       ...base,
       series: [
         {
           type: 'gauge',
+          startAngle: isSemi ? 180 : 210,
+          endAngle: isSemi ? 0 : -30,
+          center: isSemi ? ['50%', '72%'] : ['50%', '55%'],
+          radius: isSemi ? '95%' : '82%',
           min: 0,
-          max: Math.max(value * 1.25, 100),
-          progress: { show: true, width: 12 },
-          axisLine: { lineStyle: { width: 12 } },
-          pointer: { width: 4 },
+          max: config.display?.targetValue ? 100 : max,
+          splitNumber: isSegmented ? 20 : 5,
+          progress: {
+            show: true,
+            width: isSegmented ? 14 : 12,
+            roundCap: !isSegmented,
+            itemStyle: { color: primary },
+          },
+          axisLine: {
+            roundCap: !isSegmented,
+            lineStyle: {
+              width: isSegmented ? 14 : 12,
+              color: [[1, themeMode === 'dark' ? '#1f2937' : '#e5e7eb']],
+            },
+          },
+          axisTick: { show: false },
+          splitLine: isSegmented
+            ? {
+                show: true,
+                length: 14,
+                distance: -14,
+                lineStyle: { color: themeMode === 'dark' ? '#111827' : '#ffffff', width: 3 },
+              }
+            : { show: false },
+          axisLabel: { show: false },
+          pointer: { show: gaugeStyle === 'default', width: 4 },
           detail: {
             valueAnimation: true,
-            formatter: '{value}',
-            color: ANALYTICS_CHART_TOKENS[themeMode].textMuted,
-            fontSize: 18,
+            offsetCenter: isSemi ? [0, '-10%'] : [0, '10%'],
+            formatter: `${config.display?.prefix || ''}{value}${suffix}`,
+            color: ANALYTICS_CHART_TOKENS[themeMode].text,
+            fontSize: 22,
+            fontWeight: 700,
           },
-          data: [{ value }],
+          data: [{ value: displayVal }],
         },
       ],
     };

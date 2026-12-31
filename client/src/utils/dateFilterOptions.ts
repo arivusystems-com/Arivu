@@ -146,6 +146,49 @@ export function getThisYearRange(): { from: Date; to: Date } {
   return rangeUntil(zonedDayStart(year, 1, 1), zonedDayStart(year + 1, 1, 1));
 }
 
+/** Last N calendar days including today (profile time zone) */
+export function getLastDaysRange(days: number): { from: Date; to: Date } {
+  const { year, month, day } = todayParts();
+  return rangeUntil(zonedDayStart(year, month, day - days + 1), zonedDayStart(year, month, day + 1));
+}
+
+/** Previous full week (Sun–Sat) */
+export function getLastWeekRange(): { from: Date; to: Date } {
+  const { year, month, day } = todayParts();
+  const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  return rangeUntil(zonedDayStart(year, month, day - weekday - 7), zonedDayStart(year, month, day - weekday));
+}
+
+export function getLastMonthRange(): { from: Date; to: Date } {
+  const { year, month } = todayParts();
+  return rangeUntil(zonedDayStart(year, month - 1, 1), zonedDayStart(year, month, 1));
+}
+
+export function getLastQuarterRange(): { from: Date; to: Date } {
+  const { year, month } = todayParts();
+  const qStart = Math.floor((month - 1) / 3) * 3 + 1;
+  return rangeUntil(zonedDayStart(year, qStart - 3, 1), zonedDayStart(year, qStart, 1));
+}
+
+export function getLastYearRange(): { from: Date; to: Date } {
+  const { year } = todayParts();
+  return rangeUntil(zonedDayStart(year - 1, 1, 1), zonedDayStart(year, 1, 1));
+}
+
+/** Profile-zone start/end of a `YYYY-MM-DD` calendar day */
+export function getZonedDayBounds(ymd: string): { from: Date; to: Date } | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd);
+  if (!m) return null;
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  return rangeUntil(zonedDayStart(year, month, day), zonedDayStart(year, month, day + 1));
+}
+
+/** `YYYY-MM-DD` of an instant in the profile zone */
+export function toZonedYmd(iso: string | undefined): string {
+  const p = iso ? getZonedParts(iso) : null;
+  return p ? `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}` : '';
+}
+
 function sameCalendarDay(aIso: string | undefined, b: Date): boolean {
   if (!aIso) return false;
   const a = getZonedParts(aIso);

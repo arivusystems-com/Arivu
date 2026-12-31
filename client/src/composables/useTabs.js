@@ -1080,6 +1080,7 @@ const getIconForPath = (path) => {
   if (pathOnly.startsWith('/marketing/reports')) return 'chart-bar';
   if (pathOnly.startsWith('/analytics/reports')) return 'chart-bar';
   if (pathOnly.startsWith('/analytics/widgets')) return 'chart-bar';
+  if (pathOnly === '/dashboards' || pathOnly.startsWith('/dashboards/')) return 'chart-bar';
   if (pathOnly.startsWith('/dashboard/')) return 'home';
   
   // Check for exact match first
@@ -1095,6 +1096,7 @@ const getTitleForPath = (path, params = {}) => {
   const titles = {
     '/platform/home': 'Home',
     '/platform/apps': 'Apps',
+    '/dashboards': 'Dashboards',
     '/sales/dashboard': 'Sales Dashboard',
     '/dashboard': 'Dashboard', // backward compat
     '/contacts': 'Contacts',
@@ -2437,6 +2439,7 @@ export function useTabs() {
             newPathWithoutQuery === '/responses' || newPathWithoutQuery === '/audit/responses' ||
             newPathWithoutQuery === '/items' || newPathWithoutQuery === '/imports' || newPathWithoutQuery === '/documents' || newPathWithoutQuery === '/trash' ||
             newPathWithoutQuery === '/helpdesk/cases' ||
+            newPathWithoutQuery === '/dashboards' ||
             newPathWithoutQuery === '/platform/home' || newPathWithoutQuery === '/sales/dashboard' || newPathWithoutQuery.startsWith('/control/') ||
             (newPathWithoutQuery.startsWith('/settings/automation/') && !isProcessDesignerTabPath(newPathWithoutQuery));
           if (isListRoute) {
@@ -2511,6 +2514,7 @@ export function useTabs() {
           newPathBase === '/responses' || newPathBase === '/audit/responses' ||
           newPathBase === '/items' || newPathBase === '/imports' || newPathBase === '/documents' || newPathBase === '/trash' ||
           newPathBase === '/helpdesk/cases' ||
+          newPathBase === '/dashboards' ||
           newPathBase === '/platform/home' || newPathBase === '/sales/dashboard' || newPathBase.startsWith('/control/') ||
           (newPathBase.startsWith('/settings/automation/') && !isProcessDesignerTabPath(newPathBase));
         if (isListRoute) {
@@ -2895,6 +2899,7 @@ export function useTabs() {
           pathBase === '/people' || pathBase === '/organizations' || pathBase === '/forms' ||
           pathBase === '/items' || pathBase === '/imports' || pathBase === '/documents' || pathBase === '/trash' ||
           pathBase === '/helpdesk/cases' ||
+          pathBase === '/dashboards' ||
           pathBase === '/platform/home' || pathBase === '/sales/dashboard' || pathBase.startsWith('/control/') ||
           isAutomationModuleListRoute(pathBase);
         if (isListPath) {

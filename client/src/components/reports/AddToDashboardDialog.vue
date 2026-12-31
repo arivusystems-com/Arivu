@@ -29,18 +29,30 @@
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ view?.name }}</p>
 
             <RadioGroup v-model="selectedId" class="mt-4 max-h-72 space-y-1.5 overflow-y-auto">
-              <RadioGroupOption v-for="dash in dashboards" :key="dash._id" v-slot="{ checked }" :value="dash._id">
+              <RadioGroupOption
+                v-for="dash in dashboardOptions"
+                :key="dash._id"
+                v-slot="{ checked }"
+                :value="dash._id"
+                :disabled="Boolean(dash.blockedReason)"
+              >
                 <div
                   :class="[
-                    'flex cursor-pointer items-center justify-between rounded-lg border px-3 py-2.5 text-sm',
-                    checked
-                      ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300'
-                      : 'border-gray-200 text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800',
+                    'flex items-center justify-between rounded-lg border px-3 py-2.5 text-sm',
+                    dash.blockedReason
+                      ? 'cursor-not-allowed border-gray-200 text-gray-400 opacity-60 dark:border-gray-700 dark:text-gray-500'
+                      : checked
+                        ? 'cursor-pointer border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300'
+                        : 'cursor-pointer border-gray-200 text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800',
                   ]"
+                  :title="dash.blockedReason"
                 >
-                  <span class="truncate font-medium">{{ dash.name }}</span>
+                  <div class="min-w-0">
+                    <p class="truncate font-medium">{{ dash.name }}</p>
+                    <p v-if="dash.blockedReason" class="truncate text-[11px]">{{ dash.blockedReason }}</p>
+                  </div>
                   <span v-if="dash.category === 'app'" class="ml-2 shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-500 dark:bg-gray-800 dark:text-gray-400">
-                    {{ t('reports.appDashboard') }}
+                    {{ dash.appKey || t('reports.appDashboard') }}
                   </span>
                 </div>
               </RadioGroupOption>
@@ -115,7 +127,24 @@ const selectedId = ref<string>('');
 const newName = ref('');
 const error = ref('');
 
-const canSubmit = computed(() => (selectedId.value === '__new' ? newName.value.trim().length > 0 : Boolean(selectedId.value)));
+const dashboardOptions = computed(() => {
+  const viewApp = String(props.view?.appKey || '').toUpperCase();
+  return dashboards.value
+    .map((dash) => {
+      let blockedReason = '';
+      if (dash.canEdit === false) blockedReason = t('reports.dashboardReadOnly');
+      else if (dash.category === 'app' && String(dash.appKey || '').toUpperCase() !== viewApp) {
+        blockedReason = t('reports.dashboardAppMismatch');
+      }
+      return { ...dash, blockedReason };
+    })
+    .sort((a, b) => Number(Boolean(a.blockedReason)) - Number(Boolean(b.blockedReason)));
+});
+
+const canSubmit = computed(() => {
+  if (selectedId.value === '__new') return newName.value.trim().length > 0;
+  return dashboardOptions.value.some((d) => d._id === selectedId.value && !d.blockedReason);
+});
 
 watch(
   () => props.open,
@@ -124,7 +153,7 @@ watch(
     selectedId.value = '';
     newName.value = '';
     error.value = '';
-    await fetchDashboards({ mine: true, limit: 100 });
+    await fetchDashboards({ limit: 200 });
   },
 );
 

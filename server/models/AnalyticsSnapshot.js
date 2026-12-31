@@ -12,12 +12,18 @@ const AnalyticsSnapshotSchema = new Schema(
       required: true,
       index: true,
     },
+    kind: { type: String, enum: ['schedule', 'kpi_daily'], default: 'schedule' },
     scheduleId: {
       type: Schema.Types.ObjectId,
       ref: 'AnalyticsSchedule',
-      required: true,
+      required() {
+        return this.kind !== 'kpi_daily';
+      },
       index: true,
     },
+    viewId: { type: Schema.Types.ObjectId, ref: 'AnalyticsReportView', default: null },
+    periodKey: { type: String, default: null },
+    value: { type: Number, default: null },
     reportId: {
       type: Schema.Types.ObjectId,
       ref: 'AnalyticsReport',
@@ -47,5 +53,9 @@ const AnalyticsSnapshotSchema = new Schema(
 
 AnalyticsSnapshotSchema.index({ organizationId: 1, scheduleId: 1, capturedAt: -1 });
 AnalyticsSnapshotSchema.index({ organizationId: 1, reportId: 1, capturedAt: -1 });
+AnalyticsSnapshotSchema.index(
+  { organizationId: 1, viewId: 1, periodKey: 1 },
+  { unique: true, partialFilterExpression: { kind: 'kpi_daily' } }
+);
 
 module.exports = wrapTenantModel(mongoose.model('AnalyticsSnapshot', AnalyticsSnapshotSchema));
