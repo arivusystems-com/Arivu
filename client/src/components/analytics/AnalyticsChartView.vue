@@ -35,6 +35,7 @@ import {
   SunburstChart,
   BoxplotChart,
   SankeyChart,
+  RadarChart,
 } from 'echarts/charts';
 import {
   GridComponent,
@@ -42,6 +43,8 @@ import {
   LegendComponent,
   DatasetComponent,
   VisualMapComponent,
+  RadarComponent,
+  TitleComponent,
 } from 'echarts/components';
 import VChart from 'vue-echarts';
 import type { AnalyticsExecuteResult } from '@/types/analytics.types';
@@ -71,11 +74,14 @@ use([
   SunburstChart,
   BoxplotChart,
   SankeyChart,
+  RadarChart,
   GridComponent,
   TooltipComponent,
   LegendComponent,
   DatasetComponent,
   VisualMapComponent,
+  RadarComponent,
+  TitleComponent,
 ]);
 
 const props = withDefaults(

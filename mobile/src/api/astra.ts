@@ -225,11 +225,17 @@ export async function fetchAstraNba(context: {
   if (context.recordName) params.set('recordName', context.recordName)
   params.set('surface', context.surface || 'home')
   try {
-    const data = (await apiClient.get(`/ai/v2/next-best-actions?${params.toString()}`, ASTRA_OPTS)) as Record<
-      string,
-      unknown
-    >
-    return normalizeNba(data?.items ?? data?.cards ?? data?.nba ?? data)
+    const deadline = Date.now() + 22000
+    for (;;) {
+      const data = (await apiClient.get(`/ai/v2/next-best-actions?${params.toString()}`, ASTRA_OPTS)) as Record<
+        string,
+        unknown
+      >
+      const pending = data?.pending === true
+      const items = normalizeNba(data?.items ?? data?.cards ?? data?.nba ?? data)
+      if (!pending || Date.now() >= deadline) return pending ? [] : items
+      await new Promise((resolve) => setTimeout(resolve, 1200))
+    }
   } catch {
     return []
   }

@@ -284,6 +284,7 @@ export const ROUTE_TITLE_KEYS = {
   '/marketing/audiences': 'navigation.moduleAudiences',
   '/marketing/segments': 'navigation.moduleSegments',
   '/analytics/reports': 'navigation.moduleReports',
+  '/dashboards': 'navigation.moduleDashboards',
 };
 
 /**
@@ -562,6 +563,19 @@ export function getTabTitleMetaForPath(path, params = {}) {
       return { titleKey: 'navigation.tabRecordDetail', titleParams: { moduleRoute: 'dashboards' } };
     }
     return { titleKey: 'analytics.dashboardsListTitle' };
+  }
+
+  if (pathOnly === '/dashboards' || pathOnly.startsWith('/dashboards/')) {
+    if (segments.length >= 2 && isRecordIdSegment(segments[1])) {
+      if (params?.name) {
+        return {
+          titleKey: 'navigation.tabRecordNamed',
+          titleParams: { moduleRoute: 'dashboards', name: params.name },
+        };
+      }
+      return { titleKey: 'navigation.tabRecordDetail', titleParams: { moduleRoute: 'dashboards' } };
+    }
+    return { titleKey: 'navigation.moduleDashboards' };
   }
 
   if (segments[0] === 'dashboard' && segments[1]) {
@@ -910,7 +924,7 @@ export function hydrateTabFromStorage(tab) {
   }
 
   // List / settings / dashboard routes
-  if (tab.titleKey) return tab;
+  if (tab.titleKey && tab.titleKey !== 'navigation.tabPage') return tab;
   const meta = getTabTitleMetaForPath(tab.path, tab.params || {});
   if (!meta.titleKey) return tab;
   return { ...tab, titleKey: meta.titleKey, titleParams: meta.titleParams };

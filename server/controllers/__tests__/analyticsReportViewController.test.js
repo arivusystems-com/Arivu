@@ -135,4 +135,60 @@ describe('analyticsReportViewController', () => {
       assert.equal(doc.legacyWidgetId, null);
     });
   });
+
+  describe('sanitizeViewConfig (security & validation)', () => {
+    const { sanitizeViewConfig } = require('../analyticsReportViewController');
+
+    it('accepts valid radar chartType, variant, and display config', () => {
+      const out = sanitizeViewConfig({
+        chartType: 'radar',
+        variant: 'donut-center',
+        display: {
+          subtitle: 'Last 6 months',
+          accent: 'primary',
+          icon: 'chart',
+          comparisonPeriod: 'previous_month',
+          targetValue: 100,
+          columnFormats: { status: 'badge', amount: 'signedCurrency' },
+        },
+      });
+      assert.equal(out.chartType, 'radar');
+      assert.equal(out.variant, 'donut-center');
+      assert.equal(out.display.accent, 'primary');
+      assert.equal(out.display.columnFormats.status, 'badge');
+    });
+
+    it('rejects invalid variant and unknown display keys', () => {
+      assert.throws(() => sanitizeViewConfig({ variant: 'evil-widget' }), { code: 'INVALID_VIEW_VARIANT' });
+      assert.throws(() => sanitizeViewConfig({ display: { html: '<script>x</script>' } }), { code: 'INVALID_VIEW_CONFIG' });
+    });
+
+    it('rejects prototype-polluting keys', () => {
+      const malicious = JSON.parse('{"display":{"__proto__":{"polluted":true}}}');
+      assert.throws(() => sanitizeViewConfig(malicious), { code: 'INVALID_VIEW_CONFIG' });
+    });
+
+    it('accepts sales widget keys and rejects unsafe values', () => {
+      const id = '64b000000000000000000001';
+      const out = sanitizeViewConfig({
+        variant: 'kpi-progress',
+        display: {
+          valueFormat: 'ratio',
+          messageTemplate: '{value} stuck',
+          targetViewId: id,
+          tabViewIds: [id, id],
+          dashboardDateField: 'actualCloseDate',
+          comparisonDateField: 'actualCloseDate',
+        },
+      });
+      assert.deepEqual(out.display.tabViewIds, [id]);
+      const bad = (display) => assert.throws(() => sanitizeViewConfig({ display }), { code: 'INVALID_VIEW_CONFIG' });
+      bad({ valueFormat: 'html' });
+      bad({ targetViewId: { $ne: null } });
+      bad({ tabViewIds: [id, id, id, id, id].map((v, i) => v.slice(0, -1) + i) });
+      bad({ dashboardDateField: '$where' });
+      bad({ comparisonDateField: 'a b' });
+      bad({ messageTemplate: 'x'.repeat(201) });
+    });
+  });
 });

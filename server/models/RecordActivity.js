@@ -68,6 +68,7 @@ const RecordActivitySchema = new Schema({
 
 RecordActivitySchema.index({ organizationId: 1, moduleKey: 1, recordId: 1, type: 1, createdAt: 1 });
 RecordActivitySchema.index({ organizationId: 1, moduleKey: 1, recordId: 1, parentCommentId: 1, createdAt: 1 });
+RecordActivitySchema.index({ organizationId: 1, moduleKey: 1, type: 1, createdAt: 1 });
 
 RecordActivitySchema.plugin(nbaRefreshPlugin, { moduleKey: 'record_activity' });
 

@@ -2,6 +2,8 @@
  * Compiles client filterQuery AST into MongoDB boolean clauses.
  */
 
+const { Types } = require('mongoose');
+
 const {
   PEOPLE_SALES_ROLE_PATH,
   PEOPLE_SALES_LEAD_STATUS_PATH,
@@ -253,12 +255,70 @@ function compileUserFilterClause(fieldKey, value, operator, context = {}) {
   return null;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_RELATIVE_DAYS = 3650;
+const ROLLING_DAYS = Object.freeze({ last_7_days: 7, last_30_days: 30, last_90_days: 90 });
+const PERIOD_PRESETS = Object.freeze([
+  'today', 'this_week', 'previous_week', 'this_month', 'previous_month',
+  'this_quarter', 'previous_quarter', 'this_year', 'previous_year',
+  ...Object.keys(ROLLING_DAYS),
+]);
+
+/** Half-open UTC range [from, to) for a period preset; null when unknown. */
+function resolvePeriodRange(preset, now = new Date()) {
+  const y = now.getUTCFullYear();
+  const m = now.getUTCMonth();
+  const d = now.getUTCDate();
+  const at = (yy, mm, dd) => new Date(Date.UTC(yy, mm, dd));
+  const q = Math.floor(m / 3) * 3;
+  const weekStart = at(y, m, d - ((now.getUTCDay() + 6) % 7));
+  if (ROLLING_DAYS[preset]) return { from: at(y, m, d - ROLLING_DAYS[preset] + 1), to: at(y, m, d + 1) };
+  switch (preset) {
+    case 'today': return { from: at(y, m, d), to: at(y, m, d + 1) };
+    case 'this_week': return { from: weekStart, to: new Date(weekStart.getTime() + 7 * DAY_MS) };
+    case 'previous_week': return { from: new Date(weekStart.getTime() - 7 * DAY_MS), to: weekStart };
+    case 'this_month': return { from: at(y, m, 1), to: at(y, m + 1, 1) };
+    case 'previous_month': return { from: at(y, m - 1, 1), to: at(y, m, 1) };
+    case 'this_quarter': return { from: at(y, q, 1), to: at(y, q + 3, 1) };
+    case 'previous_quarter': return { from: at(y, q - 3, 1), to: at(y, q, 1) };
+    case 'this_year': return { from: at(y, 0, 1), to: at(y + 1, 0, 1) };
+    case 'previous_year': return { from: at(y - 1, 0, 1), to: at(y, 0, 1) };
+    default: return null;
+  }
+}
+
+function toBoundedDays(value) {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 && n <= MAX_RELATIVE_DAYS ? n : null;
+}
+
+function isScalarFilterValue(value) {
+  return value === null
+    || ['string', 'number', 'boolean'].includes(typeof value)
+    || value instanceof Date
+    || value instanceof Types.ObjectId;
+}
+
 function compileRuleToMongo(rule, moduleKey, context = {}) {
   const fieldKey = resolveFieldKey(rule.fieldKey, moduleKey);
   const operator = String(rule.operator || 'is');
   const value = rule.value;
 
   if (!fieldKey) return null;
+
+  if (operator === 'in_period') {
+    const range = typeof value === 'string' ? resolvePeriodRange(value, context.now) : null;
+    return range ? { [fieldKey]: { $gte: range.from, $lt: range.to } } : null;
+  }
+
+  if (operator === 'older_than_days' || operator === 'within_next_days') {
+    const days = toBoundedDays(value);
+    if (days === null) return null;
+    const now = (context.now || new Date()).getTime();
+    return operator === 'older_than_days'
+      ? { [fieldKey]: { $lt: new Date(now - days * DAY_MS) } }
+      : { [fieldKey]: { $gte: new Date(now), $lte: new Date(now + days * DAY_MS) } };
+  }
 
   if (moduleKey === 'people' && rule.fieldKey === 'name') {
     const nameClause = compilePeopleNameClause(operator, value);
@@ -334,11 +394,11 @@ function compileRuleToMongo(rule, moduleKey, context = {}) {
   }
 
   if (operator === 'is_any_of') {
-    const values = Array.isArray(value)
+    const values = (Array.isArray(value)
       ? value
       : value == null || value === ''
         ? []
-        : [value];
+        : [value]).filter(isScalarFilterValue);
     if (values.length === 0) return null;
     const resolved = values.map((v) => {
       if (v === 'me' && context.userId) return context.userId;
@@ -348,8 +408,12 @@ function compileRuleToMongo(rule, moduleKey, context = {}) {
   }
 
   if (operator === 'is_none_of' && Array.isArray(value)) {
-    return value.length ? { [fieldKey]: { $nin: value } } : null;
+    const values = value.filter(isScalarFilterValue);
+    return values.length ? { [fieldKey]: { $nin: values } } : null;
   }
+
+  // Remaining operators compare raw values; objects would be read as Mongo operators.
+  if (!isScalarFilterValue(value)) return null;
 
   if (operator === 'is_not') {
     if (value === null || value === 'null') {
@@ -442,4 +506,6 @@ module.exports = {
   applyFilterQueryToMongoQuery,
   applyFlatListStatusParams,
   LIST_STATUS_KEYS,
+  resolvePeriodRange,
+  PERIOD_PRESETS,
 };

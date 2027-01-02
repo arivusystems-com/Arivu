@@ -57,14 +57,101 @@
               <span class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('reports.chartType') }}</span>
               <HeadlessSelect v-model="draft.chartType" class="mt-1" :options="chartTypeOptions" />
             </div>
-            <div v-if="draft.type === 'chart' || draft.type === 'kpi'" class="space-y-3">
-              <div v-if="draft.type === 'chart'">
+            <div v-if="variantOptionsForDraft.length">
+              <span class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('reports.widgetStyle') }}</span>
+              <HeadlessSelect v-model="draft.variant" class="mt-1" :options="variantOptionsForDraft" />
+            </div>
+            <div v-if="draft.type === 'chart' || draft.type === 'kpi' || draft.type === 'summary'" class="space-y-3">
+              <div v-if="draft.type === 'chart' || draft.type === 'summary' || isSparklineDraft">
                 <span class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('reports.dimension') }}</span>
                 <HeadlessSelect v-model="draft.dimension" class="mt-1" :options="columnOptions" />
               </div>
               <div>
                 <span class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('reports.measure') }}</span>
                 <HeadlessSelect v-model="draft.measure" class="mt-1" :options="numericColumnOptions" />
+              </div>
+            </div>
+            <div v-if="draft.type === 'kpi' || draft.type === 'summary' || draft.variant === 'donut-center' || draft.chartType === 'gauge'" class="grid grid-cols-2 gap-2">
+              <label class="col-span-2 block text-xs font-medium text-gray-500 dark:text-gray-400">
+                {{ t('reports.subtitle') }}
+                <input
+                  v-model="draft.subtitle"
+                  type="text"
+                  maxlength="120"
+                  class="mt-1 block w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                />
+              </label>
+              <div>
+                <span class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('reports.accent') }}</span>
+                <HeadlessSelect v-model="draft.accent" class="mt-1" :options="accentOptions" />
+              </div>
+              <div>
+                <span class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('reports.icon') }}</span>
+                <HeadlessSelect v-model="draft.icon" class="mt-1" :options="iconOptions" />
+              </div>
+              <label class="block text-xs font-medium text-gray-500 dark:text-gray-400">
+                {{ t('reports.prefix') }}
+                <input
+                  v-model="draft.prefix"
+                  type="text"
+                  maxlength="16"
+                  placeholder="$"
+                  class="mt-1 block w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                />
+              </label>
+              <label class="block text-xs font-medium text-gray-500 dark:text-gray-400">
+                {{ t('reports.suffix') }}
+                <input
+                  v-model="draft.suffix"
+                  type="text"
+                  maxlength="16"
+                  placeholder="%"
+                  class="mt-1 block w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                />
+              </label>
+              <div class="col-span-2">
+                <span class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('reports.comparisonPeriod') }}</span>
+                <HeadlessSelect v-model="draft.comparisonPeriod" class="mt-1" :options="comparisonOptions" />
+              </div>
+              <div class="col-span-2">
+                <span class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('reports.valueFormat') }}</span>
+                <HeadlessSelect v-model="draft.valueFormat" class="mt-1" :options="valueFormatOptions" />
+              </div>
+              <label v-if="draft.variant === 'callout'" class="col-span-2 block text-xs font-medium text-gray-500 dark:text-gray-400">
+                {{ t('reports.messageTemplate') }}
+                <input
+                  v-model="draft.messageTemplate"
+                  type="text"
+                  maxlength="200"
+                  placeholder="{label}: {value} ({delta})"
+                  class="mt-1 block w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                />
+              </label>
+              <label v-if="draft.chartType === 'gauge' || draft.variant === 'kpi-progress'" class="col-span-2 block text-xs font-medium text-gray-500 dark:text-gray-400">
+                {{ t('reports.targetValue') }}
+                <input
+                  v-model.number="draft.targetValue"
+                  type="number"
+                  min="1"
+                  class="mt-1 block w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                />
+              </label>
+            </div>
+            <label
+              v-if="(draft.type === 'chart' || draft.type === 'kpi') && (activeView?.config?.measures?.length || 0) > 1"
+              class="flex items-center gap-2 text-xs font-medium text-gray-600 dark:text-gray-300"
+            >
+              <input v-model="draft.metricSwitcher" type="checkbox" class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500" />
+              {{ t('reports.metricSwitcher') }}
+            </label>
+            <div v-if="draft.type === 'table' && columnOptions.length" class="grid grid-cols-2 gap-2">
+              <div>
+                <span class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('reports.formatColumn') }}</span>
+                <HeadlessSelect v-model="draft.formatColumn" class="mt-1" :options="[{ value: '', label: t('reports.none') }, ...columnOptions]" />
+              </div>
+              <div>
+                <span class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('reports.columnFormat') }}</span>
+                <HeadlessSelect v-model="draft.formatType" class="mt-1" :options="columnFormatOptions" />
               </div>
             </div>
             <div v-if="draft.type === 'chart' && SERIES_CHARTS.has(draft.chartType)">
@@ -190,6 +277,12 @@ import type {
   AnalyticsFilterNode,
   AnalyticsReportView,
   AnalyticsReportViewType,
+  AnalyticsColumnFormat,
+  AnalyticsComparisonPeriod,
+  AnalyticsValueFormat,
+  AnalyticsViewVariant,
+  AnalyticsWidgetAccent,
+  AnalyticsWidgetIcon,
 } from '@/types/analytics.types';
 import type { AnalyticsChartThemeMode } from '@/platform/analytics/echarts/analyticsChartTheme';
 
@@ -221,9 +314,9 @@ const VIEW_TYPE_ICONS: Record<AnalyticsReportViewType, Component> = {
 const CHART_TYPES = [
   'bar', 'stacked_bar', 'horizontal_bar', 'line', 'area', 'stacked_area', 'step', 'combo',
   'pie', 'donut', 'funnel', 'treemap', 'sunburst', 'waterfall', 'histogram', 'boxplot',
-  'scatter', 'bubble', 'heatmap', 'sankey', 'gauge',
+  'scatter', 'bubble', 'heatmap', 'sankey', 'gauge', 'radar',
 ] as const;
-const SERIES_CHARTS = new Set<string>(['combo', 'heatmap', 'sankey']);
+const SERIES_CHARTS = new Set<string>(['combo', 'heatmap', 'sankey', 'radar']);
 
 const { t } = useI18n();
 const router = useRouter();
@@ -258,12 +351,134 @@ const draft = reactive({
   name: '',
   type: 'table' as AnalyticsReportViewType,
   chartType: 'bar',
+  variant: 'default' as AnalyticsViewVariant,
   dimension: '',
   measure: '',
   series: '',
   sortField: '',
   limit: null as number | null,
+  subtitle: '',
+  accent: 'primary' as AnalyticsWidgetAccent,
+  icon: '' as AnalyticsWidgetIcon | '',
+  prefix: '',
+  suffix: '',
+  comparisonPeriod: '' as AnalyticsComparisonPeriod | '',
+  targetValue: null as number | null,
+  metricSwitcher: false,
+  formatColumn: '',
+  formatType: 'badge' as AnalyticsColumnFormat,
+  valueFormat: '' as AnalyticsValueFormat | '',
+  messageTemplate: '',
 });
+
+const variantOptionsForDraft = computed(() => {
+  if (draft.type === 'kpi') {
+    return [
+      { value: 'default', label: t('reports.variant_default') },
+      { value: 'delta', label: t('reports.variant_delta') },
+      { value: 'sparkline-bar', label: t('reports.variant_sparkline_bar') },
+      { value: 'sparkline-area', label: t('reports.variant_sparkline_area') },
+      { value: 'sparkline-line', label: t('reports.variant_sparkline_line') },
+      { value: 'kpi-progress', label: t('reports.variant_kpi_progress') },
+      { value: 'callout', label: t('reports.variant_callout') },
+    ];
+  }
+  if (draft.type === 'summary') {
+    return [
+      { value: 'default', label: t('reports.variant_default') },
+      { value: 'stat-list', label: t('reports.variant_stat_list') },
+      { value: 'progress-list', label: t('reports.variant_progress_list') },
+      { value: 'ring-list', label: t('reports.variant_ring_list') },
+      { value: 'ranked-list', label: t('reports.variant_ranked_list') },
+      { value: 'comparison-split', label: t('reports.variant_comparison_split') },
+      { value: 'composite', label: t('reports.variant_composite') },
+      { value: 'bar-list', label: t('reports.variant_bar_list') },
+      { value: 'step-conversion', label: t('reports.variant_step_conversion') },
+    ];
+  }
+  if (draft.type === 'chart') {
+    if (draft.chartType === 'gauge') {
+      return [
+        { value: 'default', label: t('reports.variant_default') },
+        { value: 'gauge-semicircle', label: t('reports.variant_gauge_semicircle') },
+        { value: 'gauge-segmented', label: t('reports.variant_gauge_segmented') },
+      ];
+    }
+    if (draft.chartType === 'donut') {
+      return [
+        { value: 'default', label: t('reports.variant_default') },
+        { value: 'donut-center', label: t('reports.variant_donut_center') },
+      ];
+    }
+    if (draft.chartType === 'bar' || draft.chartType === 'stacked_bar') {
+      return [
+        { value: 'default', label: t('reports.variant_default') },
+        { value: 'proportion-bar', label: t('reports.variant_proportion_bar') },
+      ];
+    }
+  }
+  return [];
+});
+
+const isSparklineDraft = computed(
+  () =>
+    draft.type === 'kpi' &&
+    (draft.variant === 'sparkline-bar' ||
+      draft.variant === 'sparkline-area' ||
+      draft.variant === 'sparkline-line'),
+);
+
+const accentOptions = [
+  { value: 'primary', label: 'Primary' },
+  { value: 'success', label: 'Success' },
+  { value: 'warning', label: 'Warning' },
+  { value: 'danger', label: 'Danger' },
+  { value: 'info', label: 'Info' },
+  { value: 'neutral', label: 'Neutral' },
+];
+
+const iconOptions = computed(() => [
+  { value: '', label: t('reports.none') },
+  { value: 'chart', label: 'Chart' },
+  { value: 'currency', label: 'Currency' },
+  { value: 'users', label: 'Users' },
+  { value: 'shopping', label: 'Shopping' },
+  { value: 'bolt', label: 'Bolt' },
+  { value: 'clock', label: 'Clock' },
+  { value: 'check', label: 'Check' },
+  { value: 'sparkles', label: 'Sparkles' },
+  { value: 'briefcase', label: 'Briefcase' },
+  { value: 'ticket', label: 'Ticket' },
+  { value: 'globe', label: 'Globe' },
+  { value: 'trending', label: 'Trending' },
+]);
+
+const columnFormatOptions = [
+  { value: 'badge', label: 'Status Badge' },
+  { value: 'signedCurrency', label: 'Signed Currency (+/-$)' },
+  { value: 'percent', label: 'Percent (%)' },
+  { value: 'currency', label: 'Currency' },
+  { value: 'progress', label: 'Progress Bar (%)' },
+  { value: 'avatar', label: 'Avatar' },
+];
+
+const valueFormatOptions = computed(() => [
+  { value: '', label: t('reports.none') },
+  { value: 'number', label: t('reports.valueFormat_number') },
+  { value: 'currency', label: t('reports.valueFormat_currency') },
+  { value: 'percent', label: t('reports.valueFormat_percent') },
+  { value: 'days', label: t('reports.valueFormat_days') },
+  { value: 'ratio', label: t('reports.valueFormat_ratio') },
+]);
+
+const comparisonOptions = computed(() => [
+  { value: '', label: t('reports.none') },
+  { value: 'previous_week', label: t('reports.cmp_previous_week') },
+  { value: 'previous_month', label: t('reports.cmp_previous_month') },
+  { value: 'previous_quarter', label: t('reports.cmp_previous_quarter') },
+  { value: 'previous_year', label: t('reports.cmp_previous_year') },
+  { value: 'previous_period', label: t('reports.cmp_previous_period') },
+]);
 
 watch(
   activeView,
@@ -272,11 +487,25 @@ watch(
     draft.name = view.name;
     draft.type = view.type;
     draft.chartType = view.config.chartType || 'bar';
+    draft.variant = view.config.variant || 'default';
     draft.dimension = view.config.dimensions?.[0] || '';
     draft.measure = view.config.measures?.[0] || COUNT_MEASURE;
     draft.series = view.config.series || '';
     draft.sortField = view.config.sort?.field || '';
     draft.limit = view.config.limit || null;
+    draft.subtitle = view.config.display?.subtitle || '';
+    draft.accent = view.config.display?.accent || 'primary';
+    draft.icon = view.config.display?.icon || '';
+    draft.prefix = view.config.display?.prefix || '';
+    draft.suffix = view.config.display?.suffix || '';
+    draft.comparisonPeriod = view.config.display?.comparisonPeriod || '';
+    draft.targetValue = view.config.display?.targetValue || null;
+    draft.metricSwitcher = Boolean(view.config.display?.metricSwitcher);
+    draft.valueFormat = view.config.display?.valueFormat || '';
+    draft.messageTemplate = view.config.display?.messageTemplate || '';
+    const firstFmt = Object.entries(view.config.display?.columnFormats || {})[0];
+    draft.formatColumn = firstFmt?.[0] || '';
+    draft.formatType = firstFmt?.[1] || 'badge';
   },
   { immediate: true },
 );
@@ -312,14 +541,34 @@ async function addView(type: AnalyticsReportViewType) {
 async function saveDraft() {
   const view = activeView.value;
   if (!view) return;
+  const columnFormats =
+    draft.type === 'table' && draft.formatColumn
+      ? { ...(view.config.display?.columnFormats || {}), [draft.formatColumn]: draft.formatType }
+      : view.config.display?.columnFormats || null;
+  const display = {
+    ...(view.config.display || {}),
+    subtitle: draft.subtitle.trim() || null,
+    accent: draft.accent || null,
+    icon: draft.icon || null,
+    prefix: draft.prefix.trim() || null,
+    suffix: draft.suffix.trim() || null,
+    comparisonPeriod: draft.comparisonPeriod || null,
+    targetValue: draft.targetValue && draft.targetValue > 0 ? draft.targetValue : null,
+    metricSwitcher: draft.metricSwitcher || undefined,
+    columnFormats,
+    valueFormat: draft.valueFormat || null,
+    messageTemplate: draft.variant === 'callout' ? draft.messageTemplate.trim() || null : null,
+  };
   await updateView(props.reportId, view._id, {
     name: draft.name.trim() || view.name,
     config: {
       ...view.config,
       chartType: draft.type === 'chart' ? draft.chartType : null,
+      variant: draft.variant && draft.variant !== 'default' ? draft.variant : null,
       dimensions: draft.dimension ? [draft.dimension] : [],
       measures: draft.measure ? [draft.measure] : [],
       series: draft.series || null,
+      display,
       sort: draft.sortField ? { field: draft.sortField, dir: 'desc' } : null,
       limit: draft.limit && draft.limit > 0 ? Math.min(draft.limit, 500) : null,
     },

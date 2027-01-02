@@ -1,9 +1,10 @@
 'use strict';
 
 /**
- * Record Next Best Actions — precomputed in the background, served from
- * AstraRecordNba on read. Rules produce candidates from the situation; the LLM
- * ranks/rewrites them; the server validates everything the model returns.
+ * Record Next Best Actions — ranked when Astra opens a record, then cached in
+ * AstraRecordNba. Writes only mark the cache stale. Unchanged context reuses
+ * the stored cards. Rules produce candidates; the LLM ranks/rewrites them;
+ * the server validates everything the model returns.
  */
 
 const crypto = require('crypto');
@@ -31,7 +32,7 @@ function focusRef(moduleKey, recordId) {
   return `${moduleKey}:${recordId}`;
 }
 
-/** Changes only when facts that matter for NBA change (or the day rolls over). */
+/** Changes only when facts that matter for NBA change. */
 function computeContextHash(situation) {
   const f = situation.focus || {};
   const s = situation.signals || {};
@@ -39,7 +40,6 @@ function computeContextHash(situation) {
     .map((r) => `${r.moduleKey}:${r.id}:${r.status || ''}:${r.stage || ''}`)
     .sort();
   return sha(JSON.stringify({
-    day: new Date().toISOString().slice(0, 10),
     status: f.status || null,
     stage: f.stage || null,
     closed: Boolean(f.closed),
@@ -158,7 +158,7 @@ async function rankWithAi({ organizationId, situation, candidates, moduleKey, re
     temperature: 0.1,
     maxTokens: 1500,
     promptVersion: `${PROMPT_KEY}@${prompt.version}`,
-    auditMetadata: { moduleKey, recordId, surface: 'nba_background' },
+    auditMetadata: { moduleKey, recordId, surface: 'nba_open' },
   }), AI_TIMEOUT_MS);
   const actions = parseActions(result.text);
   if (!actions) return { cards: [], rejected: 0, invalidJson: true, result };
@@ -213,12 +213,7 @@ async function computeRecordNba({
 
   const contextHash = computeContextHash(situation);
   const existing = await store.findOne(filter).lean();
-  if (
-    !force && !skipAi && existing
-    && existing.status === 'ready'
-    && existing.contextHash === contextHash
-    && existing.expiresAt && new Date(existing.expiresAt) > new Date()
-  ) {
+  if (!force && !skipAi && cacheReusable(existing, contextHash)) {
     logCompute({ organizationId: String(organizationId), moduleKey: mk, recordId: rid, skipped: 'hash_unchanged' });
     return existing;
   }
@@ -342,6 +337,16 @@ function toApiCard(card, moduleKey) {
   };
 }
 
+function cacheReusable(existing, contextHash) {
+  if (!existing || existing.status !== 'ready' || !contextHash) return false;
+  if (existing.contextHash !== contextHash) return false;
+  if (existing.expiresAt && new Date(existing.expiresAt).getTime() === 0) return false;
+  if (existing.failureReason) {
+    return Boolean(existing.expiresAt && new Date(existing.expiresAt) > new Date());
+  }
+  return true;
+}
+
 /**
  * Read path — never waits on the LLM.
  * @returns {Promise<{ surface: 'record', cards: object[], source: string, generatedAt: string|null, pending: boolean }>}
@@ -352,15 +357,21 @@ async function getRecordNba({ organizationId, userId, moduleKey, recordId, recor
   const queue = deps.nbaQueue || require('./nbaQueueService');
   const store = deps.nbaStore || AstraRecordNba;
 
+  const situation = await (deps.loadSituation || loadSituation)({
+    organizationId, moduleKey: mk, recordId: rid, recordName, deps,
+  });
+  const contextHash = situation?.ok ? computeContextHash(situation) : null;
   let doc = await store.findOne({ organizationId, moduleKey: mk, recordId: rid }).lean();
   let pending = false;
-  if (!doc) {
-    doc = await computeRecordNba({ organizationId, moduleKey: mk, recordId: rid, recordName, skipAi: true, deps });
-    queue.enqueueRecordNba({ organizationId, moduleKey: mk, recordId: rid, delayMs: 0 });
+  if (situation?.ok && !cacheReusable(doc, contextHash)) {
     pending = true;
-  } else if (doc.status !== 'ready' || !doc.expiresAt || new Date(doc.expiresAt) <= new Date()) {
-    queue.enqueueRecordNba({ organizationId, moduleKey: mk, recordId: rid, delayMs: 0 });
-    pending = true;
+    if (!doc || doc.status !== 'ready' || doc.contextHash !== contextHash) {
+      const rulesDoc = await computeRecordNba({
+        organizationId, moduleKey: mk, recordId: rid, recordName, skipAi: true, deps,
+      });
+      if (rulesDoc) doc = rulesDoc;
+    }
+    if (doc) queue.enqueueRecordNba({ organizationId, moduleKey: mk, recordId: rid, delayMs: 0 });
   }
   if (!doc) return { surface: 'record', cards: [], source: 'rules', generatedAt: null, pending: false };
 
@@ -377,7 +388,7 @@ async function getRecordNba({ organizationId, userId, moduleKey, recordId, recor
 
   return {
     surface: 'record',
-    cards: permitted.map((c) => toApiCard(c, mk)),
+    cards: pending ? [] : permitted.map((c) => toApiCard(c, mk)),
     source: doc.source,
     generatedAt: doc.generatedAt ? new Date(doc.generatedAt).toISOString() : null,
     pending,
@@ -406,8 +417,8 @@ const SWEEP_WINDOW_MS = 65 * 60 * 1000;
 const SWEEP_ACTIVE_DAYS = 30;
 const SWEEP_LIMIT = 300;
 
-/** Time-based signals (overdue, quote expiry, event passed) change without a write. */
-async function sweepTenantRecordNba(organizationId, queue) {
+/** Time-based signals change without a write. Mark stale; AI rank waits for Astra open. */
+async function sweepTenantRecordNba(organizationId) {
   const now = new Date();
   const since = new Date(now.getTime() - SWEEP_WINDOW_MS);
   const activeSince = new Date(now.getTime() - SWEEP_ACTIVE_DAYS * 24 * 60 * 60 * 1000);
@@ -449,9 +460,15 @@ async function sweepTenantRecordNba(organizationId, queue) {
     }
   }
 
-  for (const key of keys) {
-    const [moduleKey, recordId] = key.split(':');
-    queue.enqueueRecordNba({ organizationId, moduleKey, recordId });
+  if (keys.size) {
+    const or = [...keys].map((key) => {
+      const [moduleKey, recordId] = key.split(':');
+      return { moduleKey, recordId };
+    });
+    await AstraRecordNba.updateMany(
+      { organizationId, $or: or },
+      { $set: { expiresAt: new Date(0) } },
+    );
   }
   return keys.size;
 }
@@ -459,20 +476,19 @@ async function sweepTenantRecordNba(organizationId, queue) {
 async function sweepRecordNba() {
   const Organization = require('../../../models/Organization');
   const { withWebhookTenantContext } = require('../../../utils/crmWebhookUtils');
-  const queue = require('./nbaQueueService');
   const tenants = await Organization.find({ isTenant: true, isActive: true }).select('_id').lean();
-  let enqueued = 0;
+  let invalidated = 0;
   let errors = 0;
   for (const tenant of tenants) {
     try {
-      const count = await withWebhookTenantContext(tenant._id, () => sweepTenantRecordNba(tenant._id, queue));
-      if (typeof count === 'number') enqueued += count;
+      const count = await withWebhookTenantContext(tenant._id, () => sweepTenantRecordNba(tenant._id));
+      if (typeof count === 'number') invalidated += count;
     } catch (err) {
       errors += 1;
       console.error(`[astraNba] sweep tenant ${tenant._id} failed:`, err.message);
     }
   }
-  return { tenants: tenants.length, enqueued, errors };
+  return { tenants: tenants.length, invalidated, errors };
 }
 
 module.exports = {
@@ -484,4 +500,5 @@ module.exports = {
   validateAiActions,
   filterByPermission,
   ruleCards,
+  cacheReusable,
 };

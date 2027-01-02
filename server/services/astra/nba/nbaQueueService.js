@@ -79,8 +79,8 @@ function runInline(jobId, payload, delayMs) {
 }
 
 /**
- * Debounced, de-duplicated refresh for one record. Safe to call from any write
- * path: never throws, never blocks.
+ * Debounced, de-duplicated refresh for one record. Safe to call from the Astra
+ * open path: never throws, never blocks.
  */
 function enqueueRecordNba({ organizationId, moduleKey, recordId, delayMs = NBA_DEBOUNCE_MS }) {
   const mk = String(moduleKey || '').trim().toLowerCase();

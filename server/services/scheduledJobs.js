@@ -923,7 +923,7 @@ function startScheduledJobs() {
     astraNbaSweepJob = scheduleLocked('7 * * * *', async () => {
       try {
         const result = await sweepRecordNba();
-        console.log(`[scheduledJobs] Astra NBA sweep: tenants=${result.tenants} enqueued=${result.enqueued} errors=${result.errors}`);
+        console.log(`[scheduledJobs] Astra NBA sweep: tenants=${result.tenants} invalidated=${result.invalidated} errors=${result.errors}`);
       } catch (err) {
         console.error('[scheduledJobs] Astra NBA sweep failed:', err.message);
       }

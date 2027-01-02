@@ -1,7 +1,9 @@
 const crypto = require('crypto');
+const { isValidObjectId } = require('mongoose');
 const AnalyticsReport = require('../models/AnalyticsReport');
 const AnalyticsReportView = require('../models/AnalyticsReportView');
 const AnalyticsDashboard = require('../models/AnalyticsDashboard');
+const ModuleDefinition = require('../models/ModuleDefinition');
 const { buildOrgPermissionContext } = require('../services/runtimePermissionResolver');
 const { runAnalyticsReportCore } = require('../services/analytics/analyticsExecutionService');
 const {
@@ -15,7 +17,199 @@ const {
 } = require('../services/analytics/analyticsReportAccessService');
 const { normalizeGroupFields } = require('../services/analytics/analyticsEngine');
 const { evaluateAlertsForView } = require('../services/analytics/analyticsAlertEvaluator');
-const { ANALYTICS_REPORT_VIEW_TYPES, ANALYTICS_CHART_TYPES } = require('../constants/analytics');
+const {
+  measureTotals,
+  kpiTrendMode,
+  weeklyTrendReport,
+  trendFromGroupedResult,
+  loadSnapshotTrends,
+} = require('../services/analytics/analyticsKpiTrendService');
+const { getPipelines, getStagesForPipeline } = require('../services/configRegistry');
+const {
+  ANALYTICS_REPORT_VIEW_TYPES,
+  ANALYTICS_CHART_TYPES,
+  ANALYTICS_VIEW_VARIANTS,
+  ANALYTICS_WIDGET_ACCENTS,
+  ANALYTICS_WIDGET_ICONS,
+  ANALYTICS_COMPARISON_PERIODS,
+  ANALYTICS_VALUE_FORMATS,
+  ANALYTICS_COLUMN_FORMATS,
+} = require('../constants/analytics');
+
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const ALLOWED_DISPLAY_KEYS = new Set([
+  'icon',
+  'accent',
+  'subtitle',
+  'comparisonPeriod',
+  'comparisonDateField',
+  'targetValue',
+  'prefix',
+  'suffix',
+  'gaugeStyle',
+  'rowDeltaMode',
+  'metricSwitcher',
+  'columnFormats',
+  'sections',
+  'valueFormat',
+  'messageTemplate',
+  'targetViewId',
+  'tabViewIds',
+  'dashboardDateField',
+]);
+const MAX_TAB_VIEWS = 4;
+const FIELD_KEY_PATTERN = /^[A-Za-z_][\w.]{0,63}$/;
+const ALLOWED_GAUGE_STYLES = new Set(['default', 'semicircle', 'segmented']);
+const ALLOWED_ROW_DELTA_MODES = new Set(['share', 'comparison']);
+const ALLOWED_COMPOSITE_SECTIONS = new Set(['kpi', 'chart', 'list']);
+
+function assertNoForbiddenKeys(obj) {
+  if (!obj || typeof obj !== 'object') return;
+  for (const key of Object.keys(obj)) {
+    if (FORBIDDEN_KEYS.has(key)) {
+      throw httpError(400, 'Invalid config key', 'INVALID_VIEW_CONFIG');
+    }
+  }
+}
+
+function sanitizeDisplayConfig(display) {
+  if (display === null || display === undefined) return null;
+  if (typeof display !== 'object' || Array.isArray(display)) {
+    throw httpError(400, 'Invalid display config', 'INVALID_VIEW_CONFIG');
+  }
+  assertNoForbiddenKeys(display);
+  const out = {};
+  for (const [key, raw] of Object.entries(display)) {
+    if (!ALLOWED_DISPLAY_KEYS.has(key)) {
+      throw httpError(400, `Unsupported display key: ${key}`, 'INVALID_VIEW_CONFIG');
+    }
+    if (raw === null || raw === undefined || raw === '') continue;
+    if (key === 'icon') {
+      if (typeof raw !== 'string' || !ANALYTICS_WIDGET_ICONS.includes(raw)) {
+        throw httpError(400, 'Invalid widget icon', 'INVALID_VIEW_CONFIG');
+      }
+      out.icon = raw;
+    } else if (key === 'accent') {
+      if (typeof raw !== 'string' || !ANALYTICS_WIDGET_ACCENTS.includes(raw)) {
+        throw httpError(400, 'Invalid widget accent', 'INVALID_VIEW_CONFIG');
+      }
+      out.accent = raw;
+    } else if (key === 'subtitle') {
+      if (typeof raw !== 'string' || raw.length > 120) {
+        throw httpError(400, 'Subtitle must be a string up to 120 chars', 'INVALID_VIEW_CONFIG');
+      }
+      out.subtitle = raw.trim();
+    } else if (key === 'prefix' || key === 'suffix') {
+      if (typeof raw !== 'string' || raw.length > 16) {
+        throw httpError(400, `${key} must be a string up to 16 chars`, 'INVALID_VIEW_CONFIG');
+      }
+      out[key] = raw.trim();
+    } else if (key === 'comparisonPeriod') {
+      if (typeof raw !== 'string' || !ANALYTICS_COMPARISON_PERIODS.includes(raw)) {
+        throw httpError(400, 'Invalid comparison period', 'INVALID_VIEW_CONFIG');
+      }
+      out.comparisonPeriod = raw;
+    } else if (key === 'comparisonDateField') {
+      if (typeof raw !== 'string' || !FIELD_KEY_PATTERN.test(raw)) {
+        throw httpError(400, 'Invalid comparison date field', 'INVALID_VIEW_CONFIG');
+      }
+      out.comparisonDateField = raw;
+    } else if (key === 'targetValue') {
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n <= 0) {
+        throw httpError(400, 'targetValue must be a positive number', 'INVALID_VIEW_CONFIG');
+      }
+      out.targetValue = n;
+    } else if (key === 'gaugeStyle') {
+      if (typeof raw !== 'string' || !ALLOWED_GAUGE_STYLES.has(raw)) {
+        throw httpError(400, 'Invalid gauge style', 'INVALID_VIEW_CONFIG');
+      }
+      out.gaugeStyle = raw;
+    } else if (key === 'rowDeltaMode') {
+      if (typeof raw !== 'string' || !ALLOWED_ROW_DELTA_MODES.has(raw)) {
+        throw httpError(400, 'Invalid rowDeltaMode', 'INVALID_VIEW_CONFIG');
+      }
+      out.rowDeltaMode = raw;
+    } else if (key === 'valueFormat') {
+      if (typeof raw !== 'string' || !ANALYTICS_VALUE_FORMATS.includes(raw)) {
+        throw httpError(400, 'Invalid value format', 'INVALID_VIEW_CONFIG');
+      }
+      out.valueFormat = raw;
+    } else if (key === 'messageTemplate') {
+      if (typeof raw !== 'string' || raw.length > 200) {
+        throw httpError(400, 'messageTemplate must be a string up to 200 chars', 'INVALID_VIEW_CONFIG');
+      }
+      out.messageTemplate = raw.trim();
+    } else if (key === 'targetViewId') {
+      if (typeof raw !== 'string' || !isValidObjectId(raw)) {
+        throw httpError(400, 'Invalid targetViewId', 'INVALID_VIEW_CONFIG');
+      }
+      out.targetViewId = raw;
+    } else if (key === 'tabViewIds') {
+      if (!Array.isArray(raw) || raw.length > MAX_TAB_VIEWS || raw.some((id) => typeof id !== 'string' || !isValidObjectId(id))) {
+        throw httpError(400, `tabViewIds must be up to ${MAX_TAB_VIEWS} view ids`, 'INVALID_VIEW_CONFIG');
+      }
+      out.tabViewIds = [...new Set(raw)];
+    } else if (key === 'dashboardDateField') {
+      if (typeof raw !== 'string' || (raw !== 'none' && !FIELD_KEY_PATTERN.test(raw))) {
+        throw httpError(400, 'Invalid dashboardDateField', 'INVALID_VIEW_CONFIG');
+      }
+      out.dashboardDateField = raw;
+    } else if (key === 'metricSwitcher') {
+      out.metricSwitcher = Boolean(raw);
+    } else if (key === 'columnFormats') {
+      if (typeof raw !== 'object' || Array.isArray(raw)) {
+        throw httpError(400, 'Invalid columnFormats', 'INVALID_VIEW_CONFIG');
+      }
+      assertNoForbiddenKeys(raw);
+      const formats = {};
+      for (const [col, fmt] of Object.entries(raw)) {
+        if (typeof col !== 'string' || col.length > 64) {
+          throw httpError(400, 'Invalid columnFormat key', 'INVALID_VIEW_CONFIG');
+        }
+        if (typeof fmt !== 'string' || !ANALYTICS_COLUMN_FORMATS.includes(fmt)) {
+          throw httpError(400, 'Invalid columnFormat value', 'INVALID_VIEW_CONFIG');
+        }
+        formats[col] = fmt;
+      }
+      out.columnFormats = formats;
+    } else if (key === 'sections') {
+      if (!Array.isArray(raw) || raw.length > 4) {
+        throw httpError(400, 'Invalid composite sections', 'INVALID_VIEW_CONFIG');
+      }
+      out.sections = raw.map((sec) => {
+        if (typeof sec !== 'string' || !ALLOWED_COMPOSITE_SECTIONS.has(sec)) {
+          throw httpError(400, 'Invalid composite section', 'INVALID_VIEW_CONFIG');
+        }
+        return sec;
+      });
+    }
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+function sanitizeViewConfig(config) {
+  if (config === null || config === undefined) return config;
+  if (typeof config !== 'object' || Array.isArray(config)) {
+    throw httpError(400, 'Invalid view config', 'INVALID_VIEW_CONFIG');
+  }
+  assertNoForbiddenKeys(config);
+  const out = { ...config };
+  if (out.chartType !== undefined && out.chartType !== null) {
+    if (typeof out.chartType !== 'string' || !ANALYTICS_CHART_TYPES.includes(out.chartType)) {
+      throw httpError(400, 'Invalid chart type', 'INVALID_CHART_TYPE');
+    }
+  }
+  if (out.variant !== undefined && out.variant !== null) {
+    if (typeof out.variant !== 'string' || !ANALYTICS_VIEW_VARIANTS.includes(out.variant)) {
+      throw httpError(400, 'Invalid view variant', 'INVALID_VIEW_VARIANT');
+    }
+  }
+  if (out.display !== undefined) {
+    out.display = sanitizeDisplayConfig(out.display);
+  }
+  return out;
+}
 
 const VIEW_EDITABLE_FIELDS = ['name', 'type', 'config', 'isDefault'];
 const TILE_DATA_CONCURRENCY = 4;
@@ -75,6 +269,9 @@ function pickViewFields(body = {}) {
   }
   if (out.type && !ANALYTICS_REPORT_VIEW_TYPES.includes(out.type)) {
     throw httpError(400, 'Invalid view type', 'INVALID_VIEW_TYPE');
+  }
+  if (out.config !== undefined) {
+    out.config = sanitizeViewConfig(out.config);
   }
   return out;
 }
@@ -240,6 +437,74 @@ async function runReport(req, res) {
   }
 }
 
+const COMPARISON_CURRENT_PERIOD = Object.freeze({
+  previous_week: 'this_week',
+  previous_month: 'this_month',
+  previous_quarter: 'this_quarter',
+  previous_year: 'this_year',
+});
+
+function comparisonWindows(view) {
+  const display = view?.config?.display;
+  const current = COMPARISON_CURRENT_PERIOD[display?.comparisonPeriod];
+  if (!current) return null;
+  const fieldKey = display.comparisonDateField || 'createdAt';
+  return {
+    current: { fieldKey, operator: 'in_period', value: current },
+    previous: { fieldKey, operator: 'in_period', value: display.comparisonPeriod },
+  };
+}
+
+/** `previous_period`: the dashboard range shifted back by its own length (needs both bounds). */
+function previousPeriodFilter(view, globalFilter) {
+  const display = view?.config?.display || {};
+  if (display.comparisonPeriod !== 'previous_period' || display.dashboardDateField === 'none') return null;
+  const children = globalFilter?.children || [];
+  const bound = (op) => children.find((c) => c?.operator === op && c.value && !Number.isNaN(Date.parse(c.value)));
+  const from = bound('gte');
+  const to = bound('lte');
+  if (!from || !to) return null;
+  const span = Date.parse(to.value) - Date.parse(from.value) + 1;
+  if (span <= 0) return null;
+  const shift = (c) =>
+    c === from || c === to ? { ...c, value: new Date(Date.parse(c.value) - span).toISOString() } : c;
+  return { ...globalFilter, children: children.map(shift) };
+}
+
+function computeDeltaPct(current, previous) {
+  if (!Number.isFinite(previous) || previous === 0) return null;
+  return Math.round(((current - previous) / Math.abs(previous)) * 1000) / 10;
+}
+
+function withComparison(view, result, previousResult) {
+  if (!previousResult) return result;
+  const measure = view.config?.measures?.[0] || '__count';
+  const dimension = view.config?.dimensions?.[0];
+  const current = measureTotals(result, measure, dimension);
+  const previous = measureTotals(previousResult, measure, dimension);
+  const byGroup = dimension
+    ? Object.fromEntries(
+        [...current.byGroup].map(([key, value]) => {
+          const prev = previous.byGroup.get(key) || 0;
+          return [key, { previousValue: prev, deltaPct: computeDeltaPct(value, prev) }];
+        })
+      )
+    : undefined;
+  return {
+    ...result,
+    meta: {
+      ...result.meta,
+      comparison: {
+        period: view.config.display.comparisonPeriod,
+        previousValue: previous.total,
+        currentValue: current.total,
+        deltaPct: computeDeltaPct(current.total, previous.total),
+        ...(byGroup ? { byGroup } : {}),
+      },
+    },
+  };
+}
+
 async function runView(req, res) {
   try {
     const view = await AnalyticsReportView.findOne({
@@ -250,7 +515,13 @@ async function runView(req, res) {
     if (!view) throw httpError(404, 'Widget not found', 'VIEW_NOT_FOUND');
     const report = await loadReport(req, view.reportId);
     await assertReportViewAccess(req.user, report, req.user.organizationId);
-    const result = await runAnalyticsReportCore(report, executionContext(req, req.body?.runtimeFilters));
+    const windows = comparisonWindows(view);
+    const runtimeFilters = req.body?.runtimeFilters;
+    const [rawResult, previousResult] = await Promise.all([
+      runAnalyticsReportCore(report, executionContext(req, andFilters(runtimeFilters, windows?.current))),
+      windows ? runAnalyticsReportCore(report, executionContext(req, andFilters(runtimeFilters, windows.previous))) : null,
+    ]);
+    const result = withComparison(view, rawResult, previousResult);
     evaluateAlertsForView({ organizationId: req.user.organizationId, view, result }).catch((err) =>
       console.error('[analyticsAlertEvaluator]', err)
     );
@@ -442,43 +713,104 @@ async function mapWithConcurrency(items, limit, fn) {
   return results;
 }
 
-/** Tiles sharing a report + filter run one query. Access is re-checked per report for `req.user`. */
+function remapFieldKey(node, from, to) {
+  if (!node || typeof node !== 'object') return node;
+  if (node.fieldKey) return node.fieldKey === from ? { ...node, fieldKey: to } : node;
+  return Array.isArray(node.children)
+    ? { ...node, children: node.children.map((child) => remapFieldKey(child, from, to)) }
+    : node;
+}
+
+/** Dashboard date range targets `createdAt`; a view may remap it to another date field or opt out. */
+function viewRuntimeFilters(view, globalFilter, override) {
+  const dateField = view?.config?.display?.dashboardDateField;
+  if (dateField === 'none') return andFilters(override);
+  const scoped = dateField && globalFilter ? remapFieldKey(globalFilter, 'createdAt', dateField) : globalFilter;
+  return andFilters(scoped, override);
+}
+
+function linkedViewIds(view) {
+  const display = view?.config?.display || {};
+  return [display.targetViewId, ...(display.tabViewIds || [])].filter(Boolean).map(String);
+}
+
+/**
+ * Tiles (and their target/tab views) sharing a report + filter run one query.
+ * Access is re-checked per report for `req.user`.
+ */
 async function computeTileData(req, dashboard, globalFilter) {
   const tiles = dashboard.tiles || [];
   const organizationId = req.user.organizationId;
-  const views = await AnalyticsReportView.find({
-    _id: { $in: tiles.map((t) => t.viewId) },
-    organizationId,
-    deletedAt: null,
-  }).lean();
+  const findViews = (ids) =>
+    AnalyticsReportView.find({ _id: { $in: ids }, organizationId, deletedAt: null }).lean();
+
+  const views = await findViews(tiles.map((t) => t.viewId));
   const viewById = new Map(views.map((v) => [String(v._id), v]));
+  const linkedIds = [...new Set(views.flatMap(linkedViewIds))].filter((id) => !viewById.has(id));
+  if (linkedIds.length) {
+    for (const v of await findViews(linkedIds)) viewById.set(String(v._id), v);
+  }
   const reports = await AnalyticsReport.find({
-    _id: { $in: [...new Set(views.map((v) => String(v.reportId)))] },
+    _id: { $in: [...new Set([...viewById.values()].map((v) => String(v.reportId)))] },
     organizationId,
     status: { $ne: 'archived' },
   }).lean();
   const reportById = new Map(reports.map((r) => [String(r._id), r]));
 
-  const jobs = new Map();
-  const tileJobKey = new Map();
-  const tileState = new Map();
+  const accessByReport = new Map();
+  const canAccess = (report) => {
+    const id = String(report._id);
+    if (!accessByReport.has(id)) accessByReport.set(id, canViewReport(req.user, report, organizationId));
+    return accessByReport.get(id);
+  };
 
-  for (const tile of tiles) {
-    const tileId = String(tile._id);
-    const view = viewById.get(String(tile.viewId));
-    const report = view && reportById.get(String(view.reportId));
-    if (!report) {
-      tileState.set(tileId, { status: 'removed' });
-      continue;
-    }
-    if (!(await canViewReport(req.user, report, organizationId))) {
-      tileState.set(tileId, { status: 'no_access' });
-      continue;
-    }
-    const runtimeFilters = andFilters(globalFilter, tile.filterOverride);
-    const key = `${report._id}:${filterHash(runtimeFilters)}`;
+  const jobs = new Map();
+  const enqueue = (report, runtimeFilters, variant = '') => {
+    const key = `${report._id}:${variant}:${filterHash(runtimeFilters)}`;
     if (!jobs.has(key)) jobs.set(key, { report, runtimeFilters });
-    tileJobKey.set(tileId, key);
+    return key;
+  };
+  const snapshotTrendViewIds = [];
+  const plan = async (view, runtimeFilters, withTrend = false, previousRuntimeFilters = null) => {
+    const report = view && reportById.get(String(view.reportId));
+    if (!report) return { status: 'removed' };
+    if (!(await canAccess(report))) return { status: 'no_access' };
+    const windows = comparisonWindows(view);
+    const trend = withTrend ? kpiTrendMode(view) : null;
+    if (trend?.mode === 'snapshot') snapshotTrendViewIds.push(view._id);
+    return {
+      current: enqueue(report, andFilters(runtimeFilters, windows?.current)),
+      previous: previousRuntimeFilters
+        ? enqueue(report, previousRuntimeFilters)
+        : windows ? enqueue(report, andFilters(runtimeFilters, windows.previous)) : null,
+      trend: trend?.mode === 'live'
+        ? { key: enqueue(weeklyTrendReport(report, trend.dateField), runtimeFilters, `trend:${trend.dateField}`), dateField: trend.dateField }
+        : null,
+    };
+  };
+
+  const tilePlans = [];
+  for (const tile of tiles) {
+    const view = viewById.get(String(tile.viewId));
+    const display = view?.config?.display || {};
+    const targetView = display.targetViewId ? viewById.get(String(display.targetViewId)) : null;
+    const tabViews = (display.tabViewIds || []).map((id) => viewById.get(String(id))).filter(Boolean);
+    const previousGlobal = previousPeriodFilter(view, globalFilter);
+    tilePlans.push({
+      main: await plan(
+        view,
+        viewRuntimeFilters(view, globalFilter, tile.filterOverride),
+        !tabViews.length,
+        previousGlobal ? viewRuntimeFilters(view, previousGlobal, tile.filterOverride) : null
+      ),
+      target: targetView ? await plan(targetView, viewRuntimeFilters(targetView, globalFilter, null)) : null,
+      tabs: await Promise.all(
+        tabViews.map(async (tabView) => ({
+          view: tabView,
+          plan: await plan(tabView, viewRuntimeFilters(tabView, globalFilter, tile.filterOverride)),
+        }))
+      ),
+    });
   }
 
   const entries = [...jobs.entries()];
@@ -490,25 +822,88 @@ async function computeTileData(req, dashboard, globalFilter) {
     }
   });
   const outcomeByKey = new Map(entries.map(([key], i) => [key, outcomes[i]]));
+  const snapshotTrends = await loadSnapshotTrends(organizationId, snapshotTrendViewIds);
+  let stageRankPromise = null;
+  const stageRank = () => {
+    if (!stageRankPromise) {
+      stageRankPromise = (async () => {
+        const rank = new Map();
+        for (const pipeline of await getPipelines()) {
+          for (const stage of await getStagesForPipeline(pipeline.key)) {
+            const value = String(stage.sourceStatusValue ?? '');
+            if (value && !rank.has(value)) rank.set(value, rank.size);
+          }
+        }
+        if (!rank.size) {
+          const dealsModule = await ModuleDefinition.findOne({ organizationId, key: 'deals' }).select('fields').lean();
+          const stageField = (dealsModule?.fields || []).find((field) => field.key === 'stage');
+          for (const option of stageField?.options || []) {
+            const value = String(option?.value ?? '');
+            if (value && !rank.has(value)) rank.set(value, rank.size);
+          }
+        }
+        return rank;
+      })();
+    }
+    return stageRankPromise;
+  };
+  const orderStageRows = async (view, result) => {
+    const report = reportById.get(String(view.reportId));
+    if (report?.primaryModule !== 'deals' || view.config?.dimensions?.[0] !== 'stage') return result;
+    const rank = await stageRank();
+    if (!rank.size) return result;
+    const position = (row) => rank.get(String(row.stage ?? '')) ?? Number.MAX_SAFE_INTEGER;
+    return { ...result, rows: [...(result.rows || [])].sort((a, b) => position(a) - position(b)) };
+  };
+  const trendFor = (view, viewPlan) => {
+    if (viewPlan.trend) {
+      const outcome = outcomeByKey.get(viewPlan.trend.key);
+      const measure = view.config?.measures?.[0] || '__count';
+      return outcome?.ok ? trendFromGroupedResult(outcome.result, viewPlan.trend.dateField, measure) : null;
+    }
+    return kpiTrendMode(view)?.mode === 'snapshot' ? snapshotTrends.get(String(view._id)) || [] : null;
+  };
 
-  return tiles.map((tile) => {
-    const tileId = String(tile._id);
+  const resolve = (view, viewPlan) => {
+    if (viewPlan.status) return { status: viewPlan.status };
+    const outcome = outcomeByKey.get(viewPlan.current);
+    if (!outcome.ok) return { status: outcome.status, message: outcome.message };
+    const previous = viewPlan.previous ? outcomeByKey.get(viewPlan.previous) : null;
+    return { status: 'ok', result: withComparison(view, outcome.result, previous?.ok ? previous.result : null) };
+  };
+
+  return Promise.all(tiles.map(async (tile, index) => {
     const view = viewById.get(String(tile.viewId)) || null;
     const report = view ? reportById.get(String(view.reportId)) : null;
-    const state = tileState.get(tileId);
+    const { main, target, tabs } = tilePlans[index];
     const base = {
-      tileId,
+      tileId: String(tile._id),
       view,
       report: report ? { _id: report._id, name: report.name, primaryModule: report.primaryModule, appKey: report.appKey } : null,
     };
-    if (state) return { ...base, ...state };
-    const outcome = outcomeByKey.get(tileJobKey.get(tileId));
-    if (!outcome.ok) return { ...base, status: outcome.status, message: outcome.message };
-    evaluateAlertsForView({ organizationId, view, result: outcome.result }).catch((err) =>
+    const resolved = resolve(view, main);
+    if (resolved.status !== 'ok') return { ...base, ...resolved };
+
+    let { result } = resolved;
+    const targetView = target && viewById.get(String(view.config.display.targetViewId));
+    const targetResolved = target ? resolve(targetView, target) : null;
+    if (targetResolved?.status === 'ok') {
+      const measure = targetView.config?.measures?.[0] || '__count';
+      result = { ...result, meta: { ...result.meta, target: measureTotals(targetResolved.result, measure).total } };
+    }
+    const trend = tabs.length ? null : trendFor(view, main);
+    if (trend) result = { ...result, meta: { ...result.meta, trend } };
+    result = await orderStageRows(view, result);
+    evaluateAlertsForView({ organizationId, view, result }).catch((err) =>
       console.error('[analyticsAlertEvaluator]', err)
     );
-    return { ...base, status: 'ok', result: outcome.result };
-  });
+    return {
+      ...base,
+      status: 'ok',
+      result,
+      ...(tabs.length ? { tabs: tabs.map((tab) => ({ view: tab.view, ...resolve(tab.view, tab.plan) })) } : {}),
+    };
+  }));
 }
 
 async function getDashboardData(req, res) {
@@ -570,4 +965,5 @@ module.exports = {
   computeTileData,
   buildDateRangeRuntimeFilters,
   duplicateToMine,
+  sanitizeViewConfig,
 };

@@ -431,6 +431,46 @@
     "message": "Lock structure",
     "description": "Lock action"
   },
+  "detailEdit": {
+    "message": "Edit",
+    "description": "Edit target action"
+  },
+  "detailEditTitle": {
+    "message": "Edit target",
+    "description": "Edit target modal title"
+  },
+  "detailEditName": {
+    "message": "Name",
+    "description": "Target name field"
+  },
+  "detailEditDescription": {
+    "message": "Description",
+    "description": "Target description field"
+  },
+  "detailEditTargetValue": {
+    "message": "Goal",
+    "description": "Target value field"
+  },
+  "detailEditPeriodStart": {
+    "message": "Start date",
+    "description": "Period start field"
+  },
+  "detailEditPeriodEnd": {
+    "message": "End date",
+    "description": "Period end field"
+  },
+  "detailEditCancel": {
+    "message": "Cancel",
+    "description": "Cancel edit"
+  },
+  "detailEditSave": {
+    "message": "Save changes",
+    "description": "Save target changes"
+  },
+  "detailEditSaving": {
+    "message": "Saving…",
+    "description": "Saving target changes"
+  },
   "detailPartialData": {
     "message": "Some apps are off — data may be incomplete.",
     "description": "Warning"

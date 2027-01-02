@@ -59,11 +59,19 @@ function filtersMatch(rule, state) {
   });
 }
 
-function buildIdempotencyKey(targetId, recordId, ruleId, direction, version) {
+/** `seq` > 0 lets a record re-enter after a reversal (won → reopened → won) without colliding. */
+function buildIdempotencyKey(targetId, recordId, ruleId, direction, version, seq = 0) {
   return crypto
     .createHash('sha256')
-    .update(`${targetId}:${recordId}:${ruleId}:${direction}:${version}`)
+    .update(`${targetId}:${recordId}:${ruleId}:${direction}:${version}${seq ? `:${seq}` : ''}`)
     .digest('hex');
+}
+
+async function recordLedgerState(targetId, recordId, ruleId) {
+  const rows = await TargetContributionLedger.find({ targetId, sourceRecordId: String(recordId), ruleId })
+    .select('amount')
+    .lean();
+  return { count: rows.length, net: rows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0) };
 }
 
 async function loadRecordState(event) {
@@ -119,12 +127,16 @@ function resolveMetricAmount(rule, state) {
   return (Number.isFinite(n) ? n : 0) * (rule.weight || 1);
 }
 
+/**
+ * `kind: 'transition'` enters/leaves the credited state; `kind: 'adjust'` is an amount change
+ * while credited. The processor reconciles both against the record's net ledger balance.
+ */
 function shouldCredit(event, rule, previousState, currentState) {
   if (rule.moduleKey === 'deals' && event.eventType === 'deal.deal.won' && isDealWonState(currentState)) {
-    return { direction: 'credit', amount: resolveMetricAmount(rule, currentState) };
+    return { direction: 'credit', kind: 'transition', amount: resolveMetricAmount(rule, currentState) };
   }
   if (rule.moduleKey === 'deals' && event.eventType === 'deal.deal.lost' && isDealLostState(currentState)) {
-    return { direction: 'debit', amount: resolveMetricAmount(rule, previousState || currentState) };
+    return { direction: 'debit', kind: 'transition', amount: resolveMetricAmount(rule, previousState || currentState) };
   }
 
   const prevMatch = filtersMatch(rule, previousState || {});
@@ -136,24 +148,21 @@ function shouldCredit(event, rule, previousState, currentState) {
       const currAmt = resolveMetricAmount(rule, currentState);
       const delta = currAmt - prevAmt;
       if (delta === 0) return null;
-      return { direction: delta > 0 ? 'credit' : 'debit', amount: Math.abs(delta) };
+      return { direction: delta > 0 ? 'credit' : 'debit', kind: 'adjust', amount: Math.abs(delta) };
     }
   }
 
-  if (currMatch && !prevMatch) return { direction: 'credit', amount: resolveMetricAmount(rule, currentState) };
+  if (currMatch && !prevMatch) return { direction: 'credit', kind: 'transition', amount: resolveMetricAmount(rule, currentState) };
   if (prevMatch && !currMatch) {
-    if (rule.moduleKey === 'deals') {
-      if (isDealWonState(currentState)) return null;
-      if (!isDealLostState(currentState)) return null;
-    }
-    return { direction: 'debit', amount: resolveMetricAmount(rule, previousState) };
+    if (rule.moduleKey === 'deals' && isDealWonState(currentState)) return null;
+    return { direction: 'debit', kind: 'transition', amount: resolveMetricAmount(rule, previousState) };
   }
   if (currMatch && prevMatch && event.eventType?.includes('updated')) {
     const prevAmt = resolveMetricAmount(rule, previousState);
     const currAmt = resolveMetricAmount(rule, currentState);
     const delta = currAmt - prevAmt;
     if (delta === 0) return null;
-    return { direction: delta > 0 ? 'credit' : 'debit', amount: Math.abs(delta) };
+    return { direction: delta > 0 ? 'credit' : 'debit', kind: 'adjust', amount: Math.abs(delta) };
   }
   return null;
 }
@@ -248,42 +257,60 @@ async function processDomainEventForTargets(event) {
       const attributedUserId = resolveAttribution(rule, currentState);
       if (!(await targetAcceptsAttribution(target, attributedUserId))) continue;
 
+      const ledger = await recordLedgerState(target._id, event.entityId, rule.id);
+      if (
+        event.eventId &&
+        (await TargetContributionLedger.exists({ targetId: target._id, ruleId: rule.id, 'metadata.eventId': event.eventId }))
+      ) {
+        continue;
+      }
+      let amount = decision.amount;
+      if (decision.kind === 'transition') {
+        if (decision.direction === 'credit' && ledger.net > 0) continue;
+        if (decision.direction === 'debit') {
+          if (ledger.net <= 0) continue;
+          amount = ledger.net;
+        }
+      } else if (ledger.net <= 0) {
+        continue;
+      }
+
       const version = target.currentVersionNumber || 1;
       const idempotencyKey = buildIdempotencyKey(
         target._id.toString(),
         String(event.entityId),
         rule.id,
         decision.direction,
-        version
+        version,
+        ledger.count
       );
 
-      const existing = await TargetContributionLedger.findOne({
-        targetId: target._id,
-        idempotencyKey
-      }).lean();
-      if (existing) continue;
+      const signedAmount = decision.direction === 'debit' ? -amount : amount;
 
-      const signedAmount = decision.direction === 'debit' ? -decision.amount : decision.amount;
-
-      await TargetContributionLedger.create({
-        organizationId: target.organizationId,
-        targetId: target._id,
-        ruleId: rule.id,
-        idempotencyKey,
-        direction: decision.direction,
-        amount: signedAmount,
-        sourceAppKey: rule.appKey,
-        sourceModuleKey: rule.moduleKey,
-        sourceRecordId: String(event.entityId),
-        sourceEventType: event.eventType,
-        attributedUserId,
-        occurredAt: event.occurredAt
-          ? new Date(event.occurredAt)
-          : event.timestamp
-            ? new Date(event.timestamp)
-            : new Date(),
-        metadata: { eventId: event.eventId }
-      });
+      try {
+        await TargetContributionLedger.create({
+          organizationId: target.organizationId,
+          targetId: target._id,
+          ruleId: rule.id,
+          idempotencyKey,
+          direction: decision.direction,
+          amount: signedAmount,
+          sourceAppKey: rule.appKey,
+          sourceModuleKey: rule.moduleKey,
+          sourceRecordId: String(event.entityId),
+          sourceEventType: event.eventType,
+          attributedUserId,
+          occurredAt: event.occurredAt
+            ? new Date(event.occurredAt)
+            : event.timestamp
+              ? new Date(event.timestamp)
+              : new Date(),
+          metadata: { eventId: event.eventId }
+        });
+      } catch (err) {
+        if (err?.code === 11000) continue;
+        throw err;
+      }
 
       await applyContributionToTarget(target._id, signedAmount, attributedUserId);
       processed += 1;
@@ -299,16 +326,19 @@ async function purgeInvalidDealDebitsForTarget(targetId) {
     direction: 'debit',
     sourceModuleKey: 'deals'
   })
-    .select('_id sourceRecordId')
+    .select('_id sourceRecordId ruleId')
     .lean();
 
   let removed = 0;
   for (const row of debits) {
     if (!row.sourceRecordId) continue;
-    const deal = await Deal.findById(row.sourceRecordId)
-      .select('stage status derivedStatus')
-      .lean();
-    if (deal && isDealWonState(deal)) {
+    const hasCredit = await TargetContributionLedger.exists({
+      targetId,
+      sourceRecordId: row.sourceRecordId,
+      ruleId: row.ruleId,
+      direction: 'credit'
+    });
+    if (!hasCredit) {
       await TargetContributionLedger.deleteOne({ _id: row._id });
       removed += 1;
     }
@@ -358,42 +388,47 @@ async function backfillDealContributionsForTarget(target) {
       amount: deal.amount,
       assignedTo: deal.assignedTo
     };
+    if (!isDealWonState(dealState)) continue;
 
     for (const rule of rules) {
       const attributedUserId = resolveAttribution(rule, dealState);
       if (!(await targetAcceptsAttribution(target, attributedUserId))) continue;
+
+      const ledger = await recordLedgerState(target._id, deal._id, rule.id);
+      if (ledger.net > 0) continue;
+
+      const amount = resolveMetricAmount(rule, dealState);
+      if (!amount) continue;
 
       const idempotencyKey = buildIdempotencyKey(
         target._id.toString(),
         String(deal._id),
         rule.id,
         'credit',
-        version
+        version,
+        ledger.count
       );
-      const existing = await TargetContributionLedger.findOne({
-        targetId: target._id,
-        idempotencyKey
-      }).lean();
-      if (existing) continue;
 
-      const amount = resolveMetricAmount(rule, dealState);
-      if (!amount) continue;
-
-      await TargetContributionLedger.create({
-        organizationId: target.organizationId,
-        targetId: target._id,
-        ruleId: rule.id,
-        idempotencyKey,
-        direction: 'credit',
-        amount,
-        sourceAppKey: rule.appKey,
-        sourceModuleKey: rule.moduleKey,
-        sourceRecordId: String(deal._id),
-        sourceEventType: 'target.backfill',
-        attributedUserId,
-        occurredAt: deal.actualCloseDate || deal.updatedAt || new Date(),
-        metadata: { backfill: true }
-      });
+      try {
+        await TargetContributionLedger.create({
+          organizationId: target.organizationId,
+          targetId: target._id,
+          ruleId: rule.id,
+          idempotencyKey,
+          direction: 'credit',
+          amount,
+          sourceAppKey: rule.appKey,
+          sourceModuleKey: rule.moduleKey,
+          sourceRecordId: String(deal._id),
+          sourceEventType: 'target.backfill',
+          attributedUserId,
+          occurredAt: deal.actualCloseDate || deal.updatedAt || new Date(),
+          metadata: { backfill: true }
+        });
+      } catch (err) {
+        if (err?.code === 11000) continue;
+        throw err;
+      }
       created += 1;
     }
   }
