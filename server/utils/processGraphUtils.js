@@ -155,17 +155,10 @@ function resolveGraphStartNodeId(processData) {
   const edges = processData.edges || [];
   const triggerType = processData.trigger?.type || 'manual';
 
-  if (triggerType === 'domain_event') {
-    return nodes.find((n) => n.type === 'trigger')?.id || null;
-  }
-
-  if (triggerType === 'webhook') {
-    const trigger = nodes.find((n) => n.type === 'trigger');
-    if (trigger) {
-      const out = edges.find((e) => e.fromNodeId === trigger.id);
-      return out?.toNodeId || trigger.id;
-    }
-  }
+  // The trigger node is the graph root whenever it is wired, whatever the trigger type
+  const trigger = nodes.find((n) => n.type === 'trigger');
+  if (triggerType === 'domain_event') return trigger?.id || null;
+  if (trigger && edges.some((e) => e.fromNodeId === trigger.id)) return trigger.id;
 
   const sorted = [...nodes].sort((a, b) => {
     if (a.order != null && b.order != null) return a.order - b.order;

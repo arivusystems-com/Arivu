@@ -447,7 +447,7 @@
                               :selected="item.selected"
                               :selection-active="false"
                             >
-                              {{ resolveValue(item.row, column) }}
+                              {{ resolveCellText(item.row, column) }}
                             </slot>
                           </slot>
                         </div>
@@ -484,7 +484,7 @@
                             :selection-active="isMobileCardLayout && isMobileSelectMode"
                             :on-toggle-select="() => toggleRowSelection(item.row)"
                           >
-                            {{ resolveValue(item.row, column) }}
+                            {{ resolveCellText(item.row, column) }}
                           </slot>
                         </slot>
                       </div>
@@ -496,7 +496,7 @@
                           :value="resolveValue(item.row, column)"
                         >
                           <slot name="cell" :column="column" :row="item.row" :value="resolveValue(item.row, column)">
-                            {{ resolveValue(item.row, column) }}
+                            {{ resolveCellText(item.row, column) }}
                           </slot>
                         </slot>
                       </div>
@@ -2298,7 +2298,16 @@ const resolveValue = (row: RowData, column: ColumnDef) => {
   const raw = row?.[key]
   if (raw === null || raw === undefined || raw === '') return ''
   const col = typeof column === 'object' ? column : null
+  if (String(col?.dataType || '').toLowerCase() === 'currency') return String(raw)
   return formatRawValueForDisplay(raw, col ?? undefined)
+}
+
+/** Default cell text. Slots keep the plain number from resolveValue because they format it themselves. */
+const resolveCellText = (row: RowData, column: ColumnDef) => {
+  if (typeof column !== 'object' || !column.key || String(column.dataType || '').toLowerCase() !== 'currency') {
+    return resolveValue(row, column)
+  }
+  return formatRawValueForDisplay(row?.[column.key], column, row)
 }
 
 const onSelectionCellClick = (row: RowData, event: MouseEvent) => {

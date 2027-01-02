@@ -265,7 +265,9 @@ export function getSchedulePresetOptions(t) {
     { value: 'hourly', label: t('process.designerScheduleHourly') },
     { value: 'daily', label: t('process.designerScheduleDaily') },
     { value: 'weekly', label: t('process.designerScheduleWeekly') },
-    { value: 'monthly', label: t('process.designerScheduleMonthly') }
+    { value: 'monthly', label: t('process.designerScheduleMonthly') },
+    { value: 'yearly', label: t('process.designerScheduleYearly') },
+    { value: 'once', label: t('process.designerScheduleOnce') }
   ];
 }
 
@@ -553,10 +555,36 @@ export function resolveScheduleFromProcess(process) {
     preset: s?.preset || 'daily',
     hour: s?.hour ?? 9,
     minute: s?.minute ?? 0,
-    dayOfWeek: s?.dayOfWeek ?? 1,
-    dayOfMonth: s?.dayOfMonth ?? 1,
+    ...scheduleRecurrence(s),
+    completedAt: process?.status === 'active' ? s?.completedAt || null : null,
     timezone: s?.timezone || browserTz || 'UTC'
   };
+}
+
+function tomorrowIsoDate() {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Day/date selections, upgrading the legacy single dayOfWeek / dayOfMonth values. */
+export function scheduleRecurrence(schedule) {
+  return {
+    daysOfWeek: (schedule?.daysOfWeek ?? [schedule?.dayOfWeek ?? 1]).map(Number),
+    daysOfMonth: (schedule?.daysOfMonth ?? [schedule?.dayOfMonth ?? 1]).map(Number),
+    dates: schedule?.dates?.length
+      ? schedule.dates.map((d) => ({ month: Number(d.month), day: Number(d.day) }))
+      : [{ month: 1, day: 1 }],
+    date: schedule?.date || tomorrowIsoDate()
+  };
+}
+
+export function formatMonthDay({ month, day }, locale) {
+  // 2000 is a leap year, so 29 February formats correctly
+  return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).format(
+    new Date(2000, month - 1, day)
+  );
 }
 
 export function defaultCoreTriggerForModule() {
@@ -585,8 +613,8 @@ function buildScheduleConfig(schedule) {
     frequency: schedule?.preset || 'daily',
     hour: Number(schedule?.hour ?? 9),
     minute: Number(schedule?.minute ?? 0),
-    dayOfWeek: Number(schedule?.dayOfWeek ?? 1),
-    dayOfMonth: Number(schedule?.dayOfMonth ?? 1),
+    ...scheduleRecurrence(schedule),
+    ...(schedule?.completedAt ? { completedAt: schedule.completedAt } : {}),
     timezone: schedule?.timezone || browserTz || 'UTC'
   };
 }
@@ -698,14 +726,25 @@ function scheduleSummarySentence(schedule, t) {
   const preset = schedule?.preset || 'daily';
   if (preset === 'hourly') return t('process.designerScopeScheduleHourly');
   const time = formatClockTime(schedule?.hour, schedule?.minute);
+  const { daysOfWeek, daysOfMonth, dates, date } = scheduleRecurrence(schedule);
   if (preset === 'weekly') {
-    return t('process.designerScopeScheduleWeekly', { time });
+    const labels = getScheduleDayOfWeekOptions(t);
+    const days = [...daysOfWeek].sort((a, b) => a - b).map((d) => labels[d]?.label).join(', ');
+    return t('process.designerScopeScheduleWeekly', { days, time });
   }
   if (preset === 'monthly') {
-    return t('process.designerScopeScheduleMonthly', {
-      day: schedule?.dayOfMonth ?? 1,
-      time
-    });
+    const days = [...daysOfMonth].sort((a, b) => a - b).join(', ');
+    return t('process.designerScopeScheduleMonthly', { days, time });
+  }
+  if (preset === 'yearly') {
+    const list = dates.map((d) => formatMonthDay(d)).join(', ');
+    return t('process.designerScopeScheduleYearly', { dates: list, time });
+  }
+  if (preset === 'once') {
+    const key = schedule?.completedAt
+      ? 'process.designerScopeScheduleOnceCompleted'
+      : 'process.designerScopeScheduleOnce';
+    return t(key, { date, time });
   }
   return t('process.designerScopeScheduleDaily', { time });
 }

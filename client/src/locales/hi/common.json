@@ -2377,7 +2377,7 @@
     "description": "Module list empty state description"
   },
   "listEmptyNoMatchFilters": {
-    "message": "आपके फ़िल्टर से कोई {module} मेल नहीं खाता",
+    "message": "कोई मिलता-जुलता परिणाम नहीं",
     "description": "List empty title when filters are active"
   },
   "listEmptyNoMatchSearchAndFilters": {
@@ -2389,7 +2389,7 @@
     "description": "List empty message when search is active"
   },
   "listEmptyNoMatchFiltersOnly": {
-    "message": "आपके फ़िल्टर से कोई {module} मेल नहीं खाता। अधिक परिणाम देखने के लिए फ़िल्टर समायोजित या साफ़ करें।",
+    "message": "आपके फ़िल्टर से कोई परिणाम मेल नहीं खाता। अधिक देखने के लिए फ़िल्टर समायोजित या साफ़ करें।",
     "description": "List empty message when only filters are active"
   },
   "listClearSearchAndFilters": {

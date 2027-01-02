@@ -44,13 +44,13 @@ router.use(checkTrialStatus);
 router.use(checkFeatureAccess('items'));
 
 // Statistics route (must come before /:id routes)
-router.get('/statistics', checkPermission('items', 'view'), getItemStatistics);
+router.get('/statistics', filterByOwnership('items'), checkPermission('items', 'view'), getItemStatistics);
 
 // Low stock route (must come before /:id routes)
-router.get('/low-stock', checkPermission('items', 'view'), getLowStockItems);
+router.get('/low-stock', filterByOwnership('items'), checkPermission('items', 'view'), getLowStockItems);
 
 // Items by type route (must come before /:id routes)
-router.get('/type/:type', checkPermission('items', 'view'), getItemsByType);
+router.get('/type/:type', filterByOwnership('items'), checkPermission('items', 'view'), getItemsByType);
 
 router.get('/meta', filterByOwnership('items'), checkPermission('items', 'view'), getItemsListMeta);
 

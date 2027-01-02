@@ -5,6 +5,14 @@ const { startOfDay, endOfDay, addCalendar, formatDate } = require('../utils/time
 const People = require('../models/People');
 const Deal = require('../models/Deal');
 const Organization = require('../models/Organization');
+const { populateTaskRelatedNames } = require('../services/taskRelatedNames');
+const { getTaskRelatedTypes } = require('../services/taskRelatedTypesService');
+const {
+  toTaskResponse,
+  snapshotRelatedTo,
+  formatRelatedToLabel,
+  presentRelatedToLogs
+} = require('../services/taskRelatedPresenter');
 const mongoose = require('mongoose');
 const { persistMulterUpload } = require('../middleware/uploadMiddleware');
 const { emitNotification } = require('../services/notificationEngine');
@@ -86,66 +94,6 @@ const measureTaskSummaryQuery = async (name, query) => {
     duration: performance.now() - start
   };
 };
-
-/** Map relatedTo.type to model and display field(s) for population */
-const RELATED_TO_MODEL_MAP = {
-  contact: { model: People, displayFields: ['first_name', 'last_name'] },
-  deal: { model: Deal, displayFields: ['name'] },
-  organization: { model: Organization, displayFields: ['name'] },
-  project: null // No Project model; skip
-};
-
-/**
- * Populate relatedTo.name for tasks so list/kanban can display record names.
- * Fetches related records by type and attaches display name to each task.relatedTo.
- * @param {Array} tasks - Task documents (mongoose docs or plain objects)
- */
-async function populateRelatedToNames(tasks) {
-  if (!tasks || tasks.length === 0) return;
-  const idsByType = { contact: [], deal: [], organization: [], project: [] };
-  for (const task of tasks) {
-    const rt = task?.relatedTo;
-    if (!rt || rt.type === 'none' || !rt.id) continue;
-    const type = String(rt.type || '').toLowerCase();
-    const id = rt.id && typeof rt.id === 'object' ? rt.id._id : rt.id;
-    if (id && idsByType[type]) idsByType[type].push(id);
-  }
-  const idToName = new Map();
-  for (const [type, ids] of Object.entries(idsByType)) {
-    if (ids.length === 0) continue;
-    const config = RELATED_TO_MODEL_MAP[type];
-    if (!config?.model) continue;
-    const uniqueIds = [...new Set(ids.map((id) => String(id)))].filter(Boolean);
-    if (uniqueIds.length === 0) continue;
-    const select = config.displayFields.join(' ');
-    const docs = await config.model
-      .find({ _id: { $in: uniqueIds } })
-      .select(select)
-      .lean();
-    for (const doc of docs) {
-      const id = doc._id?.toString?.() || doc._id;
-      let name = '';
-      if (config.displayFields.includes('first_name') || config.displayFields.includes('last_name')) {
-        const first = doc.first_name || '';
-        const last = doc.last_name || '';
-        name = `${first} ${last}`.trim() || doc.name || doc.title || '';
-      } else {
-        name = doc.name || doc.title || '';
-      }
-      if (name) idToName.set(id, name);
-    }
-  }
-  for (const task of tasks) {
-    const rt = task.relatedTo;
-    if (!rt || rt.type === 'none' || !rt.id) continue;
-    const id = rt.id && typeof rt.id === 'object' ? rt.id._id : rt.id;
-    const idStr = id?.toString?.() || id;
-    const name = idToName.get(idStr);
-    if (name) {
-      task.relatedTo = { type: rt.type, id: rt.id, name };
-    }
-  }
-}
 
 const normalizeTaskComparableValue = (value) => {
   if (value === undefined || value === null) return null;
@@ -330,6 +278,8 @@ const createTask = async (req, res) => {
 
     const { extractCustomFields, flattenCustomFieldsForResponse } = require('../utils/customFieldsExtractor');
     const { customFieldsSet } = extractCustomFields(req.body, Task);
+    // relatedTo is a nested schema field; the extractor mistakes it for a custom one.
+    delete customFieldsSet.relatedTo;
 
     const taskPayload = {
       organizationId: req.user.organizationId,
@@ -465,7 +415,7 @@ const createTask = async (req, res) => {
 
     res.status(201).json({
       success: true,
-      data: flattenCustomFieldsForResponse(populatedTask)
+      data: await toTaskResponse(populatedTask, req.user.organizationId)
     });
   } catch (error) {
     console.error('Create task error:', error);
@@ -573,7 +523,7 @@ const getTasks = async (req, res) => {
 
     // Populate relatedTo names for list/kanban display
     try {
-      await populateRelatedToNames(tasks);
+      await populateTaskRelatedNames(tasks, req.user.organizationId);
     } catch (err) {
       console.error('[getTasks] populateRelatedToNames error:', err);
     }
@@ -714,7 +664,7 @@ const getTaskById = async (req, res) => {
     const { flattenCustomFieldsForResponse } = require('../utils/customFieldsExtractor');
     res.status(200).json({
       success: true,
-      data: flattenCustomFieldsForResponse(task)
+      data: await toTaskResponse(task, req.user.organizationId)
     });
   } catch (error) {
     console.error('Get task error:', error);
@@ -844,7 +794,7 @@ const updateTask = async (req, res) => {
       const { flattenCustomFieldsForResponse } = require('../utils/customFieldsExtractor');
       return res.status(200).json({
         success: true,
-        data: flattenCustomFieldsForResponse(task)
+        data: await toTaskResponse(task, req.user.organizationId)
       });
     }
 
@@ -869,7 +819,7 @@ const updateTask = async (req, res) => {
     // Update fields and build field-level change logs
     const requestedFields = TASK_ALLOWED_UPDATES.filter((field) => req.body[field] !== undefined);
     const oldValuesByField = requestedFields.reduce((acc, field) => {
-      acc[field] = task[field];
+      acc[field] = field === 'relatedTo' ? snapshotRelatedTo(task.relatedTo) : task[field];
       return acc;
     }, {});
 
@@ -916,9 +866,14 @@ const updateTask = async (req, res) => {
     }
 
     const fieldChangeLogs = [];
+    const relatedToLabels = {};
+    if (requestedFields.includes('relatedTo')) {
+      relatedToLabels.from = await formatRelatedToLabel(oldValuesByField.relatedTo, req.user.organizationId);
+      relatedToLabels.to = await formatRelatedToLabel(task.relatedTo, req.user.organizationId);
+    }
     requestedFields.forEach((field) => {
       const previousValue = oldValuesByField[field];
-      const nextValue = task[field];
+      const nextValue = field === 'relatedTo' ? snapshotRelatedTo(task.relatedTo) : task[field];
       if (areTaskFieldValuesEqual(previousValue, nextValue)) return;
 
       const entry = buildFieldChangeLogEntry({
@@ -929,12 +884,20 @@ const updateTask = async (req, res) => {
         newValue: nextValue,
         userNameById
       });
-      if (entry) fieldChangeLogs.push(entry);
+      if (!entry) return;
+      if (field === 'relatedTo') Object.assign(entry.details, relatedToLabels);
+      fieldChangeLogs.push(entry);
     });
 
     // Merge custom fields from payload (user-defined via Settings → Modules & Fields)
     const { extractCustomFields, flattenCustomFieldsForResponse } = require('../utils/customFieldsExtractor');
     const { customFieldsSet } = extractCustomFields(req.body, Task);
+    // relatedTo is a nested schema field; the extractor mistakes it for a custom one.
+    delete customFieldsSet.relatedTo;
+    if (task.customFields && Object.prototype.hasOwnProperty.call(task.customFields, 'relatedTo')) {
+      delete task.customFields.relatedTo;
+      task.markModified('customFields');
+    }
     if (Object.keys(customFieldsSet).length > 0) {
       const previousCustomFields = { ...(task.customFields || {}) };
       task.customFields = { ...previousCustomFields, ...customFieldsSet };
@@ -1073,7 +1036,7 @@ const updateTask = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      data: flattenCustomFieldsForResponse(updatedTask)
+      data: await toTaskResponse(updatedTask, req.user.organizationId)
     });
   } catch (error) {
     console.error('Update task error:', error);
@@ -1141,7 +1104,7 @@ const updateTaskTags = async (req, res) => {
     const { flattenCustomFieldsForResponse } = require('../utils/customFieldsExtractor');
     return res.status(200).json({
       success: true,
-      data: flattenCustomFieldsForResponse(updatedTask)
+      data: await toTaskResponse(updatedTask, req.user.organizationId)
     });
   } catch (error) {
     console.error('Update task tags error:', error);
@@ -1343,7 +1306,7 @@ const toggleSubtask = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      data: task
+      data: await toTaskResponse(task, req.user.organizationId)
     });
   } catch (error) {
     console.error('Toggle subtask error:', error);
@@ -1483,6 +1446,7 @@ const getTaskActivityLogs = async (req, res) => {
     }
 
     logs.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+    await presentRelatedToLogs(logs, req.user.organizationId);
 
     res.json({
       success: true,
@@ -2210,6 +2174,18 @@ const getTaskRecordMeta = async (req, res) => {
   }
 };
 
+// @desc    Modules a task's "Related To" can point at
+// @route   GET /api/tasks/related-types
+const getRelatedTypes = async (req, res) => {
+  try {
+    const data = await getTaskRelatedTypes(req.user.organizationId);
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    console.error('[taskController] Error getting related types:', error);
+    return res.status(500).json({ success: false, message: 'Error getting related types' });
+  }
+};
+
 module.exports = {
   createTask,
   getTasks,
@@ -2233,5 +2209,6 @@ module.exports = {
   getTaskCustomFields,
   getDescriptionVersions,
   restoreDescriptionVersion,
-  buildTaskCommentResponse
+  buildTaskCommentResponse,
+  getRelatedTypes
 };

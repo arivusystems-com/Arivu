@@ -2377,7 +2377,7 @@
     "description": "Module list empty state description"
   },
   "listEmptyNoMatchFilters": {
-    "message": "No {module} match your filters",
+    "message": "一致する結果がありません",
     "description": "List empty title when filters are active"
   },
   "listEmptyNoMatchSearchAndFilters": {
@@ -2389,7 +2389,7 @@
     "description": "List empty message when search is active"
   },
   "listEmptyNoMatchFiltersOnly": {
-    "message": "No {module} match your filters. Try adjusting or clearing them to see more results.",
+    "message": "フィルターに一致する結果がありません。フィルターを調整またはクリアしてください。",
     "description": "List empty message when only filters are active"
   },
   "listClearSearchAndFilters": {

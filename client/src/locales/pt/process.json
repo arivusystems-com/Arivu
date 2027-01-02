@@ -2432,7 +2432,7 @@
     "description": "Schedule minute input label"
   },
   "settingsScheduleRunnerHint": {
-    "message": "Scheduled runs require the process schedule runner to be enabled on the server.",
+    "message": "Executa no horário agendado enquanto o processo está ativo. Execuções perdidas durante uma interrupção curta são recuperadas. Use Executar agora para rodar imediatamente.",
     "description": "Schedule trigger server requirement warning"
   },
   "settingsWebhookUrlHeading": {
@@ -2620,7 +2620,7 @@
     "description": "Core trigger description"
   },
   "designerTriggerDescSchedule": {
-    "message": "Runs on a repeating schedule (hourly, daily, or weekly). Scheduled execution uses the process schedule runner when enabled.",
+    "message": "Executa a cada hora, dia, semana, mês ou ano, ou uma vez em uma data específica.",
     "description": "Core trigger description"
   },
   "designerTriggerDescWebhook": {
@@ -2720,7 +2720,7 @@
     "description": "Process scope summary for hourly schedule"
   },
   "designerScopeScheduleWeekly": {
-    "message": "Runs weekly at {time}",
+    "message": "Executa semanalmente: {days} às {time}",
     "description": "Process scope summary for weekly schedule"
   },
   "designerScopeScheduleDaily": {
@@ -2864,7 +2864,7 @@
     "description": "Monthly schedule day label"
   },
   "setupDayOfMonthHint": {
-    "message": "Use 1–28 so every month has this day.",
+    "message": "Dias que um mês não tem são executados no último dia dele.",
     "description": "Monthly schedule day hint"
   },
   "setupIncludeClosedRecords": {
@@ -2908,7 +2908,7 @@
     "description": "Schedule weekday option"
   },
   "designerScopeScheduleMonthly": {
-    "message": "Runs monthly on day {day} at {time}",
+    "message": "Executa mensalmente no dia {days} às {time}",
     "description": "Process scope summary for monthly schedule"
   },
   "setupPeriod": {
@@ -3778,5 +3778,32 @@
   "controlPlaneConfigure": {
     "message": "Configure",
     "description": "Control plane card call to action"
+  },
+  "designerScheduleYearly": {
+    "message": "Anualmente"
+  },
+  "designerScheduleOnce": {
+    "message": "Em uma data específica"
+  },
+  "setupYearlyDates": {
+    "message": "Datas"
+  },
+  "setupYearlyDatesHint": {
+    "message": "Escolha uma data para adicioná-la. Apenas mês e dia são usados; 29 de fevereiro é executado em 28 de fevereiro nos outros anos."
+  },
+  "setupRunDate": {
+    "message": "Data"
+  },
+  "setupRemoveDate": {
+    "message": "Remover {date}"
+  },
+  "designerScopeScheduleYearly": {
+    "message": "Executa anualmente: {dates} às {time}"
+  },
+  "designerScopeScheduleOnce": {
+    "message": "Executa uma vez em {date} às {time}"
+  },
+  "designerScopeScheduleOnceCompleted": {
+    "message": "Concluído: executado uma vez em {date} às {time}"
   }
 }

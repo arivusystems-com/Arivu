@@ -241,7 +241,11 @@ export function resolveDisplayCurrencyCode(currencyCode = null, orgCurrency = nu
  * @returns {string}
  */
 export function resolveCurrencyCodeForField(opts = {}) {
-  const { record = null, fieldDef = null, currencyCode = null, orgCurrency = null } = opts;
+  return resolveStoredCurrencyCode(opts) || resolveDisplayCurrencyCode(null, opts.orgCurrency);
+}
+
+/** Currency the amount is stored in: record companion → explicit field code → null (org default). */
+function resolveStoredCurrencyCode({ record = null, fieldDef = null, currencyCode = null } = {}) {
   const baseKey = String(fieldDef?.key || '').trim();
   const companionCandidates = [
     currencyCode,
@@ -258,8 +262,7 @@ export function resolveCurrencyCodeForField(opts = {}) {
   const explicitFieldCode = normalizeCurrencyCode(
     fieldDef?.numberSettings?.currencyCode || fieldDef?.numberSettings?.currency
   );
-  if (explicitFieldCode) return explicitFieldCode;
-  return resolveDisplayCurrencyCode(null, orgCurrency);
+  return explicitFieldCode;
 }
 
 export function getCurrencySymbolFromCode(currencyCode = DEFAULT_CURRENCY_CODE) {
@@ -331,6 +334,26 @@ export function formatCurrencyValue(value, {
     const fallbackSymbol = getCurrencySymbolFromCode(displayCode);
     return `${fallbackSymbol}${amount.toFixed(places)}`;
   }
+}
+
+/** Catalog prices are always in the tenant currency, whatever legacy code the row carries. */
+const CATALOG_PRICE_KEYS = new Set(['selling_price', 'cost_price']);
+
+/**
+ * Display text for a Currency field. Separators, grouping and decimals always come from the
+ * user's preferences, so forms, detail and list views agree.
+ * @param {unknown} value
+ * @param {{
+ *   fieldDef?: { key?: string, numberSettings?: Record<string, unknown> }|null,
+ *   record?: Record<string, unknown>|null,
+ * }} [opts]
+ * @returns {string}
+ */
+export function formatCurrencyFieldValue(value, { fieldDef = null, record = null } = {}) {
+  if (value == null || value === '') return '';
+  const isCatalogPrice = CATALOG_PRICE_KEYS.has(String(fieldDef?.key || '').toLowerCase());
+  const currencyCode = isCatalogPrice ? null : resolveStoredCurrencyCode({ record, fieldDef });
+  return formatCurrencyValue(value, { currencyCode }) ?? String(value);
 }
 
 /**

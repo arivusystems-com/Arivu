@@ -53,6 +53,7 @@ describe('liveChatBotRuntimeService.tryAiFaqAssist', () => {
           provider: 'openai',
           model: 'gpt-test',
         }),
+        answerLiveChatFaqFromExcerpts: async () => null,
         formatBotReplyBody: (a) => a,
       },
     });

@@ -1722,5 +1722,65 @@
   "conferenceSetupProviderNotConfigured": {
     "message": "{provider} calendar integration is not configured for this workspace. Ask an admin to enable it, or paste a join link.",
     "description": "Warning when conference provider OAuth is not configured server-side"
+  },
+  "participantsCrmLabel": {
+    "message": "联系人和潜在客户",
+    "description": "Event participants picker"
+  },
+  "participantsCrmPlaceholder": {
+    "message": "搜索联系人和潜在客户…",
+    "description": "Event participants picker"
+  },
+  "participantsExternalLabel": {
+    "message": "外部参与者",
+    "description": "Event participants picker"
+  },
+  "participantsExternalPlaceholder": {
+    "message": "输入电子邮件地址…",
+    "description": "Event participants picker"
+  },
+  "participantsInvalidEmail": {
+    "message": "请输入有效的电子邮件地址。",
+    "description": "Event participants picker"
+  },
+  "participantsNoResults": {
+    "message": "没有匹配的记录",
+    "description": "Event participants picker"
+  },
+  "participantsSearchFailed": {
+    "message": "搜索失败，请重试。",
+    "description": "Event participants picker"
+  },
+  "participantsNoEmail": {
+    "message": "无电子邮件",
+    "description": "Event participants picker"
+  },
+  "participantsTypeContact": {
+    "message": "联系人",
+    "description": "Event participants picker"
+  },
+  "participantsTypeLead": {
+    "message": "潜在客户",
+    "description": "Event participants picker"
+  },
+  "participantsRemove": {
+    "message": "移除{name}",
+    "description": "Event participants picker"
+  },
+  "participantsRsvpPending": {
+    "message": "未回复",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpAccepted": {
+    "message": "已接受",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpDeclined": {
+    "message": "已拒绝",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpTentative": {
+    "message": "待定",
+    "description": "Participant invitation response"
   }
 }

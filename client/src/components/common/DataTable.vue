@@ -405,7 +405,7 @@
                   {{ column.format(getCellValue(row, column.key), row) }}
                 </span>
                 <span v-else class="block truncate">
-                  {{ formatRawValueForDisplay(getCellValue(row, column.key), column) }}
+                  {{ formatRawValueForDisplay(getCellValue(row, column.key), column, row) }}
                 </span>
               </slot>
             </td>

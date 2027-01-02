@@ -1722,5 +1722,65 @@
   "conferenceSetupProviderNotConfigured": {
     "message": "{provider} calendar integration is not configured for this workspace. Ask an admin to enable it, or paste a join link.",
     "description": "Warning when conference provider OAuth is not configured server-side"
+  },
+  "participantsCrmLabel": {
+    "message": "連絡先とリード",
+    "description": "Event participants picker"
+  },
+  "participantsCrmPlaceholder": {
+    "message": "連絡先とリードを検索…",
+    "description": "Event participants picker"
+  },
+  "participantsExternalLabel": {
+    "message": "外部の参加者",
+    "description": "Event participants picker"
+  },
+  "participantsExternalPlaceholder": {
+    "message": "メールアドレスを入力…",
+    "description": "Event participants picker"
+  },
+  "participantsInvalidEmail": {
+    "message": "有効なメールアドレスを入力してください。",
+    "description": "Event participants picker"
+  },
+  "participantsNoResults": {
+    "message": "一致するレコードがありません",
+    "description": "Event participants picker"
+  },
+  "participantsSearchFailed": {
+    "message": "検索に失敗しました。もう一度お試しください。",
+    "description": "Event participants picker"
+  },
+  "participantsNoEmail": {
+    "message": "メールなし",
+    "description": "Event participants picker"
+  },
+  "participantsTypeContact": {
+    "message": "連絡先",
+    "description": "Event participants picker"
+  },
+  "participantsTypeLead": {
+    "message": "リード",
+    "description": "Event participants picker"
+  },
+  "participantsRemove": {
+    "message": "{name}を削除",
+    "description": "Event participants picker"
+  },
+  "participantsRsvpPending": {
+    "message": "未回答",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpAccepted": {
+    "message": "承諾",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpDeclined": {
+    "message": "辞退",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpTentative": {
+    "message": "未定",
+    "description": "Participant invitation response"
   }
 }

@@ -10,6 +10,26 @@
  * ============================================================================
  */
 
+const { describe, it, beforeEach, expect, jest, mockModule } = require('../../tests/helpers/jestStyle');
+// Mock models for testing
+mockModule(require.resolve('../../models/EntityType'), ({
+  find: jest.fn(),
+  findOne: jest.fn()
+}));
+
+mockModule(require.resolve('../../models/Lifecycle'), ({
+  find: jest.fn()
+}));
+
+mockModule(require.resolve('../../models/LifecycleStatusMap'), ({
+  find: jest.fn()
+}));
+
+const EntityType = require('../../models/EntityType');
+const Lifecycle = require('../../models/Lifecycle');
+const LifecycleStatusMap = require('../../models/LifecycleStatusMap');
+
+// Required after the mocks above so that it picks them up
 const {
   getEntityTypes,
   getLifecycles,
@@ -18,24 +38,6 @@ const {
   getEntityConfiguration,
   getAllConfigurations
 } = require('../configRegistry');
-
-// Mock models for testing
-jest.mock('../../models/EntityType', () => ({
-  find: jest.fn(),
-  findOne: jest.fn()
-}));
-
-jest.mock('../../models/Lifecycle', () => ({
-  find: jest.fn()
-}));
-
-jest.mock('../../models/LifecycleStatusMap', () => ({
-  find: jest.fn()
-}));
-
-const EntityType = require('../../models/EntityType');
-const Lifecycle = require('../../models/Lifecycle');
-const LifecycleStatusMap = require('../../models/LifecycleStatusMap');
 
 describe('Configuration Registry', () => {
   beforeEach(() => {

@@ -164,6 +164,7 @@ async function validateDelete(recordContext) {
     ];
 
     const relDefinitions = await RelationshipDefinition.find({
+      organizationId: RelationshipDefinition.visibleTo(organizationId),
       relationshipKey: { $in: allRelKeys },
       enabled: true
     });
@@ -300,6 +301,7 @@ async function validateCardinality(organizationId, relationshipKey, source, targ
   
   try {
     const relDef = await RelationshipDefinition.findOne({
+      organizationId: RelationshipDefinition.visibleTo(organizationId),
       relationshipKey: normalizedRelationshipKey,
       enabled: true
     });

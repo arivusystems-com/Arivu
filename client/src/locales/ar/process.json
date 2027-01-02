@@ -2432,7 +2432,7 @@
     "description": "Schedule minute input label"
   },
   "settingsScheduleRunnerHint": {
-    "message": "Scheduled runs require the process schedule runner to be enabled on the server.",
+    "message": "يعمل في الوقت المجدول ما دامت العملية نشطة. يتم تعويض عمليات التشغيل الفائتة أثناء الانقطاع القصير. استخدم «تشغيل الآن» للتنفيذ فورًا.",
     "description": "Schedule trigger server requirement warning"
   },
   "settingsWebhookUrlHeading": {
@@ -2620,7 +2620,7 @@
     "description": "Core trigger description"
   },
   "designerTriggerDescSchedule": {
-    "message": "Runs on a repeating schedule (hourly, daily, or weekly). Scheduled execution uses the process schedule runner when enabled.",
+    "message": "يعمل كل ساعة أو يوميًا أو أسبوعيًا أو شهريًا أو سنويًا أو مرة واحدة في تاريخ محدد.",
     "description": "Core trigger description"
   },
   "designerTriggerDescWebhook": {
@@ -2720,7 +2720,7 @@
     "description": "Process scope summary for hourly schedule"
   },
   "designerScopeScheduleWeekly": {
-    "message": "Runs weekly at {time}",
+    "message": "يعمل أسبوعيًا أيام {days} في {time}",
     "description": "Process scope summary for weekly schedule"
   },
   "designerScopeScheduleDaily": {
@@ -2864,7 +2864,7 @@
     "description": "Monthly schedule day label"
   },
   "setupDayOfMonthHint": {
-    "message": "Use 1–28 so every month has this day.",
+    "message": "الأيام غير الموجودة في الشهر تُنفَّذ في آخر يوم منه.",
     "description": "Monthly schedule day hint"
   },
   "setupIncludeClosedRecords": {
@@ -2908,7 +2908,7 @@
     "description": "Schedule weekday option"
   },
   "designerScopeScheduleMonthly": {
-    "message": "Runs monthly on day {day} at {time}",
+    "message": "يعمل شهريًا في اليوم {days} في {time}",
     "description": "Process scope summary for monthly schedule"
   },
   "setupPeriod": {
@@ -3778,5 +3778,32 @@
   "controlPlaneConfigure": {
     "message": "تكوين",
     "description": "Control plane card call to action"
+  },
+  "designerScheduleYearly": {
+    "message": "سنويًا"
+  },
+  "designerScheduleOnce": {
+    "message": "في تاريخ محدد"
+  },
+  "setupYearlyDates": {
+    "message": "التواريخ"
+  },
+  "setupYearlyDatesHint": {
+    "message": "اختر تاريخًا لإضافته. يُستخدم الشهر واليوم فقط؛ ويُنفَّذ 29 فبراير في 28 فبراير في السنوات الأخرى."
+  },
+  "setupRunDate": {
+    "message": "التاريخ"
+  },
+  "setupRemoveDate": {
+    "message": "إزالة {date}"
+  },
+  "designerScopeScheduleYearly": {
+    "message": "يعمل سنويًا في {dates} في {time}"
+  },
+  "designerScopeScheduleOnce": {
+    "message": "يعمل مرة واحدة في {date} في {time}"
+  },
+  "designerScopeScheduleOnceCompleted": {
+    "message": "مكتمل: تم التنفيذ مرة واحدة في {date} في {time}"
   }
 }

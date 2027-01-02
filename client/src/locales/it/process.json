@@ -2432,7 +2432,7 @@
     "description": "Schedule minute input label"
   },
   "settingsScheduleRunnerHint": {
-    "message": "Le esecuzioni pianificate richiedono che il runner della pianificazione del processo sia abilitato sul server.",
+    "message": "Viene eseguito all’ora pianificata finché il processo è attivo. Le esecuzioni perse durante una breve interruzione vengono recuperate. Usa Esegui ora per avviarlo subito.",
     "description": "Schedule trigger server requirement warning"
   },
   "settingsWebhookUrlHeading": {
@@ -2620,7 +2620,7 @@
     "description": "Core trigger description"
   },
   "designerTriggerDescSchedule": {
-    "message": "Viene eseguito secondo una pianificazione ripetitiva (oraria, giornaliera o settimanale). L'esecuzione pianificata utilizza il runner di pianificazione del processo quando abilitato.",
+    "message": "Viene eseguito ogni ora, giorno, settimana, mese o anno, oppure una volta in una data specifica.",
     "description": "Core trigger description"
   },
   "designerTriggerDescWebhook": {
@@ -2720,7 +2720,7 @@
     "description": "Process scope summary for hourly schedule"
   },
   "designerScopeScheduleWeekly": {
-    "message": "Esegue settimanalmente presso {time}",
+    "message": "Eseguito ogni settimana: {days} alle {time}",
     "description": "Process scope summary for weekly schedule"
   },
   "designerScopeScheduleDaily": {
@@ -2864,7 +2864,7 @@
     "description": "Monthly schedule day label"
   },
   "setupDayOfMonthHint": {
-    "message": "Use 1–28 so every month has this day.",
+    "message": "I giorni che un mese non ha vengono eseguiti nel suo ultimo giorno.",
     "description": "Monthly schedule day hint"
   },
   "setupIncludeClosedRecords": {
@@ -2908,7 +2908,7 @@
     "description": "Schedule weekday option"
   },
   "designerScopeScheduleMonthly": {
-    "message": "Runs monthly on day {day} at {time}",
+    "message": "Eseguito ogni mese il giorno {days} alle {time}",
     "description": "Process scope summary for monthly schedule"
   },
   "setupPeriod": {
@@ -3778,5 +3778,32 @@
   "controlPlaneConfigure": {
     "message": "Configura",
     "description": "Control plane card call to action"
+  },
+  "designerScheduleYearly": {
+    "message": "Annuale"
+  },
+  "designerScheduleOnce": {
+    "message": "In una data specifica"
+  },
+  "setupYearlyDates": {
+    "message": "Date"
+  },
+  "setupYearlyDatesHint": {
+    "message": "Scegli una data per aggiungerla. Si usano solo mese e giorno; il 29 febbraio viene eseguito il 28 febbraio negli altri anni."
+  },
+  "setupRunDate": {
+    "message": "Data"
+  },
+  "setupRemoveDate": {
+    "message": "Rimuovi {date}"
+  },
+  "designerScopeScheduleYearly": {
+    "message": "Eseguito ogni anno: {dates} alle {time}"
+  },
+  "designerScopeScheduleOnce": {
+    "message": "Eseguito una volta il {date} alle {time}"
+  },
+  "designerScopeScheduleOnceCompleted": {
+    "message": "Completato: eseguito una volta il {date} alle {time}"
   }
 }

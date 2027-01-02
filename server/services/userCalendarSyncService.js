@@ -11,6 +11,7 @@ const UserCalendarConnection = require('../models/UserCalendarConnection');
 const {
   getConnection,
   getGoogleCalendarClient,
+  googleCalendarErrorMessage,
   getMicrosoftAccessToken,
   getZoomAccessToken,
   graphRequest
@@ -271,8 +272,6 @@ async function resolveAttendeeEmails(event) {
     event.attendees.forEach(pushId);
   }
 
-  if (!idSet.size) return [];
-
   const users = await User.find({
     _id: { $in: [...idSet] },
     organizationId: event.organizationId,
@@ -289,6 +288,13 @@ async function resolveAttendeeEmails(event) {
     seen.add(email);
     const name = [u.firstName, u.lastName].filter(Boolean).join(' ').trim();
     out.push({ email, displayName: name || undefined });
+  }
+  // Contacts, Leads and external invitees
+  for (const p of event.participants || []) {
+    const email = String(p.email || '').trim().toLowerCase();
+    if (!email || seen.has(email)) continue;
+    seen.add(email);
+    out.push({ email, displayName: p.name || undefined });
   }
   return out;
 }
@@ -375,7 +381,7 @@ async function createGoogleEvent(connection, event, options = {}) {
     };
   } catch (err) {
     console.warn('[userCalendarSync] Google create failed:', err.message);
-    return { error: err.message };
+    return { error: googleCalendarErrorMessage(err) };
   }
 }
 
@@ -411,7 +417,7 @@ async function patchGoogleEvent(connection, event, externalEventId, options = {}
   } catch (err) {
     if (err?.code === 404 || err?.code === 410) return { ok: true, gone: true };
     console.warn('[userCalendarSync] Google patch failed:', err.message);
-    return { error: err.message };
+    return { error: googleCalendarErrorMessage(err) };
   }
 }
 

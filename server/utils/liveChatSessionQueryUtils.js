@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { getTenantOrganizationId } = require('./tenantContext');
+const { getTenantConnection, getTenantOrganizationId } = require('./tenantContext');
 
 function normalizeOrganizationId(organizationId) {
   if (!organizationId) return null;
@@ -16,7 +16,7 @@ function buildChatSessionScopeFilter(organizationId) {
   const orgId = normalizeOrganizationId(organizationId);
   const tenantOrgId = getTenantOrganizationId();
 
-  if (tenantOrgId) {
+  if (tenantOrgId && getTenantConnection()) {
     return {
       $or: [
         { organizationId: tenantOrgId },

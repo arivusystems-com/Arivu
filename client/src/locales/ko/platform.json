@@ -884,11 +884,11 @@
     "description": "Workspace inbox card title"
   },
   "platformHomeInboxEmpty": {
-    "message": "No unread messages or alerts.",
+    "message": "읽지 않은 메시지나 알림이 없습니다.",
     "description": "Empty state for workspace inbox card"
   },
   "platformHomeInboxNotifications": {
-    "message": "Alerts",
+    "message": "알림",
     "description": "Notifications subsection label in inbox card"
   },
   "platformHomeInboxEmail": {
@@ -896,11 +896,11 @@
     "description": "Email subsection label in inbox card"
   },
   "platformHomeNotificationCountOne": {
-    "message": "{count} alert",
+    "message": "알림 {count}개",
     "description": "Notification count singular in inbox header"
   },
   "platformHomeNotificationCountMany": {
-    "message": "{count} alerts",
+    "message": "알림 {count}개",
     "description": "Notification count plural in inbox header"
   },
   "appRegistryStatusAvailable": {
@@ -1048,11 +1048,11 @@
     "description": "Platform home today brief widget label"
   },
   "platformHomeWidgetAlerts": {
-    "message": "Alerts",
+    "message": "계정 경고",
     "description": "Platform home subscription alerts widget label"
   },
   "platformHomeWidgetAlertsEmpty": {
-    "message": "No alerts right now.",
+    "message": "계정에 문제가 없습니다.",
     "description": "Platform home alerts widget empty state"
   },
   "platformHomeWidgetAppsEmpty": {

@@ -40,8 +40,17 @@ export function normalizeAttendeeIds(attendees: unknown): string[] {
   return out.sort();
 }
 
-export function participantCount(attendees: unknown): number {
-  return normalizeAttendeeIds(attendees).length;
+/** Contacts, Leads and external invitees that can receive an invite. */
+function participantEmails(participants: unknown): string[] {
+  if (!Array.isArray(participants)) return [];
+  return participants
+    .map((p) => String((p as { email?: unknown })?.email || '').trim().toLowerCase())
+    .filter(Boolean)
+    .sort();
+}
+
+export function participantCount(attendees: unknown, participants?: unknown): number {
+  return normalizeAttendeeIds(attendees).length + participantEmails(participants).length;
 }
 
 const GUEST_RELEVANT_KEYS = [
@@ -54,6 +63,7 @@ const GUEST_RELEVANT_KEYS = [
   'location',
   'assignedTo',
   'attendees',
+  'participants',
 ] as const;
 
 /**
@@ -69,6 +79,10 @@ export function isGuestRelevantMeetingChange(
       const a = normalizeAttendeeIds(previous.attendees).join(',');
       const b = normalizeAttendeeIds(next.attendees).join(',');
       if (a !== b) return true;
+      continue;
+    }
+    if (key === 'participants') {
+      if (participantEmails(previous.participants).join(',') !== participantEmails(next.participants).join(',')) return true;
       continue;
     }
     if (key === 'startDateTime' || key === 'endDateTime') {
@@ -106,8 +120,8 @@ export function resolveMeetingInvitePrompt(args: {
     return { prompt: false, sendInvites: false };
   }
   const form = args.form || {};
-  const formCount = participantCount(form.attendees);
-  const recordCount = participantCount(args.record?.attendees);
+  const formCount = participantCount(form.attendees, form.participants);
+  const recordCount = participantCount(args.record?.attendees, args.record?.participants);
 
   if (!args.isEditing) {
     if (formCount > 0) return { prompt: true, participantCount: formCount };

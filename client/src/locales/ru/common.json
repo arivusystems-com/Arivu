@@ -2377,7 +2377,7 @@
     "description": "Module list empty state description"
   },
   "listEmptyNoMatchFilters": {
-    "message": "No {module} match your filters",
+    "message": "Нет подходящих результатов",
     "description": "List empty title when filters are active"
   },
   "listEmptyNoMatchSearchAndFilters": {
@@ -2389,7 +2389,7 @@
     "description": "List empty message when search is active"
   },
   "listEmptyNoMatchFiltersOnly": {
-    "message": "No {module} match your filters. Try adjusting or clearing them to see more results.",
+    "message": "Нет результатов, соответствующих фильтрам. Измените или сбросьте фильтры.",
     "description": "List empty message when only filters are active"
   },
   "listClearSearchAndFilters": {

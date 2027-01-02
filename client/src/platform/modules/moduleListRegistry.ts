@@ -15,7 +15,8 @@
 
 import { normalizeFiltersForAPI, normalizeFiltersForUI, type FilterConfig, type FilterValue } from '@/platform/filters/filterNormalizer';
 import { getItemFieldMetadata } from '@/platform/fields/itemFieldModel';
-import { dateFilterValueToParams, type DateFilterValue } from '@/utils/dateFilterOptions';
+import { dateFilterValueToParams, getTodayRange, getThisWeekRange, type DateFilterValue } from '@/utils/dateFilterOptions';
+import { resolveOrganizationKeyFieldStatus } from '@/platform/fields/organizationFieldModel';
 
 /** List filters are scalar values or date-filter objects. `_special` is a string marker. */
 export type ModuleListFilterValue = FilterValue | DateFilterValue;
@@ -327,8 +328,7 @@ function computeOrganizationsStatistics(
     myOrganizations: total,
     assignedToMe: 0,
     unassigned: 0,
-    activeOrganizations: 0,
-    trialOrganizations: 0
+    activeOrganizations: 0
   };
 
   data.forEach(org => {
@@ -343,13 +343,8 @@ function computeOrganizationsStatistics(
       stats.unassigned++;
     }
 
-    if (org.isActive === true) {
+    if (resolveOrganizationKeyFieldStatus({ ...org }) === 'Active') {
       stats.activeOrganizations++;
-    }
-
-    const tier = org.subscription?.tier || org.subscription?.status;
-    if (tier === 'trial') {
-      stats.trialOrganizations++;
     }
   });
 
@@ -648,8 +643,7 @@ function resolveOrganizationsStatsConfig(
     ...(isMy
       ? []
       : [{ name: 'Unassigned', key: 'unassigned', formatter: 'number' as const }]),
-    { name: 'Active', key: 'activeOrganizations', formatter: 'number' as const },
-    { name: 'Trial', key: 'trialOrganizations', formatter: 'number' as const }
+    { name: 'Active', key: 'activeOrganizations', formatter: 'number' as const }
   ];
 }
 
@@ -870,11 +864,8 @@ function computeEventsStatistics(
   };
 
   const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const startOfWeek = new Date(today);
-  startOfWeek.setDate(today.getDate() - today.getDay());
-  const endOfWeek = new Date(startOfWeek);
-  endOfWeek.setDate(startOfWeek.getDate() + 6);
+  const today = getTodayRange();
+  const week = getThisWeekRange();
 
   data.forEach(event => {
     const startDate = event.startDateTime ? new Date(event.startDateTime) : null;
@@ -896,17 +887,10 @@ function computeEventsStatistics(
       stats.myEvents++;
     }
 
-    // Today
+    // Today / this week (profile time zone, same ranges as the server KPIs)
     if (startDate) {
-      const eventDateOnly = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
-      if (eventDateOnly.getTime() === today.getTime()) {
-        stats.today++;
-      }
-    }
-
-    // This Week
-    if (startDate && startDate >= startOfWeek && startDate <= endOfWeek) {
-      stats.thisWeek++;
+      if (startDate >= today.from && startDate <= today.to) stats.today++;
+      if (startDate >= week.from && startDate <= week.to) stats.thisWeek++;
     }
   });
 
@@ -1541,12 +1525,7 @@ export const MODULE_LIST_REGISTRY: Record<string, ModuleListConfig> = {
       {
         id: 'active',
         name: 'Active',
-        filters: { isActive: true }
-      },
-      {
-        id: 'trial',
-        name: 'Trial',
-        filters: { tier: 'trial' }
+        filters: { derivedStatus: 'Active' }
       }
     ],
     apiEndpoint: '/v2/organization',

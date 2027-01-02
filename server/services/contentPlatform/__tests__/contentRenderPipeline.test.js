@@ -378,8 +378,8 @@ describe('content render pipeline (html)', () => {
   });
 
   it('maps absolute builder coordinates into page content area', () => {
-    const marginLeftPx = Math.round(12 * (96 / 25.4));
-    const marginTopPx = Math.round(12 * (96 / 25.4));
+    const marginLeftPx = Math.round(10 * (96 / 25.4));
+    const marginTopPx = Math.round(10 * (96 / 25.4));
     const definition = {
       id: 'root',
       type: CONTENT_COMPONENT_TYPES.PAGE,
@@ -458,7 +458,7 @@ describe('content render pipeline (html)', () => {
   });
 
   it('clamps block height so it does not exceed bottom margin', () => {
-    const marginTopPx = Math.round(12 * (96 / 25.4));
+    const marginTopPx = Math.round(10 * (96 / 25.4));
     const marginBottomPx = marginTopPx;
     const pageHeightPx = Math.round(297 * (96 / 25.4));
     const contentHeightPx = pageHeightPx - marginTopPx - marginBottomPx;
@@ -490,7 +490,7 @@ describe('content render pipeline (html)', () => {
   });
 
   it('renders absolute tables at full content width', () => {
-    const marginLeftPx = Math.round(12 * (96 / 25.4));
+    const marginLeftPx = Math.round(10 * (96 / 25.4));
     const definition = {
       id: 'root',
       type: CONTENT_COMPONENT_TYPES.PAGE,

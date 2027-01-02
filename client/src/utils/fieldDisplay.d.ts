@@ -23,7 +23,8 @@ export function isIsoDateString(value: unknown): boolean;
 export function isObjectIdLike(value: unknown): boolean;
 export function formatRawValueForDisplay(
   value: unknown,
-  column?: { key?: string; dataType?: string; options?: unknown[] } | null
+  column?: { key?: string; dataType?: string; options?: unknown[] } | null,
+  record?: Record<string, unknown> | null
 ): string;
 export const getFieldValue: (fieldDef: { key: string; dataType?: string; [k: string]: unknown }, record: Record<string, unknown>) => string | null | undefined;
 export const getKeyFieldValues: (moduleDefinition: { fields?: unknown[] }, record: Record<string, unknown>) => Array<{ fieldDef: unknown; value: string | null | undefined; label: string }>;

@@ -138,6 +138,7 @@ export function setupPageLayout(editor: Editor, options: PageLayoutSetupOptions 
     };
     editor.on('load', repairText);
     editor.on('project:load', repairText);
+    editor.on('canvas:frame:load:body', repairText);
     return;
   }
 
@@ -156,6 +157,7 @@ export function setupPageLayout(editor: Editor, options: PageLayoutSetupOptions 
   };
   editor.on('load', repairText);
   editor.on('project:load', repairText);
+  editor.on('canvas:frame:load:body', repairText);
 
   bindTableCellResizeHandle(editor);
 }
@@ -175,6 +177,8 @@ export function bindPageDimensionFrameCss(
   };
 
   editor.on('canvas:frame:load', apply);
+  // Re-attaching the canvas (tab switch) reloads the iframe, and Grapes rebuilds its head after frame:load.
+  editor.on('canvas:frame:load:body', apply);
   editor.on('load', apply);
 }
 

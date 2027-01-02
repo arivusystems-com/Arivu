@@ -1698,6 +1698,7 @@ async function linkDocumentToRecord({
   }
 
   const relDef = await RelationshipDefinition.findOne({
+    organizationId: RelationshipDefinition.visibleTo(organizationId),
     relationshipKey,
     enabled: true
   }).lean();
@@ -1705,6 +1706,7 @@ async function linkDocumentToRecord({
     const { registerDefaultDocumentRelationships } = require('./documentRelationshipInitializer');
     await registerDefaultDocumentRelationships();
     const retryRelDef = await RelationshipDefinition.findOne({
+      organizationId: RelationshipDefinition.visibleTo(organizationId),
       relationshipKey,
       enabled: true
     }).lean();

@@ -303,10 +303,6 @@
     "message": "Attivo",
     "description": "Organizations list active view title"
   },
-  "listViewTrial": {
-    "message": "Prova",
-    "description": "Organizations list trial view title"
-  },
   "listCreate": {
     "message": "Nuova organizzazione",
     "description": "Organizations list create button"
@@ -321,10 +317,6 @@
   },
   "listStatActive": {
     "message": "Attivo",
-    "description": "Organizations list statistics card"
-  },
-  "listStatTrial": {
-    "message": "Prova",
     "description": "Organizations list statistics card"
   },
   "organizationQuickCreateDrawerTypesTitle": {

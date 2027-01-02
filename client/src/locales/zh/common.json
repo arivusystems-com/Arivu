@@ -2377,7 +2377,7 @@
     "description": "Module list empty state description"
   },
   "listEmptyNoMatchFilters": {
-    "message": "No {module} match your filters",
+    "message": "没有匹配的结果",
     "description": "List empty title when filters are active"
   },
   "listEmptyNoMatchSearchAndFilters": {
@@ -2389,7 +2389,7 @@
     "description": "List empty message when search is active"
   },
   "listEmptyNoMatchFiltersOnly": {
-    "message": "No {module} match your filters. Try adjusting or clearing them to see more results.",
+    "message": "没有符合筛选条件的结果。请调整或清除筛选条件以查看更多。",
     "description": "List empty message when only filters are active"
   },
   "listClearSearchAndFilters": {

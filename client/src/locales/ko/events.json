@@ -1722,5 +1722,65 @@
   "conferenceSetupProviderNotConfigured": {
     "message": "{provider} calendar integration is not configured for this workspace. Ask an admin to enable it, or paste a join link.",
     "description": "Warning when conference provider OAuth is not configured server-side"
+  },
+  "participantsCrmLabel": {
+    "message": "연락처 및 리드",
+    "description": "Event participants picker"
+  },
+  "participantsCrmPlaceholder": {
+    "message": "연락처 및 리드 검색…",
+    "description": "Event participants picker"
+  },
+  "participantsExternalLabel": {
+    "message": "외부 참석자",
+    "description": "Event participants picker"
+  },
+  "participantsExternalPlaceholder": {
+    "message": "이메일 주소 입력…",
+    "description": "Event participants picker"
+  },
+  "participantsInvalidEmail": {
+    "message": "올바른 이메일 주소를 입력하세요.",
+    "description": "Event participants picker"
+  },
+  "participantsNoResults": {
+    "message": "일치하는 레코드 없음",
+    "description": "Event participants picker"
+  },
+  "participantsSearchFailed": {
+    "message": "검색에 실패했습니다. 다시 시도하세요.",
+    "description": "Event participants picker"
+  },
+  "participantsNoEmail": {
+    "message": "이메일 없음",
+    "description": "Event participants picker"
+  },
+  "participantsTypeContact": {
+    "message": "연락처",
+    "description": "Event participants picker"
+  },
+  "participantsTypeLead": {
+    "message": "리드",
+    "description": "Event participants picker"
+  },
+  "participantsRemove": {
+    "message": "{name} 제거",
+    "description": "Event participants picker"
+  },
+  "participantsRsvpPending": {
+    "message": "응답 없음",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpAccepted": {
+    "message": "수락",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpDeclined": {
+    "message": "거절",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpTentative": {
+    "message": "미정",
+    "description": "Participant invitation response"
   }
 }

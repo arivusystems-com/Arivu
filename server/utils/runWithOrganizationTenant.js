@@ -24,7 +24,7 @@ async function runWithOrganizationTenantContext(organizationId, fn) {
 
   return runWithTimeZone(resolveTimeZone(null, organization), async () => {
     if (!dbName || !initialized) {
-      return fn();
+      return runWithTenantContext({ organizationId }, fn);
     }
 
     const connection = await dbConnectionManager.getOrganizationConnection(dbName);

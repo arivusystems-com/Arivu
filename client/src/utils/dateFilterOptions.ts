@@ -243,6 +243,24 @@ export function expandEventsSpecialViewFilters(
   return next;
 }
 
+/**
+ * Events KPI cards → startDateTime filter. Presets keep the list on the same
+ * server-side range as the card count. Never emit raw ISO start/end strings:
+ * the Filters UI reads each as a separate "On <date>" condition.
+ */
+export function buildEventsStatDateOverlay(
+  statKey: 'upcoming' | 'today' | 'thisWeek'
+): { startDateTime: DateFilterValue } {
+  return {
+    startDateTime: statKey === 'upcoming' ? buildFromNowFilterValue() : { preset: statKey }
+  };
+}
+
+/** True when a filter map carries `key`, either directly or as expanded date params. */
+export function hasFilterParam(filters: Record<string, unknown> | null | undefined, key: string): boolean {
+  return [key, `${key}Preset`, `${key}Op`].some((k) => filters?.[k] !== undefined && filters[k] !== '');
+}
+
 /** Convert DateFilterValue to API-friendly params for a given field key (e.g. dueDate, startDateTime) */
 export function dateFilterValueToParams(
   fieldKey: string,

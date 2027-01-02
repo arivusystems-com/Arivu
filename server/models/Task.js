@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { isTaskRelatedType } = require('../constants/taskRelatedModules');
 const Schema = mongoose.Schema;
 const { RECORD_SOURCE_VALUES, DEFAULT_RECORD_SOURCE } = require('../constants/recordSource');
 const { wrapTenantModel } = require('../utils/tenantModelProxy');
@@ -28,11 +29,14 @@ const TaskSchema = new Schema({
     trim: true
   },
 
-  // Relationships - Related To (Contact, Deal, Project, Organization)
+  // Relationships - Related To (see constants/taskRelatedModules.js)
   relatedTo: {
     type: {
       type: String,
-      enum: ['contact', 'deal', 'project', 'organization', 'none'],
+      validate: {
+        validator: isTaskRelatedType,
+        message: '`{VALUE}` is not a valid related record type'
+      },
       default: 'none'
     },
     id: {
@@ -254,5 +258,38 @@ TaskSchema.pre('validate', async function assignTaskNumber(next) {
 });
 
 TaskSchema.plugin(nbaRefreshPlugin, { moduleKey: 'tasks' });
+
+// Record links follow relatedTo on every save path. A sync failure never fails the task save.
+async function syncRelatedLink(task, previous) {
+  try {
+    const { syncTaskRelatedLink } = require('../services/taskRelatedLinkSync');
+    await syncTaskRelatedLink({ task, previous });
+  } catch (error) {
+    console.error('[Task] Related To link sync failed:', error.message);
+  }
+}
+
+const snapshot = (relatedTo) => (relatedTo?.id ? { type: relatedTo.type, id: String(relatedTo.id._id || relatedTo.id) } : null);
+
+TaskSchema.post('init', function rememberRelatedTo() {
+  this.$locals.relatedTo = snapshot(this.relatedTo);
+});
+
+TaskSchema.post('save', async function afterSave(task) {
+  const previous = task.$locals.relatedTo;
+  task.$locals.relatedTo = snapshot(task.relatedTo);
+  await syncRelatedLink(task, previous);
+});
+
+TaskSchema.pre('findOneAndUpdate', async function beforeUpdate() {
+  const current = await this.model.findOne(this.getFilter()).select('relatedTo').lean();
+  this._previousRelatedTo = snapshot(current?.relatedTo);
+});
+
+TaskSchema.post('findOneAndUpdate', async function afterUpdate(doc) {
+  if (!doc) return;
+  const current = await this.model.findById(doc._id).lean();
+  if (current) await syncRelatedLink(current, this._previousRelatedTo);
+});
 
 module.exports = wrapTenantModel(mongoose.model('Task', TaskSchema));

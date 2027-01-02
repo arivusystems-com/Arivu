@@ -99,6 +99,7 @@ export function bindCanvasImageRefresh(editor: Editor): void {
   const resyncAll = () => refreshCanvasImageSources(editor);
 
   editor.on('canvas:frame:load', resyncAll);
+  editor.on('canvas:frame:load:body', resyncAll);
   editor.on('load', resyncAll);
   editor.on('component:add', (component: Component) => {
     queueMicrotask(() => resyncImageComponent(component, editor));

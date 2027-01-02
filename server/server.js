@@ -397,6 +397,7 @@ app.use('/api/public/forms', formRoutes); // Public form routes (Audit / Survey 
 app.use('/api/public/webforms', webformRoutes); // Public webform routes
 app.use('/api/public/book', require('./routes/publicBookingRoutes'));
 app.use('/api/public/appointments/manage', require('./routes/publicAppointmentManageRoutes'));
+app.use('/api/public/event-rsvp', require('./routes/publicEventRsvpRoutes'));
 app.use('/api/public/quotes', require('./routes/publicQuoteRoutes'));
 app.use('/api/public/mailroom', require('./routes/publicMailroomRoutes'));
 app.use('/api/public/marketing', publicMarketingRoutes);

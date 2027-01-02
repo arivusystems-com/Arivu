@@ -204,6 +204,11 @@
                               <StockTransferCreatePanel v-else-if="isStockTransferModule" ref="stockTransferCreateRef" />
                             </template>
                           </DynamicForm>
+                          <EventParticipantsField
+                            v-if="showEventParticipants"
+                            :model-value="formData.participants"
+                            @update:model-value="updateEventParticipants"
+                          />
                     </div>
                   </div>
 
@@ -264,6 +269,7 @@ import { useI18n } from 'vue-i18n';
 const { t } = useI18n();
 import { XMarkIcon, MagnifyingGlassIcon } from '@heroicons/vue/24/outline';
 import DynamicForm from './DynamicForm.vue';
+import EventParticipantsField from '@/components/events/EventParticipantsField.vue';
 import WorkspaceScopedDrawerShell from '@/components/common/WorkspaceScopedDrawerShell.vue';
 import { FORM_FIELD_SEARCH_CONTROL_CLASS } from '@/utils/formFieldControlClasses';
 import DealRelationshipEditor from '@/components/deals/DealRelationshipEditor.vue';
@@ -2301,6 +2307,16 @@ const updateFormData = (data) => {
   }
 };
 
+const showEventParticipants = computed(() => {
+  if (props.moduleKey !== 'events' || moduleOverrideLoading.value) return false;
+  return String(formData.value?.eventType || '').trim().toLowerCase() === 'meeting';
+});
+
+const updateEventParticipants = (participants) => {
+  formData.value = { ...formData.value, participants };
+  markFormChanged();
+};
+
 const scrollToFirstErrorField = async () => {
   const errorKeys = Object.keys(errors.value || {}).filter((key) => key && key !== '_general');
   if (!errorKeys.length) return;
@@ -3403,6 +3419,10 @@ const handleSubmit = async () => {
     if (submitData.organization && typeof submitData.organization === 'object') {
       submitData.organization = submitData.organization._id || submitData.organization;
     }
+    // Lookups seeded as { _id, name } so the form can show the name: the API expects ids
+    for (const key of Object.keys(props.initialData)) {
+      if (submitData[key]?._id) submitData[key] = submitData[key]._id;
+    }
     
     // Convert empty strings to null for optional fields
     // Preserve organization, linkedFormId, and relatedToId if they're explicitly set (even if empty string)
@@ -3606,6 +3626,11 @@ const handleSubmit = async () => {
         props.moduleKey,
         resolveCurrentUserId(authStore.user)
       );
+    }
+
+    // Added after field filtering: participants is not a module-definition field
+    if (props.moduleKey === 'events' && Array.isArray(formData.value?.participants)) {
+      submitData.participants = formData.value.participants;
     }
 
     // Purchase Return create: attach selected source document ids for line materialization

@@ -111,7 +111,7 @@ function toIcsUtc(date) {
   return new Date(date).toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
 }
 
-function buildIcsAttachment({ event, hostName, guestEmail, meetingLink }) {
+function buildIcsAttachment({ event, hostName, guestEmail, meetingLink, organizerEmail, sequence, requestReply = true, filename = 'appointment.ics' }) {
   const uid = event.eventId || String(event._id);
   const description = [
     meetingLink ? `Join: ${meetingLink}` : '',
@@ -132,10 +132,11 @@ function buildIcsAttachment({ event, hostName, guestEmail, meetingLink }) {
     `DTSTART:${toIcsUtc(event.startDateTime)}`,
     `DTEND:${toIcsUtc(event.endDateTime)}`,
     `SUMMARY:${(event.eventName || 'Appointment').replace(/[,;\\]/g, ' ')}`,
-    hostName ? `ORGANIZER;CN=${hostName.replace(/[,;\\]/g, ' ')}:MAILTO:noreply@arivu.local` : '',
-    guestEmail ? `ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:MAILTO:${guestEmail}` : '',
+    hostName ? `ORGANIZER;CN=${hostName.replace(/[,;\\]/g, ' ')}:MAILTO:${organizerEmail || 'noreply@arivu.local'}` : '',
+    guestEmail ? `ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=${requestReply ? 'TRUE' : 'FALSE'}:MAILTO:${guestEmail}` : '',
     description ? `DESCRIPTION:${description.replace(/\n/g, '\\n')}` : '',
     meetingLink ? `LOCATION:${meetingLink.replace(/[,;\\]/g, ' ')}` : '',
+    sequence ? `SEQUENCE:${sequence}` : '',
     'STATUS:CONFIRMED',
     'END:VEVENT',
     'END:VCALENDAR'
@@ -143,7 +144,7 @@ function buildIcsAttachment({ event, hostName, guestEmail, meetingLink }) {
     .filter(Boolean)
     .join('\r\n');
 
-  return { filename: 'appointment.ics', content: Buffer.from(ics, 'utf8') };
+  return { filename, content: Buffer.from(ics, 'utf8') };
 }
 
 function buildCancelIcsAttachment({ event }) {

@@ -22,6 +22,7 @@ const {
   updateTaskStatus,
   toggleSubtask,
   getTaskStats,
+  getRelatedTypes,
   getTaskActivityLogs,
   getTaskComments,
   createTaskComment,
@@ -91,6 +92,8 @@ router.use(timeSummaryMiddleware('mw_sales_app', requireSalesApp)); // Enforce S
 router.use(timeSummaryMiddleware('mw_org_isolation', organizationIsolation));
 router.use(timeSummaryMiddleware('mw_trial_status', checkTrialStatus));
 router.use(timeSummaryMiddleware('mw_feature_tasks', checkFeatureAccess('tasks'))); // Ensure 'tasks' module is enabled
+
+router.get('/related-types', checkPermission('tasks', 'view'), getRelatedTypes);
 
 // Task statistics
 router.get('/stats/summary', checkPermission('tasks', 'view'), getTaskStats);

@@ -175,7 +175,12 @@ import {
   parsePersistedSort,
   serializeSortsForApi
 } from '@/utils/listMultiSort';
-import { expandEventsSpecialViewFilters, expandAllDateFilterObjects } from '@/utils/dateFilterOptions';
+import {
+  expandEventsSpecialViewFilters,
+  expandAllDateFilterObjects,
+  buildEventsStatDateOverlay,
+  hasFilterParam,
+} from '@/utils/dateFilterOptions';
 import { getModuleRecordCrudPathBase } from '@/utils/moduleRecordApiPath';
 import { allSettledWithConcurrency } from '@/utils/allSettledWithConcurrency';
 import { startBulkDelete } from '@/utils/runBulkDelete';
@@ -1407,14 +1412,10 @@ function resolveStatisticsWorkingFilters() {
   return stripFilterKeys(filters.value, resolveStatOverlayKeys(selectedStatKey.value));
 }
 
-function isFilterValuePresent(value) {
-  return value !== undefined && value !== '';
-}
-
 function listQueryHasSelectedStatOverlay(normalizedFilters) {
   const keys = resolveStatOverlayKeys(selectedStatKey.value);
   if (!keys.length) return false;
-  return keys.some((key) => isFilterValuePresent(normalizedFilters?.[key]));
+  return keys.some((key) => hasFilterParam(normalizedFilters, key));
 }
 
 /**
@@ -1451,8 +1452,7 @@ function resolveStatOverlayKeys(statKey) {
       return [];
     case 'organizations':
       if (statKey === 'myOrganizations' || statKey === 'unassigned') return ['assignedTo'];
-      if (statKey === 'activeOrganizations') return ['isActive'];
-      if (statKey === 'trialOrganizations') return ['tier'];
+      if (statKey === 'activeOrganizations') return ['derivedStatus'];
       return [];
     case 'events':
       if (statKey === 'myEvents') return ['assignedTo'];
@@ -2416,13 +2416,7 @@ const handleStatClick = (statItem) => {
       case 'activeOrganizations':
         newFilters = buildFiltersWithStatOverlay(nextKey, {
           ...(myScope ? { assignedTo: 'me' } : {}),
-          isActive: true,
-        }, previousKey);
-        break;
-      case 'trialOrganizations':
-        newFilters = buildFiltersWithStatOverlay(nextKey, {
-          ...(myScope ? { assignedTo: 'me' } : {}),
-          tier: 'trial',
+          derivedStatus: 'Active',
         }, previousKey);
         break;
       default:
@@ -2484,37 +2478,13 @@ const handleStatClick = (statItem) => {
         newFilters = buildFiltersWithStatOverlay(nextKey, { assignedTo: 'me' }, previousKey);
         break;
       case 'upcoming':
+      case 'today':
+      case 'thisWeek':
         newFilters = buildFiltersWithStatOverlay(nextKey, {
           ...(myScope ? { assignedTo: 'me' } : {}),
-          startDateTime: new Date().toISOString(),
+          ...buildEventsStatDateOverlay(nextKey),
         }, previousKey);
         break;
-      case 'today': {
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const tomorrow = new Date(today);
-        tomorrow.setDate(tomorrow.getDate() + 1);
-        newFilters = buildFiltersWithStatOverlay(nextKey, {
-          ...(myScope ? { assignedTo: 'me' } : {}),
-          startDateTime: today.toISOString(),
-          endDateTime: tomorrow.toISOString(),
-        }, previousKey);
-        break;
-      }
-      case 'thisWeek': {
-        const nowWeek = new Date();
-        const startOfWeek = new Date(nowWeek);
-        startOfWeek.setDate(nowWeek.getDate() - nowWeek.getDay());
-        startOfWeek.setHours(0, 0, 0, 0);
-        const endOfWeek = new Date(startOfWeek);
-        endOfWeek.setDate(startOfWeek.getDate() + 7);
-        newFilters = buildFiltersWithStatOverlay(nextKey, {
-          ...(myScope ? { assignedTo: 'me' } : {}),
-          startDateTime: startOfWeek.toISOString(),
-          endDateTime: endOfWeek.toISOString(),
-        }, previousKey);
-        break;
-      }
       default:
         newFilters = buildFiltersWithStatOverlay(nextKey, {}, previousKey);
         break;

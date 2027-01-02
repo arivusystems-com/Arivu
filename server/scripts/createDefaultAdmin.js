@@ -93,7 +93,7 @@ async function ensureOwnerAppAccess(adminUser, organization) {
     let changed = false;
     for (const appKey of enabledKeys) {
         const config = appRegistry[appKey];
-        if (config && !config.userTypesAllowed.includes('INTERNAL')) continue;
+        if (config && !config.userTypesAllowed.some((type) => type !== 'EXTERNAL')) continue;
         if (existing.has(appKey)) continue;
 
         const roleKey = resolveOwnerRoleKey(appKey);
@@ -113,7 +113,7 @@ async function ensureOwnerAppAccess(adminUser, organization) {
     if (changed) {
         const internalApps = [...existing].filter((appKey) => {
             const config = appRegistry[appKey];
-            return !config || config.userTypesAllowed.includes('INTERNAL');
+            return !config || config.userTypesAllowed.some((type) => type !== 'EXTERNAL');
         });
         adminUser.allowedApps = internalApps;
         await adminUser.save();

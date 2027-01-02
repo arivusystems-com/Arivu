@@ -165,7 +165,7 @@ async function ensureQuoteRelationshipDefinitions() {
     const key = String(def.relationshipKey || '').toLowerCase();
     if (!key) continue;
     // eslint-disable-next-line no-await-in-loop
-    const exists = await RelationshipDefinition.exists({ relationshipKey: key });
+    const exists = await RelationshipDefinition.exists({ organizationId: null, relationshipKey: key });
     if (!exists) {
       // eslint-disable-next-line no-await-in-loop
       await RelationshipDefinition.create({ ...def, relationshipKey: key });

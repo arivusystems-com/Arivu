@@ -8,6 +8,7 @@ const {
 } = require('./caseLifecycle');
 const { PEOPLE_SALUTATION_VALUES } = require('./peopleSalutation');
 
+const { TASK_RELATED_TYPES } = require('./taskRelatedModules');
 function picklistOptions(values) {
   return (Array.isArray(values) ? values : []).map((value) => ({ value, label: value }));
 }
@@ -131,7 +132,7 @@ const SUPPLEMENTAL_BY_SCOPE = {
     field('priority', 'Priority', 'picklist', picklistOptions(['low', 'medium', 'high', 'urgent'])),
     field('dueDate', 'Due date', 'date'),
     field('projectId', 'Project', 'lookup'),
-    field('relatedTo.type', 'Related record type', 'picklist', picklistOptions(['contact', 'deal', 'project', 'organization', 'none'])),
+    field('relatedTo.type', 'Related record type', 'picklist', picklistOptions([...TASK_RELATED_TYPES])),
     field('tags', 'Tags', 'multi-picklist')
   ],
   'sales:events': [

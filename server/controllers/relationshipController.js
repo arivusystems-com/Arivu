@@ -33,7 +33,7 @@ const People = require('../models/People');
 const Organization = require('../models/Organization');
 const { validateCardinality } = require('../services/relationshipEnforcement');
 const mongoose = require('mongoose');
-const { getRecordContextForUI } = require('../services/recordContextService');
+const { getRecordContextForUI, findTrashedRefs, isTrashedRef } = require('../services/recordContextService');
 const ModuleDefinition = require('../models/ModuleDefinition');
 const relationshipRegistry = require('../utils/relationshipRegistry');
 const { getRelationshipsForModule } = require('../utils/relationshipRegistry');
@@ -515,98 +515,8 @@ function cloneItemsLinkableDefaultRelationships() {
 }
 
 const { ensureQuoteRelationshipDefinitions } = require('../constants/defaultQuoteRelationships');
-
-async function ensureItemsRelationshipDefinitions() {
-  // Create minimal RelationshipDefinition rows if missing, so Items can use Link Record drawer.
-  // This is safe + idempotent; records are only created when absent.
-  const defs = [
-    {
-      relationshipKey: 'item_vendor',
-      source: { appKey: 'platform', moduleKey: 'items' },
-      target: { appKey: 'sales', moduleKey: 'organizations' },
-      cardinality: 'MANY_TO_ONE',
-      ownership: 'TARGET',
-      required: false,
-      cascade: { onDelete: 'DETACH' },
-      ui: {
-        source: { showAs: 'TAB', label: 'Vendor' },
-        target: { showAs: 'TAB', label: 'Items (as Vendor)' },
-        picker: { enabled: true, searchable: true }
-      },
-      automation: { allowed: true },
-      enabled: true
-    },
-    {
-      relationshipKey: 'item_deals',
-      source: { appKey: 'platform', moduleKey: 'items' },
-      target: { appKey: 'sales', moduleKey: 'deals' },
-      cardinality: 'MANY_TO_MANY',
-      ownership: 'SOURCE',
-      required: false,
-      cascade: { onDelete: 'DETACH' },
-      ui: {
-        source: { showAs: 'TAB', label: 'Linked Deals' },
-        target: { showAs: 'TAB', label: 'Linked Items' },
-        picker: { enabled: true, searchable: true }
-      },
-      automation: { allowed: true },
-      enabled: true
-    },
-    {
-      relationshipKey: 'item_people',
-      source: { appKey: 'platform', moduleKey: 'items' },
-      target: { appKey: 'sales', moduleKey: 'people' },
-      cardinality: 'MANY_TO_MANY',
-      ownership: 'SOURCE',
-      required: false,
-      cascade: { onDelete: 'DETACH' },
-      ui: {
-        source: { showAs: 'TAB', label: 'Linked Contacts' },
-        target: { showAs: 'TAB', label: 'Linked Items' },
-        picker: { enabled: true, searchable: true }
-      },
-      automation: { allowed: true },
-      enabled: true
-    },
-    {
-      relationshipKey: 'item_forms',
-      source: { appKey: 'platform', moduleKey: 'items' },
-      target: { appKey: 'platform', moduleKey: 'forms' },
-      cardinality: 'MANY_TO_MANY',
-      ownership: 'SOURCE',
-      required: false,
-      cascade: { onDelete: 'DETACH' },
-      ui: {
-        source: { showAs: 'TAB', label: 'Linked Forms' },
-        target: { showAs: 'TAB', label: 'Linked Items' },
-        picker: { enabled: true, searchable: true }
-      },
-      automation: { allowed: true },
-      enabled: true
-    }
-  ];
-
-  for (const def of defs) {
-    const key = String(def.relationshipKey || '').toLowerCase();
-    if (!key) continue;
-    // eslint-disable-next-line no-await-in-loop
-    await RelationshipDefinition.updateOne(
-      { relationshipKey: key },
-      {
-        $set: {
-          ...def,
-          relationshipKey: key,
-          enabled: true,
-          status: 'ACTIVE'
-        },
-        $setOnInsert: {
-          createdBy: 'system'
-        }
-      },
-      { upsert: true }
-    );
-  }
-}
+const { ensureItemsRelationshipDefinitions } = require('../constants/defaultItemRelationships');
+const { applyLinkToTask, applyUnlinkToTask } = require('../services/taskRelatedLinkSync');
 
 /**
  * Idempotent: upsert platform RelationshipDefinition rows touching the requested module.
@@ -929,6 +839,7 @@ exports.linkRecords = async (req, res) => {
 
     // Get relationship definition
     const relDef = await RelationshipDefinition.findOne({
+      organizationId: RelationshipDefinition.visibleTo(organizationId),
       relationshipKey: normalizedRelKey,
       enabled: true
     });
@@ -977,23 +888,8 @@ exports.linkRecords = async (req, res) => {
       });
     }
 
-    // Validate cardinality
-    const cardinalityValidation = await validateCardinality(
-      organizationId,
-      normalizedRelKey,
-      normalizedSource,
-      normalizedTarget
-    );
-
-    if (!cardinalityValidation.valid) {
-      return res.status(400).json({
-        success: false,
-        message: 'Cardinality validation failed',
-        errors: cardinalityValidation.errors
-      });
-    }
-
-    // Check for duplicate relationship
+    // Check for duplicate relationship before cardinality: the record's own save may already have
+    // created this exact link, which is "already exists" (409), not a cardinality violation.
     const existing = await RelationshipInstance.findOne({
       organizationId,
       relationshipKey: normalizedRelKey,
@@ -1012,6 +908,22 @@ exports.linkRecords = async (req, res) => {
       });
     }
 
+    // Validate cardinality
+    const cardinalityValidation = await validateCardinality(
+      organizationId,
+      normalizedRelKey,
+      normalizedSource,
+      normalizedTarget
+    );
+
+    if (!cardinalityValidation.valid) {
+      return res.status(400).json({
+        success: false,
+        message: 'Cardinality validation failed',
+        errors: cardinalityValidation.errors
+      });
+    }
+
     // TODO: Permission check (stub for now)
     // await checkRelationshipPermission(req.user, relationshipKey, source, target, 'link');
 
@@ -1023,6 +935,9 @@ exports.linkRecords = async (req, res) => {
       target: normalizedTarget,
       createdBy: req.user._id
     });
+
+    await applyLinkToTask({ organizationId, source: normalizedSource, target: normalizedTarget })
+      .catch((error) => console.error('[relationshipController] Related To sync failed:', error.message));
 
     try {
       await syncPeopleOrganizationLink({
@@ -1149,9 +1064,11 @@ exports.getRecordLinks = async (req, res) => {
       };
     });
 
+    const trashed = await findTrashedRefs(organizationId, data.map((link) => link.relatedRecord));
+
     return res.status(200).json({
       success: true,
-      data
+      data: data.filter((link) => !isTrashedRef(trashed, link.relatedRecord))
     });
   } catch (error) {
     console.error('[relationshipController] Error getting record links:', error);
@@ -1294,6 +1211,8 @@ exports.unlinkRecords = async (req, res) => {
 
     // Delete relationship instance
     await RelationshipInstance.deleteOne({ _id: relationshipInstance._id });
+    await applyUnlinkToTask({ organizationId, source: src, target: tgt })
+      .catch((error) => console.error('[relationshipController] Related To sync failed:', error.message));
 
     res.status(200).json({
       success: true,

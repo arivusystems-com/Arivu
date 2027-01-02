@@ -7,9 +7,11 @@ const { requireAppEntitlement } = require('../middleware/requireAppEntitlementMi
 const { lazySalesInitialization } = require('../middleware/lazySalesInitializationMiddleware');
 const { requireSalesApp } = require('../middleware/requireSalesAppMiddleware');
 const { checkPermission } = require('../middleware/permissionMiddleware');
+const { organizationIsolation } = require('../middleware/organizationMiddleware');
 
 // All routes require authentication
 router.use(protect);
+router.use(organizationIsolation); // Tenant DB routing and user/org time zone
 router.use(resolveAppContext); // After auth, resolve appKey from URL
 router.use(requireAppEntitlement); // Check user's app entitlements
 router.use(lazySalesInitialization); // Lazy initialize Sales if needed

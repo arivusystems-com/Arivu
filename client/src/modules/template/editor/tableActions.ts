@@ -597,6 +597,7 @@ export function bindTableSelection(editor: Editor): void {
   selectionEditor = editor;
   let pendingShift = false;
   let pendingRightClick = false;
+  let dragAnchorElement: HTMLElement | null = null;
 
   const attachFrameHandlers = () => {
     const doc = editor.Canvas.getFrameEl()?.contentDocument;
@@ -606,6 +607,7 @@ export function bindTableSelection(editor: Editor): void {
     if (prior) {
       doc.removeEventListener('mousedown', prior.onMouseDown, true);
       doc.removeEventListener('mousedown', prior.onTrackModifiers, true);
+      doc.removeEventListener('dragstart', prior.onDragStart, true);
     }
 
     const onTrackModifiers = (event: MouseEvent) => {
@@ -613,7 +615,15 @@ export function bindTableSelection(editor: Editor): void {
       pendingRightClick = event.button === 2;
     };
 
+    // Rows are natively draggable; a drag that starts in a cell must select cells, not move the row.
+    const onDragStart = (event: DragEvent) => {
+      if (!dragAnchorElement || !(event.target as Node | null)?.contains(dragAnchorElement)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+
     const onMouseDown = (event: MouseEvent) => {
+      dragAnchorElement = null;
       if (event.button !== 0) return;
       if (isTableMutationInProgress() || isTableSheetEditing()) return;
 
@@ -627,6 +637,7 @@ export function bindTableSelection(editor: Editor): void {
       const table = findTableRoot(cell);
       if (!ctx || !table) return;
 
+      dragAnchorElement = cell.view?.el ?? null;
       const anchorRow = ctx.logicalRow;
       const anchorCol = ctx.logicalCol;
       const tableId = String(table.getId());
@@ -664,6 +675,7 @@ export function bindTableSelection(editor: Editor): void {
 
       const onUp = (upEvent: MouseEvent) => {
         selectionDragActive = false;
+        dragAnchorElement = null;
         doc.removeEventListener('mousemove', onMove, true);
         doc.removeEventListener('mouseup', onUp, true);
         window.removeEventListener('mouseup', onUp, true);
@@ -683,11 +695,14 @@ export function bindTableSelection(editor: Editor): void {
 
     doc.addEventListener('mousedown', onTrackModifiers, true);
     doc.addEventListener('mousedown', onMouseDown, true);
-    doc.__arivuTableSelectionHandlers = { onMouseDown, onTrackModifiers };
+    doc.addEventListener('dragstart', onDragStart, true);
+    doc.__arivuTableSelectionHandlers = { onMouseDown, onTrackModifiers, onDragStart };
     syncSelectionHighlights();
   };
 
   editor.on('canvas:frame:load', attachFrameHandlers);
+  // The frame document can be replaced after the first attach; bind to the final one.
+  editor.on('load', attachFrameHandlers);
   attachFrameHandlers();
 
   editor.on('component:selected', (component: Component) => {
@@ -722,6 +737,7 @@ export function bindTableSelection(editor: Editor): void {
     if (doc && prior) {
       doc.removeEventListener('mousedown', prior.onMouseDown, true);
       doc.removeEventListener('mousedown', prior.onTrackModifiers, true);
+      doc.removeEventListener('dragstart', prior.onDragStart, true);
       delete doc.__arivuTableSelectionHandlers;
     }
     clearSelectionHighlights(editor);

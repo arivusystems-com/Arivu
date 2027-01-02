@@ -1722,5 +1722,65 @@
   "conferenceSetupProviderNotConfigured": {
     "message": "{provider} calendar integration is not configured for this workspace. Ask an admin to enable it, or paste a join link.",
     "description": "Warning when conference provider OAuth is not configured server-side"
+  },
+  "participantsCrmLabel": {
+    "message": "संपर्क और लीड",
+    "description": "Event participants picker"
+  },
+  "participantsCrmPlaceholder": {
+    "message": "संपर्क और लीड खोजें…",
+    "description": "Event participants picker"
+  },
+  "participantsExternalLabel": {
+    "message": "बाहरी प्रतिभागी",
+    "description": "Event participants picker"
+  },
+  "participantsExternalPlaceholder": {
+    "message": "ईमेल पते दर्ज करें…",
+    "description": "Event participants picker"
+  },
+  "participantsInvalidEmail": {
+    "message": "मान्य ईमेल पता दर्ज करें।",
+    "description": "Event participants picker"
+  },
+  "participantsNoResults": {
+    "message": "कोई मिलता-जुलता रिकॉर्ड नहीं",
+    "description": "Event participants picker"
+  },
+  "participantsSearchFailed": {
+    "message": "खोज विफल रही। फिर से प्रयास करें।",
+    "description": "Event participants picker"
+  },
+  "participantsNoEmail": {
+    "message": "कोई ईमेल नहीं",
+    "description": "Event participants picker"
+  },
+  "participantsTypeContact": {
+    "message": "संपर्क",
+    "description": "Event participants picker"
+  },
+  "participantsTypeLead": {
+    "message": "लीड",
+    "description": "Event participants picker"
+  },
+  "participantsRemove": {
+    "message": "{name} को हटाएँ",
+    "description": "Event participants picker"
+  },
+  "participantsRsvpPending": {
+    "message": "कोई जवाब नहीं",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpAccepted": {
+    "message": "स्वीकार किया",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpDeclined": {
+    "message": "अस्वीकार किया",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpTentative": {
+    "message": "शायद",
+    "description": "Participant invitation response"
   }
 }

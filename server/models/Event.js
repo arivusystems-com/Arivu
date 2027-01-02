@@ -178,6 +178,18 @@ const eventSchema = new Schema({
     type: Schema.Types.ObjectId,
     ref: 'User'
   }],
+  // Contacts, Leads and external invitees (see services/eventParticipantService.js)
+  participants: [{
+    _id: false,
+    type: { type: String, enum: ['contact', 'lead', 'external'], required: true },
+    personId: { type: Schema.Types.ObjectId, ref: 'People', default: null },
+    email: { type: String, trim: true, lowercase: true, default: '' },
+    name: { type: String, trim: true, default: '' },
+    rsvp: { type: String, enum: ['pending', 'accepted', 'declined', 'tentative'], default: 'pending' },
+    invitedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    invitedAt: { type: Date, default: null },
+    respondedAt: { type: Date, default: null }
+  }],
   // Agenda / purpose for meetings (separate from system notes array/history)
   agendaNotes: {
     type: String,

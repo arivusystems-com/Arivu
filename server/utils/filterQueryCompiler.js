@@ -2,6 +2,15 @@
  * Compiles client filterQuery AST into MongoDB boolean clauses.
  */
 
+const {
+  PEOPLE_SALES_ROLE_PATH,
+  PEOPLE_SALES_LEAD_STATUS_PATH,
+  PEOPLE_SALES_CONTACT_STATUS_PATH,
+} = require('./peopleFieldRegistry');
+
+/** Filter keys whose list value is not simply the stored field of the same name. */
+const LIST_STATUS_KEYS = ['derivedStatus', 'lead_status', 'contact_status'];
+
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -103,6 +112,100 @@ function compilePeopleNameClause(operator, value) {
   return null;
 }
 
+const BLANK_STATUS = { $in: [null, ''] };
+const PEOPLE_ROLE = PEOPLE_SALES_ROLE_PATH;
+const PEOPLE_LEAD_STATUS = PEOPLE_SALES_LEAD_STATUS_PATH;
+const PEOPLE_CONTACT_STATUS = PEOPLE_SALES_CONTACT_STATUS_PATH;
+
+/**
+ * Status a list shows when derivedStatus is blank: [stored status path, records it applies to].
+ * Keep in sync with resolveOrganizationKeyFieldStatus and resolvePeopleListStatus on the client.
+ */
+const DISPLAYED_STATUS_FALLBACKS = {
+  organizations: [
+    ['customerStatus', { 'types.0': /^(Customer|Lead|Marketing Lead)$/i }],
+    ['partnerStatus', { 'types.0': /^Partner$/i }],
+    ['vendorStatus', { 'types.0': /^Vendor$/i }],
+  ],
+  people: [
+    [PEOPLE_LEAD_STATUS, { [PEOPLE_ROLE]: { $ne: 'Contact' } }],
+    [PEOPLE_CONTACT_STATUS, { [PEOPLE_ROLE]: 'Contact' }],
+    [
+      PEOPLE_CONTACT_STATUS,
+      { [PEOPLE_ROLE]: { $nin: ['Lead', 'Contact'] }, [PEOPLE_LEAD_STATUS]: BLANK_STATUS },
+    ],
+  ],
+};
+
+/** People statuses are flattened in list responses but stored under SALES participation. */
+const PEOPLE_LIST_STATUS_PATHS = {
+  lead_status: PEOPLE_LEAD_STATUS,
+  contact_status: PEOPLE_CONTACT_STATUS,
+};
+
+/** Matcher for a list status filter key, or null when the key is a plain stored field. */
+function getListStatusMatcher(fieldKey, moduleKey) {
+  if (moduleKey === 'people' && Object.hasOwn(PEOPLE_LIST_STATUS_PATHS, fieldKey)) {
+    return (buildClause) => buildClause(PEOPLE_LIST_STATUS_PATHS[fieldKey]);
+  }
+  const fallbacks = fieldKey === 'derivedStatus' ? DISPLAYED_STATUS_FALLBACKS[moduleKey] : null;
+  if (!fallbacks) return null;
+  return (buildClause) => ({
+    $or: [
+      buildClause('derivedStatus'),
+      ...fallbacks.map(([path, appliesTo]) => ({
+        $and: [{ derivedStatus: BLANK_STATUS }, appliesTo, buildClause(path)],
+      })),
+    ],
+  });
+}
+
+function compileListStatusClause(match, operator, value) {
+  const hasStatus = () => match((path) => ({ [path]: { $nin: [null, ''] } }));
+
+  if (operator === 'is_not_empty') return hasStatus();
+  if (operator === 'is_empty') return { $nor: [hasStatus()] };
+
+  if (operator === 'contains' || operator === 'not_contains') {
+    if (typeof value !== 'string' || !compileContainsClause('derivedStatus', value)) return null;
+    const contains = match((path) => compileContainsClause(path, value));
+    return operator === 'contains' ? contains : { $nor: [contains] };
+  }
+
+  const values = (Array.isArray(value) ? value : [value])
+    .filter((v) => v !== null && v !== undefined && v !== '')
+    .map(String);
+  if (values.length === 0) return null;
+  const matches = match((path) => ({ [path]: { $in: values } }));
+  return operator === 'is_not' || operator === 'is_none_of' ? { $nor: [matches] } : matches;
+}
+
+/**
+ * Flat list params ("derivedStatus=Active") for status filters, as filterQuery rules.
+ * Arrays arrive comma-joined, so both the whole value and its parts are matched.
+ */
+function applyFlatListStatusParams(query, params, moduleKey) {
+  let next = query;
+  for (const fieldKey of LIST_STATUS_KEYS) {
+    const match = getListStatusMatcher(fieldKey, moduleKey);
+    const raw = params?.[fieldKey];
+    if (!match || raw === undefined || raw === '') continue;
+
+    let clause;
+    if (raw === null || raw === 'null') clause = compileListStatusClause(match, 'is_empty');
+    else if (raw === '__not_empty__') clause = compileListStatusClause(match, 'is_not_empty');
+    else {
+      const values = (Array.isArray(raw) ? raw : [raw]).flatMap((entry) => {
+        const text = String(entry);
+        return [text, ...text.split(',').map((part) => part.trim())];
+      });
+      clause = compileListStatusClause(match, 'is_any_of', [...new Set(values)]);
+    }
+    if (clause) next = { ...next, $and: [...(next.$and || []), clause] };
+  }
+  return next;
+}
+
 function compileIsEmptyClause(fieldKey, value) {
   if (value === 'unassigned') {
     return {
@@ -160,6 +263,12 @@ function compileRuleToMongo(rule, moduleKey, context = {}) {
   if (moduleKey === 'people' && rule.fieldKey === 'name') {
     const nameClause = compilePeopleNameClause(operator, value);
     if (nameClause) return nameClause;
+  }
+
+  // Lists only: reports and marketing audiences group and match on the stored fields.
+  const statusMatcher = context.isList ? getListStatusMatcher(fieldKey, moduleKey) : null;
+  if (statusMatcher) {
+    return compileListStatusClause(statusMatcher, operator, value);
   }
 
   if (operator === 'is_empty') {
@@ -309,7 +418,7 @@ function parseFilterQueryParam(raw) {
  * @param {object} baseQuery
  * @param {string|object|null} filterQueryParam
  * @param {string} moduleKey
- * @param {{ userId?: string|import('mongoose').Types.ObjectId }} [context]
+ * @param {{ userId?: string|import('mongoose').Types.ObjectId, isList?: boolean }} [context]
  */
 function applyFilterQueryToMongoQuery(baseQuery, filterQueryParam, moduleKey, context = {}) {
   const ast = parseFilterQueryParam(filterQueryParam);
@@ -331,4 +440,6 @@ module.exports = {
   parseFilterQueryParam,
   compileNode,
   applyFilterQueryToMongoQuery,
+  applyFlatListStatusParams,
+  LIST_STATUS_KEYS,
 };

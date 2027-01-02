@@ -1,5 +1,6 @@
 const ModuleDefinition = require('../models/ModuleDefinition');
 const RelationshipDefinition = require('../models/RelationshipDefinition');
+const { ensureItemsRelationshipDefinitions } = require('../constants/defaultItemRelationships');
 const relationshipRegistry = require('../utils/relationshipRegistry');
 const { getOutgoingRelationships, getIncomingRelationships } = require('../utils/relationshipRegistry');
 const { filterFieldsByReadAccess, filterFieldsByWriteAccess, validateFieldWrite } = require('../utils/fieldAccessControl');
@@ -156,6 +157,19 @@ function normalizeRelationshipCardinality(rawType) {
     return 'MANY_TO_MANY';
 }
 
+// Must run before key matching, or a save generates a duplicate definition for an Items link.
+async function ensureItemsRelationshipsIfReferenced(relationships, sourceModuleKey = '') {
+    const referencesItems = String(sourceModuleKey || '').toLowerCase() === 'items'
+        || (Array.isArray(relationships) ? relationships : []).some((row) => {
+            const raw = row?.targetModuleKey ?? row?.targetModule;
+            const target = typeof raw === 'object' ? raw?.key ?? raw?.moduleKey : raw;
+            return String(target || '').toLowerCase().trim() === 'items';
+        });
+    if (!referencesItems) return;
+    await ensureItemsRelationshipDefinitions();
+    await relationshipRegistry.refreshRelationshipKeyCache();
+}
+
 async function ensureDocumentRelationshipsIfReferenced(relationships, sourceModuleKey = '') {
     const moduleKey = String(sourceModuleKey || '').toLowerCase();
     const keys = (Array.isArray(relationships) ? relationships : [])
@@ -176,7 +190,8 @@ async function ensureDocumentRelationshipsIfReferenced(relationships, sourceModu
     await relationshipRegistry.refreshRelationshipKeyCache();
 }
 
-async function ensurePlatformRelationshipDefinition({
+async function ensureTenantRelationshipDefinition({
+    organizationId,
     relationshipKey,
     sourceAppKey,
     sourceModuleKey,
@@ -191,10 +206,13 @@ async function ensurePlatformRelationshipDefinition({
     const normalizedTargetModuleKey = String(targetModuleKey || '').toLowerCase().trim();
     const normalizedTargetAppKey = resolveModuleAppKey(targetModuleKey, 'platform');
 
-    if (!normalizedKey || !normalizedSourceModuleKey || !normalizedTargetModuleKey) return false;
+    if (!organizationId || !normalizedKey || !normalizedSourceModuleKey || !normalizedTargetModuleKey) return false;
+
+    // A tenant may not shadow a platform key.
+    if (await RelationshipDefinition.exists({ organizationId: null, relationshipKey: normalizedKey })) return false;
 
     await RelationshipDefinition.updateOne(
-        { relationshipKey: normalizedKey },
+        { organizationId, relationshipKey: normalizedKey },
         {
             $setOnInsert: {
                 relationshipKey: normalizedKey,
@@ -3273,6 +3291,7 @@ exports.listModules = async (req, res) => {
             relationships: m.key === 'events' ? cloneEventsDefaultRelationships() : m.key === 'deals' ? cloneDealDefaultRelationships() : m.key === 'people' ? clonePeopleDefaultRelationships() : m.key === 'organizations' ? cloneOrganizationsDefaultRelationships() : m.key === 'cases' ? cloneCasesDefaultRelationships() : m.key === 'tasks' ? [] : m.key === 'items' ? [
                 {
                     name: 'Vendor',
+                    relationshipKey: 'item_vendor',
                     type: 'lookup',
                     targetModuleKey: 'organizations',
                     localField: 'vendor',
@@ -3288,6 +3307,7 @@ exports.listModules = async (req, res) => {
                 },
                 {
                     name: 'Linked Deals',
+                    relationshipKey: 'item_deals',
                     type: 'many_to_many',
                     targetModuleKey: 'deals',
                     localField: 'linked_deals',
@@ -3303,6 +3323,7 @@ exports.listModules = async (req, res) => {
                 },
                 {
                     name: 'Linked Forms',
+                    relationshipKey: 'item_forms',
                     type: 'many_to_many',
                     targetModuleKey: 'forms',
                     localField: 'linked_forms',
@@ -3318,6 +3339,7 @@ exports.listModules = async (req, res) => {
                 },
                 {
                     name: 'Linked Contacts',
+                    relationshipKey: 'item_people',
                     type: 'many_to_many',
                     targetModuleKey: 'people',
                     localField: 'linked_contacts',
@@ -6511,8 +6533,8 @@ exports.updateModule = async (req, res) => {
         
         // Always update relationships if provided (even if empty array).
         // Implementation decision: tenant settings only update ModuleDefinition.relationships
-        // (tenant config: enable/disable, labels, display options). We do NOT create or
-        // update RelationshipDefinition here; that is platform canonical schema (seeds/migrations only).
+        // (tenant config: enable/disable, labels, display options). A pair with no
+        // definition gets one owned by this tenant; platform definitions come from seeds only.
         // Every entry must include relationshipKey that matches an existing RelationshipDefinition.
         // If an entry has targetModuleKey but no relationshipKey, resolve from platform (so Settings UI
         // relationships show in the Link Record drawer without requiring relationshipKey in the UI).
@@ -6526,6 +6548,7 @@ exports.updateModule = async (req, res) => {
                 if (typeof raw === 'object') return String(raw.key ?? raw.moduleKey ?? '').toLowerCase().trim();
                 return String(raw).toLowerCase().trim();
             };
+            await ensureItemsRelationshipsIfReferenced(newRelationships, sourceModuleKey);
             const outgoing = await getOutgoingRelationships(sourceAppKey, sourceModuleKey);
             const incoming = getIncomingRelationships(sourceAppKey, sourceModuleKey);
             let createdDefinitions = false;
@@ -6546,7 +6569,8 @@ exports.updateModule = async (req, res) => {
                         continue;
                     }
                     const generatedKey = currentKey || `${sourceModuleKey}_${targetKey}`.replace(/[^a-z0-9_]/g, '_');
-                    await ensurePlatformRelationshipDefinition({
+                    await ensureTenantRelationshipDefinition({
+                        organizationId: req.user.organizationId,
                         relationshipKey: generatedKey,
                         sourceAppKey,
                         sourceModuleKey,
@@ -7028,6 +7052,7 @@ exports.updateSystemModule = async (req, res) => {
                 if (typeof raw === 'object') return String(raw.key ?? raw.moduleKey ?? '').toLowerCase().trim();
                 return String(raw).toLowerCase().trim();
             };
+            await ensureItemsRelationshipsIfReferenced(newRelationships, sourceModuleKey);
             const outgoing = await getOutgoingRelationships(sourceAppKey, sourceModuleKey);
             const incoming = getIncomingRelationships(sourceAppKey, sourceModuleKey);
             let createdDefinitions = false;
@@ -7048,7 +7073,8 @@ exports.updateSystemModule = async (req, res) => {
                         continue;
                     }
                     const generatedKey = relKey || `${sourceModuleKey}_${targetKey}`.replace(/[^a-z0-9_]/g, '_');
-                    await ensurePlatformRelationshipDefinition({
+                    await ensureTenantRelationshipDefinition({
+                        organizationId: req.user.organizationId,
                         relationshipKey: generatedKey,
                         sourceAppKey,
                         sourceModuleKey,

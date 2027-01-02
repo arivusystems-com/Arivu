@@ -1,5 +1,6 @@
 'use strict';
 
+const { describe, it, expect } = require('../../../../tests/helpers/jestStyle');
 /**
  * CI gate: every required ModuleDefinition key must exist in Astra MODULES.
  */

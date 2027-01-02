@@ -1,4 +1,5 @@
 const Item = require('../models/Item');
+const { applyListSharingToQuery } = require('../utils/sharingQueryUtils');
 const ItemVariant = require('../models/ItemVariant');
 const mongoose = require('mongoose');
 const {
@@ -192,6 +193,7 @@ exports.getItems = async (req, res) => {
         
         const { applyListFilterQueryParam } = require('../utils/listFilterQuery');
         query = applyListFilterQueryParam(query, req.query, 'items', { userId: req.user?._id });
+        query = applyListSharingToQuery(query, req, 'items');
 
         // Pagination
         const page = parseInt(req.query.page) || 1;
@@ -682,7 +684,7 @@ exports.updateStock = async (req, res) => {
 // @access  Private
 exports.getLowStockItems = async (req, res) => {
     try {
-        const items = await Item.getLowStockItems(req.user.organizationId);
+        const items = await Item.getLowStockItems(req.user.organizationId, applyListSharingToQuery({}, req, 'items'));
         
         res.status(200).json({
             success: true,
@@ -713,7 +715,7 @@ exports.getItemsByType = async (req, res) => {
             });
         }
         
-        const items = await Item.getItemsByType(req.user.organizationId, type);
+        const items = await Item.getItemsByType(req.user.organizationId, type, applyListSharingToQuery({}, req, 'items'));
         
         res.status(200).json({
             success: true,
@@ -734,7 +736,7 @@ exports.getItemsByType = async (req, res) => {
 // @access  Private
 exports.getItemStatistics = async (req, res) => {
     try {
-        const stats = await Item.getItemStatistics(req.user.organizationId);
+        const stats = await Item.getItemStatistics(req.user.organizationId, applyListSharingToQuery({}, req, 'items'));
         
         res.status(200).json({
             success: true,

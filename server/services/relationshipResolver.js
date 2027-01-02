@@ -325,6 +325,7 @@ async function isRequiredRelationshipSatisfied(organizationId, appKey, moduleKey
 
     // Get relationship definition
     const relDef = await RelationshipDefinition.findOne({
+      organizationId: RelationshipDefinition.visibleTo(organizationId),
       relationshipKey: normalizedRelKey,
       enabled: true
     });

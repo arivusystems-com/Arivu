@@ -158,6 +158,12 @@ export function formatNumberWithDisplayPrefs(
   } else if (style === 'currency') {
     minimumFractionDigits = prefs.truncateTrailingZeros ? 0 : places;
   }
+  // A caller may set only one bound; Intl throws when the preferred other bound crosses it.
+  if (minimumFractionDigits !== undefined && maximumFractionDigits !== undefined
+    && minimumFractionDigits > maximumFractionDigits) {
+    if (hasMax) minimumFractionDigits = maximumFractionDigits;
+    else maximumFractionDigits = minimumFractionDigits;
+  }
 
   const groupingLocale = prefs.digitGroupingPattern === 'indian' ? 'en-IN' : 'en-US';
   const currency =

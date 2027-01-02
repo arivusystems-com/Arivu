@@ -31,7 +31,7 @@ const tenantContext = async (req, res, next) => {
 
         if (!organization || !dedicatedDbName || !dedicatedInitialized) {
             // No tenant DB — tenant models use master (arivu_master).
-            return next();
+            return enterTenantContext({ organizationId: organization?._id }, next);
         }
 
         let connection;

@@ -25,6 +25,7 @@ import {
 import { getDealFieldMetadata, getDealSystemFields } from '@/platform/fields/dealFieldModel';
 import { getGlobalSystemFieldKeys } from '@/platform/fields/fieldCapabilityEngine';
 import { getKeyFields, getFieldDisplayLabel, stripHtmlForDetailDisplay } from '@/utils/fieldDisplay';
+import { formatCurrencyFieldValue } from '@/utils/currencyOptions';
 import { i18n } from '@/i18n/index';
 import { resolveFieldLabel } from '@/utils/fieldLabelResolver';
 import { resolvePipelineLabel, resolveStageOrPicklistLabel } from '@/utils/configurableLabelResolver';
@@ -636,6 +637,9 @@ export const createDealRecordAdapter = ({
           if (option) {
             displayValue = option.label ?? option.name ?? displayValue;
           }
+        }
+        if (String(moduleField?.dataType || '').toLowerCase() === 'currency') {
+          displayValue = formatCurrencyFieldValue(rawValue, { fieldDef: moduleField, record });
         }
 
         const isTextArea = fieldType === 'text' && String(moduleField?.dataType || '').toLowerCase().includes('area');

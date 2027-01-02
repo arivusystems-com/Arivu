@@ -54,7 +54,8 @@ async function continueWithTenantDb(req, res, next, organization) {
     const initialized = organization?.database?.initialized;
 
     if (!dbName || !initialized) {
-        return next();
+        // No tenant DB, but downstream code still needs to know the tenant.
+        return enterTenantContext({ organizationId: organization?._id }, next);
     }
 
     let connection;

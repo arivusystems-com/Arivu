@@ -555,6 +555,10 @@
     "message": "Nenhuma correspondência.",
     "description": "Listbox filter empty state"
   },
+  "editableFieldRequired": {
+    "message": "{field} é obrigatório.",
+    "description": "Inline field error when a required field is cleared; field is the field label"
+  },
   "editableUnknownUser": {
     "message": "Usuário desconhecido",
     "description": "User option fallback label"

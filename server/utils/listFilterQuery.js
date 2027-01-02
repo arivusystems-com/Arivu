@@ -1,4 +1,4 @@
-const { applyFilterQueryToMongoQuery } = require('./filterQueryCompiler');
+const { applyFilterQueryToMongoQuery, applyFlatListStatusParams } = require('./filterQueryCompiler');
 const { buildDateFieldQuery } = require('./listQueryBuilders/tasksListQuery');
 
 const DATE_PARAM_SUFFIXES = ['Preset', 'Op', 'From', 'To', 'Days'];
@@ -25,6 +25,20 @@ const ASSIGNED_TO_LIST_MODULES = new Set([
 const FLAT_USER_IDENTITY_FIELDS = ['createdBy', 'modifiedBy'];
 
 /**
+ * Add a request-supplied condition without replacing one already on the query.
+ * Existing conditions may be tenant, soft-delete or record-visibility scope, so a
+ * request may only narrow them.
+ * @param {object} query
+ * @param {string} fieldKey
+ * @param {unknown} condition
+ */
+function andFieldCondition(query, fieldKey, condition) {
+  const existing = query[fieldKey];
+  if (existing === undefined) return { ...query, [fieldKey]: condition };
+  return { ...query, $and: [...(query.$and || []), { [fieldKey]: condition }] };
+}
+
+/**
  * Collect field prefixes that have date filter query params ({field}Preset / {field}Op / …).
  * @param {Record<string, unknown>} params
  * @returns {Set<string>}
@@ -33,6 +47,7 @@ function collectDateFilterPrefixes(params) {
   const prefixes = new Set();
   if (!params || typeof params !== 'object') return prefixes;
   for (const key of Object.keys(params)) {
+    if (key.startsWith('$')) continue;
     for (const suffix of DATE_PARAM_SUFFIXES) {
       if (key.endsWith(suffix) && key.length > suffix.length) {
         prefixes.add(key.slice(0, -suffix.length));
@@ -62,7 +77,7 @@ function applyDateFilterQueryParams(query, params) {
         { $or: [{ [prefix]: null }, { [prefix]: { $exists: false } }] },
       ];
     } else if (condition) {
-      next[prefix] = condition;
+      next = andFieldCondition(next, prefix, condition);
     }
   }
   return next;
@@ -82,8 +97,11 @@ function applyFlatUserIdentityField(query, params, fieldKey, context = {}) {
     return next;
   }
 
+  // Builders may copy the raw token onto the query; only that copy may be dropped, never scope.
+  const isRawCopy = String(next[fieldKey]) === String(raw);
+
   if (raw === 'unassigned' || raw === 'null') {
-    delete next[fieldKey];
+    if (isRawCopy) delete next[fieldKey];
     next.$and = [
       ...(next.$and || []),
       { $or: [{ [fieldKey]: null }, { [fieldKey]: { $exists: false } }] },
@@ -92,7 +110,7 @@ function applyFlatUserIdentityField(query, params, fieldKey, context = {}) {
   }
 
   if (raw === 'assigned') {
-    delete next[fieldKey];
+    if (isRawCopy) delete next[fieldKey];
     next.$and = [
       ...(next.$and || []),
       { [fieldKey]: { $ne: null, $exists: true } },
@@ -102,8 +120,8 @@ function applyFlatUserIdentityField(query, params, fieldKey, context = {}) {
 
   const resolved = raw === 'me' ? context.userId : raw;
   if (!resolved) return next;
-  next[fieldKey] = resolved;
-  return next;
+  if (String(next[fieldKey]) === String(resolved)) return next;
+  return andFieldCondition(next, fieldKey, resolved);
 }
 
 /**
@@ -155,8 +173,9 @@ function applyListFilterQueryParam(query, params, moduleKey, context = {}) {
   let next = applyDateFilterQueryParams(query, params);
   next = applyFlatAssignedToQueryParam(next, params, moduleKey, context);
   next = applyFlatAuditUserQueryParams(next, params, context);
+  next = applyFlatListStatusParams(next, params, moduleKey);
   if (!params?.filterQuery) return next;
-  return applyFilterQueryToMongoQuery(next, params.filterQuery, moduleKey, context);
+  return applyFilterQueryToMongoQuery(next, params.filterQuery, moduleKey, { ...context, isList: true });
 }
 
 module.exports = {
@@ -165,6 +184,7 @@ module.exports = {
   applyFlatAssignedToQueryParam,
   applyFlatAuditUserQueryParams,
   collectDateFilterPrefixes,
+  DATE_PARAM_SUFFIXES,
   ASSIGNED_TO_LIST_MODULES,
   FLAT_USER_IDENTITY_FIELDS,
 };

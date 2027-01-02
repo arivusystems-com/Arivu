@@ -13,6 +13,27 @@ const CALENDAR_SCOPES = [
   'https://www.googleapis.com/auth/userinfo.email'
 ];
 
+const GOOGLE_EVENTS_SCOPE = CALENDAR_SCOPES[0];
+const GOOGLE_SCOPE_MISSING_MESSAGE =
+  'Google Calendar access was not granted. Reconnect Google Calendar and allow all requested calendar permissions.';
+
+/** Google's consent screen lets users untick individual scopes; tokens are still issued. */
+function hasGoogleEventsScope(grantedScope) {
+  return String(grantedScope || '').split(/\s+/).includes(GOOGLE_EVENTS_SCOPE);
+}
+
+/** Replace Google's raw 403 for under-scoped (existing) connections with an actionable message. */
+function googleCalendarErrorMessage(err) {
+  const message = String(err?.message || '');
+  // Refresh token expired, revoked, or issued to a different OAuth client.
+  if (/invalid_grant/i.test(message)) {
+    return 'Google Calendar connection has expired or was revoked. Reconnect Google Calendar.';
+  }
+  return /insufficient (authentication scopes|permission)/i.test(message)
+    ? GOOGLE_SCOPE_MISSING_MESSAGE
+    : message;
+}
+
 const MICROSOFT_SCOPES = [
   'offline_access',
   'User.Read',
@@ -245,6 +266,10 @@ async function completeGoogleOAuthCallback({ code, state }) {
       error:
         'No refresh token returned. Disconnect the app in Google account settings and try again.'
     };
+  }
+
+  if (!hasGoogleEventsScope(tokens.scope)) {
+    return { ok: false, error: GOOGLE_SCOPE_MISSING_MESSAGE };
   }
 
   oauth2Client.setCredentials(tokens);
@@ -763,6 +788,7 @@ module.exports = {
   listConnectionStatus,
   getConnection,
   getGoogleCalendarClient,
+  googleCalendarErrorMessage,
   getMicrosoftAccessToken,
   getZoomAccessToken,
   graphRequest,

@@ -15,6 +15,45 @@ import { getQuoteFieldMetadata } from '@/platform/fields/quoteFieldModel';
 import { getModuleListConfig } from '@/platform/modules/moduleListRegistry';
 import { getFieldDisplayLabel, formatKeyToLabel } from '@/utils/fieldDisplay';
 import { shouldHideFieldWhenInventoryDisabled } from '@/utils/inventoryCapability';
+import {
+  ORGANIZATION_STATUS_FIELD_KEYS,
+  getDefaultOrganizationStatusFieldOptions,
+} from '@/utils/organizationStatusDefaults';
+import { defaultPicklistFallback } from '@/utils/peopleModuleFieldUtils';
+import { normalizeFilterSelectOptions } from '@/utils/picklistOptionUtils';
+
+/** Status fields behind the list "Status" column, in the order their options are offered. */
+const DISPLAYED_STATUS_FIELDS = {
+  organizations: {
+    keys: ORGANIZATION_STATUS_FIELD_KEYS,
+    getDefaults: getDefaultOrganizationStatusFieldOptions,
+  },
+  people: { keys: ['lead_status', 'contact_status'], getDefaults: defaultPicklistFallback },
+};
+
+/**
+ * "Status" shows the status of the record's type (customer, lead, ...), so its filter
+ * offers every one of those statuses once.
+ * @param {string} moduleKey
+ * @param {string} key
+ * @param {Array<Record<string, unknown>>} fields
+ */
+function resolveDisplayedStatusFilter(moduleKey, key, fields) {
+  const source = DISPLAYED_STATUS_FIELDS[moduleKey];
+  if (!source || key !== 'derivedStatus') return null;
+
+  const byValue = new Map();
+  for (const statusKey of source.keys) {
+    const configured = fields.find((field) => field?.key === statusKey)?.options;
+    const options = Array.isArray(configured) && configured.length > 0
+      ? configured
+      : [...source.getDefaults(statusKey)];
+    for (const option of normalizeFilterSelectOptions(options)) {
+      if (!byValue.has(option.value)) byValue.set(option.value, option);
+    }
+  }
+  return { dataType: 'status', filterType: 'multi-select', options: [...byValue.values()] };
+}
 
 /**
  * @param {string} fieldKey
@@ -171,6 +210,18 @@ export function buildFilterFieldsFromModuleFields(fields, moduleKey, inventoryEn
     })
     .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
 
+  const statusFilter = resolveDisplayedStatusFilter(moduleKey, 'derivedStatus', fields);
+  if (statusFilter) {
+    const statusField = fields.find((field) => field?.key === 'derivedStatus');
+    const typeField = fields.find((field) => field?.key === 'types' || field?.key === 'sales_type');
+    filterFields.push({
+      key: 'derivedStatus',
+      label: getFieldDisplayLabel(statusField || { key: 'derivedStatus' }, moduleKey),
+      ...statusFilter,
+      order: typeField?.order ?? filterFields.length + 1,
+    });
+  }
+
   return mergeRegistryFilterableSystemFields(filterFields, moduleKey, inventoryEnabled);
 }
 
@@ -203,7 +254,10 @@ export function buildListColumnsFromModuleFields(fields, moduleKey, inventoryEna
     .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
 
   mergeRegistryDefaultListColumns(columns, moduleKey, inventoryEnabled);
-  return mergeRegistryListCustomizeFields(columns, moduleKey, inventoryEnabled);
+  return mergeRegistryListCustomizeFields(columns, moduleKey, inventoryEnabled).map((column) => ({
+    ...column,
+    ...resolveDisplayedStatusFilter(moduleKey, column.key, fields),
+  }));
 }
 
 /**

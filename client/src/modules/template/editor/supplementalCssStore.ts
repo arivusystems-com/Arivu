@@ -186,5 +186,6 @@ export function bindSupplementalCss(editor: Editor): void {
   };
 
   editor.on('canvas:frame:load', reinject);
+  editor.on('canvas:frame:load:body', reinject);
   editor.on('load', reinject);
 }

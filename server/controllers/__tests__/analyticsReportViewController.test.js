@@ -78,7 +78,7 @@ describe('analyticsReportViewController', () => {
       const { report, ctx } = state.runs[0];
       assert.deepEqual(report.rowGroups, ['priority']);
       assert.equal(ctx.organizationId, ORG);
-      assert.deepEqual(ctx.runtimeFilters, { logic: 'AND', children: [{ fieldKey: 'status', operator: 'is', value: 'open' }] });
+      assert.deepEqual(ctx.runtimeFilters, { logic: 'AND', children: [{ fieldKey: 'status', operator: 'eq', value: 'open' }] });
       assert.equal(res.body.data.drill.level, 'group');
     });
 

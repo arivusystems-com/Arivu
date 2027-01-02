@@ -151,16 +151,11 @@
                   />
                 </div>
 
-                <div v-if="form.coreTrigger === 'schedule'" class="space-y-2">
-                  <label class="block text-xs font-medium text-gray-700 dark:text-gray-300">
-                    {{ t('process.setupFrequency') }}
-                  </label>
-                  <HeadlessSelect
-                    v-model="form.schedule.preset"
-                    :options="schedulePresetOptions"
-                    :button-class="SELECT_CLASS"
-                  />
-                </div>
+                <ScheduleRecurrenceFields
+                  v-if="form.coreTrigger === 'schedule'"
+                  v-model="form.schedule"
+                  :button-class="SELECT_CLASS"
+                />
 
                 <p v-if="form.coreTrigger === 'webhook'" class="text-xs text-amber-700 dark:text-amber-300">
                   {{ t('process.setupWebhookNote') }}
@@ -228,18 +223,13 @@ import { useRouter, useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import apiClient from '@/utils/apiClient';
 import HeadlessSelect from '@/components/ui/HeadlessSelect.vue';
+import ScheduleRecurrenceFields from '@/components/process-flow/ScheduleRecurrenceFields.vue';
 import HeadlessSwitch from '@/components/ui/HeadlessSwitch.vue';
 import {
   getAppOptions,
   getModuleOptions,
   loadProcessScopeFromRegistry,
   coreTriggerOptions,
-  getSchedulePresetOptions,
-  getScheduleDayOfWeekOptions,
-  getScheduleHour12Options,
-  getSchedulePeriodOptions,
-  toScheduleHour12,
-  toScheduleHour24,
   getTriggerBehaviourOptions,
   triggerBehaviourApplies,
   resolveTriggerBehaviourForSave,
@@ -280,7 +270,7 @@ const form = ref({
   triggerBehaviour: 'every_time',
   includeClosedRecords: false,
   updateWatchField: '__any__',
-  schedule: { preset: 'daily', hour: 9, minute: 0, dayOfWeek: 1, dayOfMonth: 1, timezone: 'UTC' }
+  schedule: { preset: 'daily', hour: 9, minute: 0 }
 });
 
 /** When set, Continue POSTs a draft with this process's graph (duplicate-as-create). */
@@ -295,26 +285,8 @@ const moduleOptions = computed(() => {
   return getModuleOptions(t, form.value.appKey);
 });
 const coreTriggerOptionsList = computed(() => coreTriggerOptions(t));
-const schedulePresetOptions = computed(() => getSchedulePresetOptions(t));
-const scheduleDayOfWeekOptions = computed(() => getScheduleDayOfWeekOptions(t));
-const scheduleHour12Options = computed(() => getScheduleHour12Options());
-const schedulePeriodOptions = computed(() => getSchedulePeriodOptions(t));
 const triggerBehaviourOptions = computed(() => getTriggerBehaviourOptions(t));
 const watchFieldOptions = computed(() => updateWatchFieldOptions(form.value.entityType, t));
-
-const scheduleHour12 = computed({
-  get: () => toScheduleHour12(form.value.schedule.hour),
-  set: (hour12) => {
-    form.value.schedule.hour = toScheduleHour24(hour12, schedulePeriod.value);
-  }
-});
-
-const schedulePeriod = computed({
-  get: () => (Number(form.value.schedule.hour) >= 12 ? 'PM' : 'AM'),
-  set: (period) => {
-    form.value.schedule.hour = toScheduleHour24(scheduleHour12.value, period);
-  }
-});
 
 const modulePlaceholder = computed(() => {
   if (!form.value.appKey) return t('process.setupSelectAppFirst');

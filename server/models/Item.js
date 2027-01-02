@@ -405,35 +405,37 @@ ItemSchema.methods.isOutOfStock = function() {
 };
 
 // Static method to get items by type
-ItemSchema.statics.getItemsByType = async function(organizationId, itemType) {
+ItemSchema.statics.getItemsByType = async function(organizationId, itemType, scope = {}) {
     return await this.find({
         organizationId: organizationId,
         item_type: itemType,
-        status: 'Active'
+        status: 'Active',
+        ...scope
     }).sort({ item_name: 1 });
 };
 
 // Static method to get low stock items
-ItemSchema.statics.getLowStockItems = async function(organizationId) {
+ItemSchema.statics.getLowStockItems = async function(organizationId, scope = {}) {
     return await this.find({
         organizationId: organizationId,
         item_type: { $in: ['Product', 'Serialized Product'] },
         status: 'Active',
         $expr: {
             $lte: ['$stock_quantity', '$reorder_level']
-        }
+        },
+        ...scope
     }).sort({ stock_quantity: 1 });
 };
 
 // Static method to get item statistics
-ItemSchema.statics.getItemStatistics = async function(organizationId) {
+ItemSchema.statics.getItemStatistics = async function(organizationId, scope = {}) {
     // Convert organizationId to ObjectId if it's a string
     const orgId = mongoose.Types.ObjectId.isValid(organizationId) 
         ? (organizationId instanceof mongoose.Types.ObjectId ? organizationId : new mongoose.Types.ObjectId(organizationId))
         : organizationId;
     
     return await this.aggregate([
-        { $match: { organizationId: orgId, deletedAt: null } },
+        { $match: { organizationId: orgId, deletedAt: null, ...scope } },
         {
             $group: {
                 _id: null,

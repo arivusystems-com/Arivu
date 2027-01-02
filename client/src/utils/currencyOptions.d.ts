@@ -52,6 +52,13 @@ export function formatCurrencyValue(
     locale?: string;
   }
 ): string | null;
+export function formatCurrencyFieldValue(
+  value: unknown,
+  opts?: {
+    fieldDef?: { key?: string; numberSettings?: Record<string, unknown> } | null;
+    record?: Record<string, unknown> | null;
+  }
+): string;
 export function formatCompactCurrencyValue(
   value: unknown,
   opts?: {

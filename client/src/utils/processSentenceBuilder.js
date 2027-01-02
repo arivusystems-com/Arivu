@@ -3,6 +3,9 @@
  */
 
 import { formatNumber } from '@/utils/localeFormat';
+import { formatMonthDay, scheduleRecurrence } from '@/utils/processDesignerConstants';
+
+const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const OPERATOR_PHRASES = {
   equals: 'is',
@@ -53,11 +56,19 @@ export function buildNodeSentence(node, process) {
         const time =
           minute === 0 ? `${h12} ${period}` : `${h12}:${String(minute).padStart(2, '0')} ${period}`;
         if (preset === 'hourly') return 'On schedule (every hour)';
-        if (preset === 'weekly') return `On schedule (weekly at ${time})`;
-        if (preset === 'monthly') {
-          const day = schedule.dayOfMonth ?? 1;
-          return `On schedule (monthly on day ${day} at ${time})`;
+        const { daysOfWeek, daysOfMonth, dates, date } = scheduleRecurrence(schedule);
+        if (preset === 'weekly') {
+          const days = daysOfWeek.map((d) => WEEKDAY_LABELS[d]).join(', ');
+          return `On schedule (weekly on ${days} at ${time})`;
         }
+        if (preset === 'monthly') {
+          return `On schedule (monthly on day ${daysOfMonth.join(', ')} at ${time})`;
+        }
+        if (preset === 'yearly') {
+          const list = dates.map((d) => formatMonthDay(d, 'en')).join(', ');
+          return `On schedule (yearly on ${list} at ${time})`;
+        }
+        if (preset === 'once') return `On schedule (once on ${date} at ${time})`;
         return `On schedule (daily at ${time})`;
       }
       if (kind === 'domain_event') {

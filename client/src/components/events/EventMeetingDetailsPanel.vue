@@ -108,6 +108,7 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { VideoCameraIcon, ClipboardDocumentIcon } from '@heroicons/vue/24/outline';
 import BadgeCell from '@/components/common/table/BadgeCell.vue';
+import { rsvpLabelKey } from '@/platform/events/participantRsvp';
 import {
   MEETING_CONFERENCE_PROVIDERS,
   isValidMeetingConferenceProvider
@@ -137,14 +138,18 @@ async function copyJoinLink() {
 }
 
 const participantNames = computed(() => {
-  const list = props.event?.attendees;
-  if (!Array.isArray(list)) return [];
+  const list = Array.isArray(props.event?.attendees) ? props.event.attendees : [];
+  const others = Array.isArray(props.event?.participants) ? props.event.participants : [];
   return list
     .map((u) => {
       if (!u || typeof u !== 'object') return '';
       const name = [u.firstName, u.lastName].filter(Boolean).join(' ').trim();
       return name || u.email || '';
     })
+    .concat(others.map((p) => {
+      const name = p?.name || p?.email || '';
+      return name && p.email && p.rsvp ? `${name} (${t(rsvpLabelKey(p.rsvp))})` : name;
+    }))
     .filter(Boolean);
 });
 

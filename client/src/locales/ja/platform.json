@@ -884,11 +884,11 @@
     "description": "Workspace inbox card title"
   },
   "platformHomeInboxEmpty": {
-    "message": "No unread messages or alerts.",
+    "message": "未読のメッセージや通知はありません。",
     "description": "Empty state for workspace inbox card"
   },
   "platformHomeInboxNotifications": {
-    "message": "Alerts",
+    "message": "通知",
     "description": "Notifications subsection label in inbox card"
   },
   "platformHomeInboxEmail": {
@@ -896,11 +896,11 @@
     "description": "Email subsection label in inbox card"
   },
   "platformHomeNotificationCountOne": {
-    "message": "{count} alert",
+    "message": "{count}件の通知",
     "description": "Notification count singular in inbox header"
   },
   "platformHomeNotificationCountMany": {
-    "message": "{count} alerts",
+    "message": "{count}件の通知",
     "description": "Notification count plural in inbox header"
   },
   "appRegistryStatusAvailable": {
@@ -1048,11 +1048,11 @@
     "description": "Platform home today brief widget label"
   },
   "platformHomeWidgetAlerts": {
-    "message": "Alerts",
+    "message": "アカウントのアラート",
     "description": "Platform home subscription alerts widget label"
   },
   "platformHomeWidgetAlertsEmpty": {
-    "message": "No alerts right now.",
+    "message": "アカウントに問題はありません。",
     "description": "Platform home alerts widget empty state"
   },
   "platformHomeWidgetAppsEmpty": {

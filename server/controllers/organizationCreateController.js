@@ -26,6 +26,7 @@
  * ============================================================================
  */
 
+const { extractCustomFields } = require('../utils/customFieldsExtractor');
 const Organization = require('../models/Organization');
 const { logRecordActivity } = require('../utils/recordActivityLogger');
 const { getOrganizationTypesConfig } = require('../utils/tenantMetadata');
@@ -181,7 +182,7 @@ exports.create = async (req, res) => {
       payload.participations = synced.participations;
     }
 
-    if (payload.website !== undefined) {
+    if (payload.website != null) {
       if (typeof payload.website !== 'string') {
         return res.status(400).json({
           success: false,
@@ -202,9 +203,14 @@ exports.create = async (req, res) => {
     
     const { assignResolvedSource } = require('../services/sourceResolver');
 
+    // Keys not on the schema are custom fields; Mongoose would otherwise drop them
+    const { standardPayload, customFieldsSet } = extractCustomFields(payload, Organization);
+    delete customFieldsSet.vendorCatalog; // saved below by vendorCatalogService
+
     // Build organization body with enforced business organization settings
     const body = {
-      ...payload,
+      ...standardPayload,
+      ...(Object.keys(customFieldsSet).length > 0 && { customFields: customFieldsSet }),
       name: payload.name.trim(),
       // Force isTenant = false (business organization)
       isTenant: false,

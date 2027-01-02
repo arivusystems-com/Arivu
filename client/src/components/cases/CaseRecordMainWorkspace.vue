@@ -170,6 +170,7 @@
 
     <CaseTasksTab
       v-else-if="activeTab === 'tasks'"
+      :key="relatedRevision"
       class="min-h-0 flex-1 overflow-hidden"
       :case-id="caseId"
       :can-edit="canEdit"
@@ -200,6 +201,8 @@ const props = defineProps({
   caseRecord: { type: Object, required: true },
   caseId: { type: String, required: true },
   activeTab: { type: String, required: true },
+  /** Bumped by the page after linking, to reload the Tasks tab. */
+  relatedRevision: { type: Number, default: 0 },
   mainTabs: { type: Array, required: true },
   tabActivities: { type: Array, default: () => [] },
   allowedStatusTransitions: { type: Array, default: () => [] },

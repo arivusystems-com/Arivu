@@ -20,7 +20,8 @@ function applyListSharingToQuery(query, req, moduleKey) {
 
   if (req.filterByUser) {
     const ownerField = req.sharingOwnerField || getOwnerFieldForModule(moduleKey);
-    query[ownerField] = req.filterByUser;
+    // $and, not a top-level key: later list filters may set or delete the same field.
+    query.$and = [...(query.$and || []), { [ownerField]: req.filterByUser }];
   }
 
   return query;

@@ -35,7 +35,7 @@ function mergeSearchAndAssignedToFilters(query, searchFilter, assignedToFilter) 
     const conditionsToAdd = [];
     if (searchFilter) conditionsToAdd.push(searchFilter);
     if (assignedToFilter) conditionsToAdd.push(assignedToFilter);
-    next.$and = [{ $or: next.$or }, ...conditionsToAdd];
+    next.$and = [...(next.$and || []), { $or: next.$or }, ...conditionsToAdd];
     delete next.$or;
   } else if (next.$and) {
     if (searchFilter) next.$and.push(searchFilter);
@@ -158,10 +158,20 @@ async function buildOrganizationListMongoQuery({
 
   let finalQuery = mergeSearchAndAssignedToFilters(query, searchFilter, assignedToFilter);
 
+  // AND the date params in: they must never replace createdBy / isTenant / deletedAt scoping.
+  const { applyDateFilterQueryParams } = require('./listFilterQuery');
+  const dateQuery = applyDateFilterQueryParams({}, params);
+  if (Object.keys(dateQuery).length > 0) {
+    finalQuery = { ...finalQuery, $and: [...(finalQuery.$and || []), dateQuery] };
+  }
+
+  const { applyFilterQueryToMongoQuery, applyFlatListStatusParams } = require('./filterQueryCompiler');
+  finalQuery = applyFlatListStatusParams(finalQuery, params, 'organizations');
+
   if (params.filterQuery) {
-    const { applyFilterQueryToMongoQuery } = require('./filterQueryCompiler');
     finalQuery = applyFilterQueryToMongoQuery(finalQuery, params.filterQuery, 'organizations', {
       userId: user?._id,
+      isList: true,
     });
   }
 

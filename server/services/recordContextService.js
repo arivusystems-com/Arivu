@@ -444,6 +444,33 @@ function buildRelatedRecordSecondaryText(moduleKey, doc) {
   }
 }
 
+/** "moduleKey:id" for linked records that are in the trash. Their links are kept so restore brings them back. */
+async function findTrashedRefs(organizationId, refs = []) {
+  const idsByModule = new Map();
+  for (const ref of refs) {
+    const moduleKey = String(ref?.moduleKey || '').toLowerCase();
+    const id = toObjectIdOrNull(normalizeIdString(ref?.recordId ?? ref?.id ?? ref?._id));
+    if (!moduleKey || !id) continue;
+    if (!idsByModule.has(moduleKey)) idsByModule.set(moduleKey, []);
+    idsByModule.get(moduleKey).push(id);
+  }
+
+  const trashed = new Set();
+  for (const [moduleKey, ids] of idsByModule.entries()) {
+    const Model = getLookupModel(moduleKey);
+    if (!Model?.schema?.paths?.deletedAt) continue;
+    const query = { _id: { $in: ids }, deletedAt: { $ne: null } };
+    if (moduleKey !== 'organizations' && moduleKey !== 'organization') query.organizationId = organizationId;
+    const docs = await Model.find(query).select('_id').lean();
+    docs.forEach((doc) => trashed.add(`${moduleKey}:${normalizeIdString(doc._id)}`));
+  }
+  return trashed;
+}
+
+const isTrashedRef = (trashed, ref) => trashed.has(
+  `${String(ref?.moduleKey || '').toLowerCase()}:${normalizeIdString(ref?.recordId ?? ref?.id ?? ref?._id)}`
+);
+
 async function hydrateRelatedRecordLabels(organizationId, relationships = []) {
   if (!organizationId || !Array.isArray(relationships) || relationships.length === 0) return;
 
@@ -784,6 +811,11 @@ async function getRecordContext(organizationId, appKey, moduleKey, recordId, opt
         );
         peopleOrgRel.records = mergeRecordRefs(peopleOrgRel.records, directPeople);
       }
+    }
+
+    const trashed = await findTrashedRefs(organizationId, relationships.flatMap((rel) => rel.records || []));
+    for (const rel of relationships) {
+      if (Array.isArray(rel.records)) rel.records = rel.records.filter((rec) => !isTrashedRef(trashed, rec));
     }
 
     await hydrateRelatedPeopleRecords(organizationId, relationships);
@@ -1292,6 +1324,8 @@ async function getResponseContext(organizationId, appKey, moduleKey, recordId) {
 }
 
 module.exports = {
+  findTrashedRefs,
+  isTrashedRef,
   getRecordContext,
   getRecordContextForUI,
   getResponseContext

@@ -303,10 +303,6 @@
     "message": "Aktiv",
     "description": "Organizations list active view title"
   },
-  "listViewTrial": {
-    "message": "Versuch",
-    "description": "Organizations list trial view title"
-  },
   "listCreate": {
     "message": "Neue Organisation",
     "description": "Organizations list create button"
@@ -321,10 +317,6 @@
   },
   "listStatActive": {
     "message": "Aktiv",
-    "description": "Organizations list statistics card"
-  },
-  "listStatTrial": {
-    "message": "Versuch",
     "description": "Organizations list statistics card"
   },
   "organizationQuickCreateDrawerTypesTitle": {

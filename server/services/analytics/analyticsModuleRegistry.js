@@ -56,6 +56,7 @@ const ANALYTICS_MODULE_REGISTRY = Object.freeze({
     moduleKey: 'people',
     label: 'People',
     appKey: 'SALES',
+    excludeTrash: true,
     defaultFields: ['first_name', 'last_name', 'email', 'assignedTo'],
   }),
   tasks: moduleConfigEntry({
@@ -71,6 +72,7 @@ const ANALYTICS_MODULE_REGISTRY = Object.freeze({
     moduleKey: 'quotes',
     label: 'Quotes',
     appKey: 'PLATFORM',
+    excludeTrash: true,
     defaultFields: ['quoteNumber', 'status', 'assignedTo', 'validUntil'],
   }),
   cases: moduleConfigEntry({
@@ -78,6 +80,7 @@ const ANALYTICS_MODULE_REGISTRY = Object.freeze({
     moduleKey: 'cases',
     label: 'Cases',
     appKey: 'HELPDESK',
+    excludeTrash: true,
     defaultFields: ['caseId', 'title', 'status', 'priority', 'assignedTo'],
   }),
   events: moduleConfigEntry({

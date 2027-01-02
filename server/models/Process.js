@@ -144,7 +144,7 @@ const ProcessSchema = new mongoose.Schema({
       type: Boolean,
       default: false
     },
-    /** schedule: { preset, hour, minute, dayOfWeek, timezone } */
+    /** schedule: see constants/processSchedule.js */
     schedule: {
       type: mongoose.Schema.Types.Mixed,
       default: null

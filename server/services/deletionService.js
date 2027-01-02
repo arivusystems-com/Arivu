@@ -14,6 +14,7 @@
  * ============================================================================
  */
 
+const { TASK_RELATED_MODULES, customModuleKeyOf } = require('../constants/taskRelatedModules');
 const crypto = require('crypto');
 const mongoose = require('mongoose');
 const TrashSnapshot = require('../models/TrashSnapshot');
@@ -149,8 +150,8 @@ function extractParentReferences(moduleKey, record) {
     refs.push({ moduleKey: 'organizations', recordId: record.organization, fieldPath: 'organization' });
   }
   if (moduleKey === 'tasks' && record.relatedTo?.id) {
-    const typeMap = { contact: 'people', deal: 'deals', organization: 'organizations' };
-    const parentModule = typeMap[record.relatedTo.type];
+    const parentModule = customModuleKeyOf(record.relatedTo.type)
+      || TASK_RELATED_MODULES.find((entry) => entry.type === record.relatedTo.type && entry.model)?.moduleKey;
     if (parentModule) refs.push({ moduleKey: parentModule, recordId: record.relatedTo.id, fieldPath: 'relatedTo.id' });
   }
   if (moduleKey === 'cases') {

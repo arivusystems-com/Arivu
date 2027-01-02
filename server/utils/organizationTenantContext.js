@@ -14,7 +14,7 @@ async function runWithOrganizationTenantContext(organizationId, fn) {
   const org = await Organization.findById(organizationId).select('database settings.timeZone').lean();
   return runWithTimeZone(resolveTimeZone(null, org), async () => {
     if (!org?.database?.name || !org.database.initialized) {
-      return fn();
+      return runWithTenantContext({ organizationId }, fn);
     }
     const conn = await dbConnectionManager.getOrganizationConnection(org.database.name);
     if (conn.readyState !== 1 && typeof conn.asPromise === 'function') {

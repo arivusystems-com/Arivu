@@ -10,6 +10,27 @@
  * ============================================================================
  */
 
+const { describe, it, beforeEach, expect, jest, mockModule } = require('../../tests/helpers/jestStyle');
+// Mock models for testing
+mockModule(require.resolve('../../models/People'), ({
+  findOne: jest.fn(),
+  find: jest.fn()
+}));
+
+mockModule(require.resolve('../../models/Organization'), ({
+  findOne: jest.fn(),
+  find: jest.fn()
+}));
+
+mockModule(require.resolve('../../models/Deal'), ({
+  find: jest.fn()
+}));
+
+const People = require('../../models/People');
+const Organization = require('../../models/Organization');
+const Deal = require('../../models/Deal');
+
+// Required after the mocks above so that it picks them up
 const {
   validateDelete,
   validateUnlink,
@@ -19,35 +40,30 @@ const {
   findActiveReferencesBulk
 } = require('../systemInvariants');
 
-// Mock models for testing
-jest.mock('../../models/People', () => ({
-  findOne: jest.fn(),
-  find: jest.fn()
-}));
-
-jest.mock('../../models/Organization', () => ({
-  findOne: jest.fn(),
-  find: jest.fn()
-}));
-
-jest.mock('../../models/Deal', () => ({
-  find: jest.fn()
-}));
-
-const People = require('../../models/People');
-const Organization = require('../../models/Organization');
-const Deal = require('../../models/Deal');
+/** A Mongoose query: chainable, and resolving to `value` when awaited. */
+function query(value) {
+  const chain = {
+    select: () => chain,
+    sort: () => chain,
+    limit: () => chain,
+    lean: () => Promise.resolve(value),
+    then: (resolve, reject) => Promise.resolve(value).then(resolve, reject)
+  };
+  return chain;
+}
 
 describe('System Invariants', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    for (const model of [People, Organization]) model.findOne.mockReturnValue(query(null));
+    for (const model of [People, Organization, Deal]) model.find.mockReturnValue(query([]));
   });
 
   describe('validateDelete', () => {
     it('should allow deletion when no active references exist', async () => {
-      Deal.find.mockResolvedValue([]);
-      Organization.find.mockResolvedValue([]);
-      People.find.mockResolvedValue([]);
+      Deal.find.mockReturnValue(query([]));
+      Organization.find.mockReturnValue(query([]));
+      People.find.mockReturnValue(query([]));
 
       const result = await validateDelete({
         moduleKey: 'people',
@@ -60,11 +76,11 @@ describe('System Invariants', () => {
     });
 
     it('should block deletion when active deals reference the person', async () => {
-      Deal.find.mockResolvedValue([
+      Deal.find.mockReturnValue(query([
         { _id: 'deal1', name: 'Deal 1', status: 'Open' },
         { _id: 'deal2', name: 'Deal 2', status: 'Open' }
-      ]);
-      Organization.find.mockResolvedValue([]);
+      ]));
+      Organization.find.mockReturnValue(query([]));
 
       const result = await validateDelete({
         moduleKey: 'people',
@@ -80,10 +96,10 @@ describe('System Invariants', () => {
     });
 
     it('should block deletion when organization is referenced by active deals', async () => {
-      Deal.find.mockResolvedValue([
+      Deal.find.mockReturnValue(query([
         { _id: 'deal1', name: 'Deal 1', status: 'Open' }
-      ]);
-      People.find.mockResolvedValue([]);
+      ]));
+      People.find.mockReturnValue(query([]));
 
       const result = await validateDelete({
         moduleKey: 'organizations',
@@ -98,52 +114,52 @@ describe('System Invariants', () => {
 
   describe('findActiveReferencesBulk', () => {
     it('should block multiple people in one query batch', async () => {
-      Deal.find.mockResolvedValue([
-        { _id: 'deal1', name: 'Deal 1', status: 'Open', contactId: 'person1' },
-        { _id: 'deal2', name: 'Deal 2', status: 'Open', contactId: 'person2' }
-      ]);
-      Organization.find.mockResolvedValue([]);
+      Deal.find.mockReturnValue(query([
+        { _id: 'deal1', name: 'Deal 1', status: 'Open', contactId: '000000000000000000000001' },
+        { _id: 'deal2', name: 'Deal 2', status: 'Open', contactId: '000000000000000000000002' }
+      ]));
+      Organization.find.mockReturnValue(query([]));
 
       const blocked = await findActiveReferencesBulk(
         'people',
-        ['person1', 'person2', 'person3'],
+        ['000000000000000000000001', '000000000000000000000002', '000000000000000000000003'],
         'org123'
       );
 
       expect(blocked.size).toBe(2);
-      expect(blocked.has('person1')).toBe(true);
-      expect(blocked.has('person2')).toBe(true);
-      expect(blocked.has('person3')).toBe(false);
+      expect(blocked.has('000000000000000000000001')).toBe(true);
+      expect(blocked.has('000000000000000000000002')).toBe(true);
+      expect(blocked.has('000000000000000000000003')).toBe(false);
     });
 
     it('should block organizations referenced by people and deals in bulk', async () => {
-      Deal.find.mockResolvedValue([
-        { _id: 'deal1', name: 'Deal 1', status: 'Open', accountId: 'org1' }
-      ]);
-      People.find.mockResolvedValue([
-        { _id: 'person1', first_name: 'A', last_name: 'B', organization: 'org2' }
-      ]);
-      Organization.find.mockResolvedValue([]);
+      Deal.find.mockReturnValue(query([
+        { _id: 'deal1', name: 'Deal 1', status: 'Open', accountId: '000000000000000000000004' }
+      ]));
+      People.find.mockReturnValue(query([
+        { _id: '000000000000000000000001', first_name: 'A', last_name: 'B', organization: '000000000000000000000005' }
+      ]));
+      Organization.find.mockReturnValue(query([]));
 
       const blocked = await findActiveReferencesBulk(
         'organizations',
-        ['org1', 'org2', 'org3'],
+        ['000000000000000000000004', '000000000000000000000005', '000000000000000000000006'],
         'tenant123'
       );
 
       expect(blocked.size).toBe(2);
-      expect(blocked.has('org1')).toBe(true);
-      expect(blocked.has('org2')).toBe(true);
+      expect(blocked.has('000000000000000000000004')).toBe(true);
+      expect(blocked.has('000000000000000000000005')).toBe(true);
     });
   });
 
   describe('validateUnlink', () => {
     it('should allow unlink when no active deals reference both', async () => {
-      People.findOne.mockResolvedValue({
+      People.findOne.mockReturnValue(query({
         _id: 'person123',
         organization: 'org123'
-      });
-      Deal.find.mockResolvedValue([]);
+      }));
+      Deal.find.mockReturnValue(query([]));
 
       const result = await validateUnlink({
         moduleKey: 'people',
@@ -157,14 +173,14 @@ describe('System Invariants', () => {
     });
 
     it('should block unlink when active deals reference both person and organization', async () => {
-      People.findOne.mockResolvedValue({
+      People.findOne.mockReturnValue(query({
         _id: 'person123',
         organization: 'org123'
-      });
-      Deal.find.mockResolvedValue([
+      }));
+      Deal.find.mockReturnValue(query([
         { _id: 'deal1', name: 'Deal 1', status: 'Open' },
         { _id: 'deal2', name: 'Deal 2', status: 'Open' }
-      ]);
+      ]));
 
       const result = await validateUnlink({
         moduleKey: 'people',
@@ -182,10 +198,10 @@ describe('System Invariants', () => {
 
   describe('validateTypeMutation', () => {
     it('should allow adding new types', async () => {
-      Organization.findOne.mockResolvedValue({
+      Organization.findOne.mockReturnValue(query({
         _id: 'org123',
         types: ['Customer']
-      });
+      }));
 
       const result = await validateTypeMutation({
         moduleKey: 'organizations',
@@ -199,10 +215,10 @@ describe('System Invariants', () => {
     });
 
     it('should block removal of existing types', async () => {
-      Organization.findOne.mockResolvedValue({
+      Organization.findOne.mockReturnValue(query({
         _id: 'org123',
         types: ['Customer', 'Partner']
-      });
+      }));
 
       const result = await validateTypeMutation({
         moduleKey: 'organizations',
@@ -219,15 +235,15 @@ describe('System Invariants', () => {
 
   describe('validateRoleInvariant', () => {
     it('should allow setting primaryContact for Partner organization', async () => {
-      Organization.findOne.mockResolvedValue({
+      Organization.findOne.mockReturnValue(query({
         _id: 'org123',
         types: ['Partner'],
         primaryContact: null
-      });
-      People.findOne.mockResolvedValue({
+      }));
+      People.findOne.mockReturnValue(query({
         _id: 'person123',
         email: 'test@example.com'
-      });
+      }));
 
       const result = await validateRoleInvariant({
         moduleKey: 'organizations',
@@ -240,14 +256,14 @@ describe('System Invariants', () => {
     });
 
     it('should block duplicate Partner Contact creation', async () => {
-      Organization.findOne.mockResolvedValue({
+      Organization.findOne.mockReturnValue(query({
         _id: 'org123',
         types: ['Partner'],
         primaryContact: 'person1'
-      });
+      }));
       People.findOne
-        .mockResolvedValueOnce({ _id: 'person1', email: 'test@example.com' })
-        .mockResolvedValueOnce({ _id: 'person2', email: 'test@example.com' });
+        .mockReturnValueOnce(query({ _id: 'person1', email: 'test@example.com' }))
+        .mockReturnValueOnce(query({ _id: 'person2', email: 'test@example.com' }));
 
       const result = await validateRoleInvariant({
         moduleKey: 'organizations',

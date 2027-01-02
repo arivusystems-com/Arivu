@@ -108,76 +108,12 @@
         v-if="local.coreTrigger === 'schedule'"
         class="space-y-3 rounded-lg border border-gray-200 dark:border-gray-600 p-3"
       >
-        <div>
-          <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">{{ t('process.settingsFrequencyHeading') }}</label>
-          <HeadlessSelect
-            v-model="local.schedule.preset"
-            :options="schedulePresetOptions"
-            :disabled="!editable"
-            :button-class="PROCESS_SELECT_BUTTON_CLASS"
-            @update:model-value="emitChange"
-          />
-        </div>
-        <div v-if="local.schedule.preset === 'weekly'">
-          <label class="block text-[10px] text-gray-500 mb-1">{{ t('process.setupDayOfWeek') }}</label>
-          <HeadlessSelect
-            v-model="local.schedule.dayOfWeek"
-            :options="scheduleDayOfWeekOptions"
-            :disabled="!editable"
-            :button-class="PROCESS_SELECT_BUTTON_CLASS"
-            @update:model-value="emitChange"
-          />
-        </div>
-        <div v-if="local.schedule.preset === 'monthly'">
-          <label class="block text-[10px] text-gray-500 mb-1">{{ t('process.setupDayOfMonth') }}</label>
-          <input
-            v-model.number="local.schedule.dayOfMonth"
-            type="number"
-            min="1"
-            max="28"
-            :disabled="!editable"
-            class="w-full px-2 py-1.5 text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900"
-            @input="emitChange"
-          />
-          <p class="text-[10px] text-gray-500 mt-1">{{ t('process.setupDayOfMonthHint') }}</p>
-        </div>
-        <div
-          v-if="local.schedule.preset === 'daily' || local.schedule.preset === 'weekly' || local.schedule.preset === 'monthly'"
-          class="grid grid-cols-3 gap-2"
-        >
-          <div>
-            <label class="block text-[10px] text-gray-500 mb-1">{{ t('process.settingsHourHeading') }}</label>
-            <HeadlessSelect
-              v-model="scheduleHour12"
-              :options="scheduleHour12Options"
-              :disabled="!editable"
-              :button-class="PROCESS_SELECT_BUTTON_CLASS"
-              @update:model-value="emitChange"
-            />
-          </div>
-          <div>
-            <label class="block text-[10px] text-gray-500 mb-1">{{ t('process.settingsMinuteHeading') }}</label>
-            <input
-              v-model.number="local.schedule.minute"
-              type="number"
-              min="0"
-              max="59"
-              :disabled="!editable"
-              class="w-full px-2 py-1.5 text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900"
-              @input="emitChange"
-            />
-          </div>
-          <div>
-            <label class="block text-[10px] text-gray-500 mb-1">{{ t('process.setupPeriod') }}</label>
-            <HeadlessSelect
-              v-model="schedulePeriod"
-              :options="schedulePeriodOptions"
-              :disabled="!editable"
-              :button-class="PROCESS_SELECT_BUTTON_CLASS"
-              @update:model-value="emitChange"
-            />
-          </div>
-        </div>
+        <ScheduleRecurrenceFields
+          :model-value="local.schedule"
+          :disabled="!editable"
+          :button-class="PROCESS_SELECT_BUTTON_CLASS"
+          @update:model-value="onScheduleChange"
+        />
         <p class="text-[10px] text-gray-600 dark:text-gray-400">
           {{ t('process.settingsScheduleTimezone', { timezone: local.schedule.timezone || 'UTC' }) }}
         </p>
@@ -287,6 +223,7 @@ import { ref, computed, watch, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
 import apiClient from '@/utils/apiClient';
 import HeadlessSelect from '@/components/ui/HeadlessSelect.vue';
+import ScheduleRecurrenceFields from '@/components/process-flow/ScheduleRecurrenceFields.vue';
 import HeadlessSwitch from '@/components/ui/HeadlessSwitch.vue';
 import {
   getAppOptions,
@@ -294,12 +231,6 @@ import {
   loadProcessScopeFromRegistry,
   PROCESS_SELECT_BUTTON_CLASS,
   coreTriggerOptions,
-  getSchedulePresetOptions,
-  getScheduleDayOfWeekOptions,
-  getScheduleHour12Options,
-  getSchedulePeriodOptions,
-  toScheduleHour12,
-  toScheduleHour24,
   getTriggerBehaviourOptions,
   triggerBehaviourApplies,
   resolveTriggerBehaviourForSave,
@@ -362,26 +293,8 @@ const moduleOptions = computed(() => {
   return getModuleOptions(t, local.value.appKey);
 });
 const coreTriggerOptionsList = computed(() => coreTriggerOptions(t));
-const schedulePresetOptions = computed(() => getSchedulePresetOptions(t));
-const scheduleDayOfWeekOptions = computed(() => getScheduleDayOfWeekOptions(t));
-const scheduleHour12Options = computed(() => getScheduleHour12Options());
-const schedulePeriodOptions = computed(() => getSchedulePeriodOptions(t));
 const triggerBehaviourOptions = computed(() => getTriggerBehaviourOptions(t));
 const watchFieldOptions = computed(() => updateWatchFieldOptions(local.value.entityType, t));
-
-const scheduleHour12 = computed({
-  get: () => toScheduleHour12(local.value.schedule.hour),
-  set: (hour12) => {
-    local.value.schedule.hour = toScheduleHour24(hour12, schedulePeriod.value);
-  }
-});
-
-const schedulePeriod = computed({
-  get: () => (Number(local.value.schedule.hour) >= 12 ? 'PM' : 'AM'),
-  set: (period) => {
-    local.value.schedule.hour = toScheduleHour24(scheduleHour12.value, period);
-  }
-});
 
 loadProcessScopeFromRegistry(t)
   .then((scope) => {
@@ -497,6 +410,11 @@ function onCoreTriggerChange() {
   if (!triggerBehaviourApplies(local.value.coreTrigger)) {
     local.value.triggerBehaviour = 'every_time';
   }
+  emitChange();
+}
+
+function onScheduleChange(schedule) {
+  local.value.schedule = schedule;
   emitChange();
 }
 

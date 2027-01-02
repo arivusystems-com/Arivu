@@ -1,8 +1,10 @@
+const { isDeepStrictEqual } = require('node:util');
 const mongoose = require('mongoose');
 const Organization = require('../models/Organization');
 const RecordActivity = require('../models/RecordActivity');
 const { logRecordActivity, getRecordActivityLogs } = require('../utils/recordActivityLogger');
 const { buildOrganizationListMongoQuery } = require('../utils/organizationsListQuery');
+const { applyFlatListStatusParams } = require('../utils/filterQueryCompiler');
 const { fetchListMeta, sendListMetaResponse } = require('../utils/listMetaService');
 const { mapOrganizationToSurface } = require('../utils/mappers/mapOrganizationToSurface');
 const { pickEditableOrganizationRecord } = require('../utils/organizationTypeFieldVisibility');
@@ -26,6 +28,8 @@ function normalizeOrganizationReferenceValue(fieldValue) {
   }
   return fieldValue;
 }
+
+const toPlainJson = (value) => JSON.parse(JSON.stringify(value ?? {}));
 
 function organizationQueryAnd(baseQuery, clause) {
   if (!baseQuery || Object.keys(baseQuery).length === 0) {
@@ -66,37 +70,33 @@ async function resolveAccessibleCrmOrganizationQuery(req, recordId) {
 /**
  * Full-result stats for list UI cards (same Mongo filter as the list query).
  * Matches client registry keys: totalOrganizations, assignedToMe, unassigned,
- * activeOrganizations, trialOrganizations.
+ * activeOrganizations.
  */
 async function computeOrganizationsListStatistics(query, userId) {
   const uid =
     mongoose.Types.ObjectId.isValid(userId) ? new mongoose.Types.ObjectId(userId) : userId;
 
-  const [assignedToMe, unassigned, activeOrganizations, trialOrganizations] = await Promise.all([
+  const [assignedToMe, unassigned, activeOrganizations] = await Promise.all([
     Organization.countDocuments(organizationQueryAnd(query, { assignedTo: uid })),
     Organization.countDocuments(
       organizationQueryAnd(query, {
         $or: [{ assignedTo: null }, { assignedTo: { $exists: false } }]
       })
     ),
-    Organization.countDocuments(organizationQueryAnd(query, { isActive: true })),
+    // Same matcher as the list's Status filter, so the card equals the filtered total.
     Organization.countDocuments(
-      organizationQueryAnd(query, {
-        $or: [
-          { 'subscription.tier': 'trial' },
-          { 'subscription.status': 'trial' }
-        ]
-      })
+      applyFlatListStatusParams(query, { derivedStatus: 'Active' }, 'organizations')
     )
   ]);
 
   return {
     assignedToMe,
     unassigned,
-    activeOrganizations,
-    trialOrganizations
+    activeOrganizations
   };
 }
+
+exports.computeOrganizationsListStatistics = computeOrganizationsListStatistics;
 
 function isValidWebsite(rawValue) {
   if (!rawValue || typeof rawValue !== 'string') return true;
@@ -140,6 +140,7 @@ exports.create = async (req, res) => {
     } = require('../utils/syncOrganizationParticipation');
     const { resolveAvailableOrganizationRoles } = require('../constants/organizationParticipation');
     const { standardPayload, customFieldsSet } = extractCustomFields(req.body, Organization);
+    delete customFieldsSet.vendorCatalog; // not a field; saved by vendorCatalogService
     const payloadWithOwnerDefaults = applyCreateOwnerDefaults(standardPayload, 'organizations', req.user?._id);
 
     const enabledAppKeys = await resolveTenantParticipationAppKeys(req.user?.organizationId);
@@ -753,9 +754,22 @@ exports.update = async (req, res) => {
     const effectiveTypes = Array.isArray(updatePayload.types)
       ? updatePayload.types
       : (org.types || []);
-    updatePayload = filterOrganizationSubmitPayloadByTypes(updatePayload, effectiveTypes, typeDefs);
+    const typeFilteredPayload = filterOrganizationSubmitPayloadByTypes(updatePayload, effectiveTypes, typeDefs);
+    const droppedKeys = Object.keys(updatePayload).filter((key) => !(key in typeFilteredPayload));
+    if (droppedKeys.length > 0) {
+      // Key fields are editable on the record page for every type, so dropping them would lose the edit silently.
+      const ModuleDefinition = require('../models/ModuleDefinition');
+      const moduleDef = await ModuleDefinition.findOne({ organizationId: tenantOrganizationId, key: 'organizations' })
+        .select('fields.key fields.keyField')
+        .lean();
+      const keyFieldKeys = new Set((moduleDef?.fields || []).filter((f) => f?.keyField === true).map((f) => f.key));
+      for (const key of droppedKeys) {
+        if (keyFieldKeys.has(key)) typeFilteredPayload[key] = updatePayload[key];
+      }
+    }
+    updatePayload = typeFilteredPayload;
 
-    if (updatePayload.website !== undefined) {
+    if (updatePayload.website != null) {
       if (typeof updatePayload.website !== 'string') {
         return res.status(400).json({
           success: false,
@@ -913,10 +927,26 @@ exports.update = async (req, res) => {
     // Update only allowed fields
     let hasChanges = false;
     const updatedKeys = [];
+    const { RESERVED_KEYS } = require('../utils/customFieldsExtractor');
+    // Not on the schema: Mongoose would drop it on save unless it goes into customFields
+    const isCustomFieldKey = (field) =>
+      field !== 'description' && // versioned separately below
+      field !== 'vendorCatalog' && // saved by vendorCatalogService
+      !field.includes('.') &&
+      !RESERVED_KEYS.has(field) &&
+      Organization.schema.pathType(field) === 'adhocOrUndefined';
     Object.entries(updatePayload).forEach(([field, fieldValue]) => {
       if (fieldValue !== undefined) {
+        if (isCustomFieldKey(field)) {
+          const nextValue = fieldValue ?? '';
+          const currentValue = org.customFields?.[field] ?? '';
+          if (JSON.stringify(currentValue) !== JSON.stringify(nextValue)) {
+            org.customFields = { ...(org.customFields || {}), [field]: nextValue };
+            hasChanges = true;
+            updatedKeys.push(field);
+          }
         // Handle array fields specially
-        if (field === 'types' || field === 'tags') {
+        } else if (field === 'types' || field === 'tags') {
           if (Array.isArray(fieldValue)) {
             const nextArray = field === 'tags'
               ? fieldValue.map((tag) => String(tag || '').trim()).filter(Boolean)
@@ -929,10 +959,13 @@ exports.update = async (req, res) => {
             }
           }
         } else if (field === 'participations' && fieldValue && typeof fieldValue === 'object') {
-          org.participations = fieldValue;
-          org.markModified('participations');
-          hasChanges = true;
-          updatedKeys.push(field);
+          // Rebuilt from types on every save, so compare by content (key order can differ)
+          if (!isDeepStrictEqual(toPlainJson(org.participations), toPlainJson(fieldValue))) {
+            org.participations = fieldValue;
+            org.markModified('participations');
+            hasChanges = true;
+            updatedKeys.push(field);
+          }
         } else if (Array.isArray(fieldValue)) {
           const currentArray = Array.isArray(org[field]) ? org[field] : [];
           if (JSON.stringify(currentArray) !== JSON.stringify(fieldValue)) {
@@ -964,8 +997,8 @@ exports.update = async (req, res) => {
           }
         } else {
           // For other fields, allow empty strings (will be stored as empty)
-          const newValue = fieldValue !== null ? (fieldValue || '') : '';
-          if (org[field] !== newValue) {
+          const newValue = fieldValue ?? '';
+          if ((org[field] ?? '') !== newValue) {
             org[field] = newValue;
             hasChanges = true;
             updatedKeys.push(field);

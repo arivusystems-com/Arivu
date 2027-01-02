@@ -140,14 +140,12 @@
                   :button-class="WIZARD_SELECT_BUTTON_CLASS"
                 />
               </div>
-              <div v-if="wizardData.coreTrigger === 'schedule'" class="mt-3 space-y-2">
-                <label class="block text-xs font-medium text-gray-700 dark:text-gray-300">{{ t('process.fieldFrequency') }}</label>
-                <HeadlessSelect
-                  v-model="wizardData.schedule.preset"
-                  :options="schedulePresetOptions"
-                  :button-class="WIZARD_SELECT_BUTTON_CLASS"
-                />
-              </div>
+              <ScheduleRecurrenceFields
+                v-if="wizardData.coreTrigger === 'schedule'"
+                v-model="wizardData.schedule"
+                :button-class="WIZARD_SELECT_BUTTON_CLASS"
+                class="mt-3"
+              />
               <p v-if="wizardData.coreTrigger === 'webhook'" class="text-xs text-amber-700 dark:text-amber-300 mt-2">
                 {{ t('process.wizardWebhookHint') }}
               </p>
@@ -617,13 +615,13 @@ import { useI18n } from 'vue-i18n';
 import apiClient from '@/utils/apiClient';
 import HeadlessCheckbox from '@/components/ui/HeadlessCheckbox.vue';
 import HeadlessSelect from '@/components/ui/HeadlessSelect.vue';
+import ScheduleRecurrenceFields from '@/components/process-flow/ScheduleRecurrenceFields.vue';
 import {
   getAppOptions,
   getModuleOptions,
   loadProcessScopeFromRegistry,
   WIZARD_SELECT_BUTTON_CLASS,
   coreTriggerOptions,
-  getSchedulePresetOptions,
   getCoreTriggerDescription,
   updateWatchFieldOptions,
   coerceCoreTriggerForModule,
@@ -746,7 +744,6 @@ const moduleOptions = computed(() => {
   return getModuleOptions(t, wizardData.value.appKey);
 });
 const coreTriggerOptionsList = computed(() => coreTriggerOptions(t));
-const schedulePresetOptions = computed(() => getSchedulePresetOptions(t));
 const wizardWatchFieldOptions = computed(() => updateWatchFieldOptions(wizardData.value.entityType, t));
 
 const modulePlaceholder = computed(() => {

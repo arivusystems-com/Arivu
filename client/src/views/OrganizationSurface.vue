@@ -680,9 +680,7 @@ const formatCurrency = (amount) => {
   const currencyCode = resolveOrgCurrencyCode(organization.value);
   return (
     formatCurrencyValue(amount, {
-      currencyCode,
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0
+      currencyCode
     }) || '-'
   );
 };

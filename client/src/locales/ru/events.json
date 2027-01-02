@@ -1722,5 +1722,65 @@
   "conferenceSetupProviderNotConfigured": {
     "message": "{provider} calendar integration is not configured for this workspace. Ask an admin to enable it, or paste a join link.",
     "description": "Warning when conference provider OAuth is not configured server-side"
+  },
+  "participantsCrmLabel": {
+    "message": "Контакты и лиды",
+    "description": "Event participants picker"
+  },
+  "participantsCrmPlaceholder": {
+    "message": "Поиск контактов и лидов…",
+    "description": "Event participants picker"
+  },
+  "participantsExternalLabel": {
+    "message": "Внешние участники",
+    "description": "Event participants picker"
+  },
+  "participantsExternalPlaceholder": {
+    "message": "Введите адреса эл. почты…",
+    "description": "Event participants picker"
+  },
+  "participantsInvalidEmail": {
+    "message": "Введите действительный адрес эл. почты.",
+    "description": "Event participants picker"
+  },
+  "participantsNoResults": {
+    "message": "Нет подходящих записей",
+    "description": "Event participants picker"
+  },
+  "participantsSearchFailed": {
+    "message": "Поиск не удался. Повторите попытку.",
+    "description": "Event participants picker"
+  },
+  "participantsNoEmail": {
+    "message": "Нет эл. почты",
+    "description": "Event participants picker"
+  },
+  "participantsTypeContact": {
+    "message": "Контакт",
+    "description": "Event participants picker"
+  },
+  "participantsTypeLead": {
+    "message": "Лид",
+    "description": "Event participants picker"
+  },
+  "participantsRemove": {
+    "message": "Удалить: {name}",
+    "description": "Event participants picker"
+  },
+  "participantsRsvpPending": {
+    "message": "Нет ответа",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpAccepted": {
+    "message": "Принято",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpDeclined": {
+    "message": "Отклонено",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpTentative": {
+    "message": "Возможно",
+    "description": "Participant invitation response"
   }
 }

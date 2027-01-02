@@ -19,6 +19,9 @@ const { deriveEventActionPermission } = require('../domain/events/eventPermissio
 const { assignResolvedSource } = require('../services/sourceResolver');
 const eventStatusService = require('../services/eventStatusService');
 const eventRecurrenceService = require('../services/eventRecurrenceService');
+const { applyEventParticipants } = require('../services/eventParticipantService');
+const { sendParticipantInvites } = require('../services/eventInviteService');
+const { resetResponsesOnReschedule } = require('../services/eventRsvpService');
 const { getPresetRange, formatInTimeZone } = require('../utils/timeZone');
 const {
   isDoneStatus,
@@ -1177,7 +1180,9 @@ exports.createEvent = async (req, res) => {
         // Validate field dependencies (configurable, not hardcoded)
         // NOTE: legacy plural corrective owners removed; corrective accountability is enforced via `correctiveOwnerId`.
         
+        const participantAudit = await applyEventParticipants(req, eventDataFinal);
         const event = new Event(eventDataFinal);
+        event.auditHistory.push(...participantAudit);
         await event.save();
         
         console.log('Event saved successfully with ID:', event._id, 'eventId:', event.eventId);
@@ -1204,6 +1209,12 @@ exports.createEvent = async (req, res) => {
         } catch (syncErr) {
             console.warn('[createEvent] user calendar sync failed:', syncErr?.message || syncErr);
         }
+
+        const participantInvites = await sendParticipantInvites({
+            event,
+            sendInvites,
+            calendarResult: calendarSyncResult
+        });
 
         let recurrenceGenerated = 0;
         if (eventRecurrenceService.isRecurringFrequency(event.recurrence)) {
@@ -1246,7 +1257,8 @@ exports.createEvent = async (req, res) => {
             recurrenceGenerated,
             conference: calendarSyncResult?.conference || null,
             invitedCount: calendarSyncResult?.invitedCount ?? 0,
-            sentInvites: calendarSyncResult?.sentInvites === true
+            sentInvites: calendarSyncResult?.sentInvites === true,
+            participantInvites
         });
     } catch (error) {
         console.error('Error creating event - Full error:', error);
@@ -1459,6 +1471,14 @@ exports.updateEvent = async (req, res) => {
                 .filter(Boolean);
         } else if (req.body.attendees === null || req.body.attendees === '') {
             req.body.attendees = [];
+        }
+
+        let participantAudit = [];
+        try {
+            participantAudit = await applyEventParticipants(req, req.body, currentEvent);
+        } catch (participantErr) {
+            if (!participantErr.statusCode) throw participantErr;
+            return res.status(participantErr.statusCode).json({ success: false, message: participantErr.message });
         }
 
         // Status transition via shared helper (audit entry + terminal timestamps)
@@ -1697,6 +1717,10 @@ exports.updateEvent = async (req, res) => {
         }
 
         const { buildUpdateWithCustomFields, flattenCustomFieldsForResponse } = require('../utils/customFieldsExtractor');
+        // updateData already carries auditHistory, so append there (a $push would conflict)
+        if (participantAudit.length) {
+            updateData.auditHistory = [...(updateData.auditHistory || currentEvent.auditHistory || []), ...participantAudit];
+        }
         const $set = buildUpdateWithCustomFields(updateData, Event);
 
         const updatedEvent = await Event.findOneAndUpdate(
@@ -1772,6 +1796,14 @@ exports.updateEvent = async (req, res) => {
         } catch (syncErr) {
             console.warn('[updateEvent] user calendar sync failed:', syncErr?.message || syncErr);
         }
+
+        await resetResponsesOnReschedule(updatedEvent, currentEvent);
+        const participantInvites = await sendParticipantInvites({
+            event: updatedEvent,
+            previous: currentEvent,
+            sendInvites,
+            calendarResult: calendarSyncResult
+        });
         
         res.status(200).json({
             success: true,
@@ -1789,7 +1821,8 @@ exports.updateEvent = async (req, res) => {
             ),
             conference: calendarSyncResult?.conference || null,
             invitedCount: calendarSyncResult?.invitedCount ?? 0,
-            sentInvites: calendarSyncResult?.sentInvites === true
+            sentInvites: calendarSyncResult?.sentInvites === true,
+            participantInvites
         });
     } catch (error) {
         console.error('Error updating event:', error);
