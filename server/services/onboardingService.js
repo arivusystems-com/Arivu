@@ -230,7 +230,7 @@ function resolveAvailableApps(organization, user) {
     return orgApps.filter((appKey) => {
       const config = appRegistry[appKey];
       if (!config) return true;
-      return config.userTypesAllowed.includes('INTERNAL');
+      return config.userTypesAllowed.some((type) => type !== 'EXTERNAL'); // drop external-only apps
     });
   }
 

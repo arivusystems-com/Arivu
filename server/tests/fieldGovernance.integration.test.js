@@ -14,6 +14,7 @@
 // - Mock authentication
 // - Cleanup after tests
 
+const { describe, test } = require('./helpers/jestStyle');
 describe('Field Governance Integration Tests', () => {
   
   describe('1. Field Ownership Enforcement', () => {

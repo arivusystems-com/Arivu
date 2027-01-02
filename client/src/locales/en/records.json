@@ -2851,6 +2851,10 @@
     "message": "No matches.",
     "description": "Listbox filter empty state"
   },
+  "editableFieldRequired": {
+    "message": "{field} is required.",
+    "description": "Inline field error when a required field is cleared; field is the field label"
+  },
   "editableUnknownUser": {
     "message": "Unknown user",
     "description": "User option fallback label"

@@ -46,7 +46,10 @@ export function isExplicitCustomField(field) {
   if (!field || typeof field !== 'object') return false;
   if (field.isCustom === true || field.custom === true) return true;
   const owner = String(field.owner || '').toLowerCase().trim();
-  if (owner === 'custom') return true;
+  // Settings → Modules & Fields saves custom fields with owner 'org'
+  if (owner === 'custom' || owner === 'org') return true;
+  // Industry preset fields; 'status' is the module's own status field, which presets only re-label
+  if (field.context === 'vertical_preset' && String(field.key || '').toLowerCase() !== 'status') return true;
   const source = String(field.source || '').toLowerCase().trim();
   if (source.includes('custom')) return true;
   return false;
@@ -88,6 +91,9 @@ export function shouldHideDetailField(field, moduleKey, options = {}) {
     return true;
   }
 
+  // The name-based system checks below would hide custom fields such as "Preferred Language"
+  if (isExplicitCustomField(field)) return false;
+
   if (isInfrastructureSystemFieldKey(key) || isInfrastructureSystemFieldKey(field?.label)) return true;
   if (field?.isSystem === true || field?.system === true) return true;
   if (typeof isGlobalSystemFieldKey === 'function' && isGlobalSystemFieldKey(key)) return true;
@@ -99,7 +105,7 @@ export function shouldHideDetailField(field, moduleKey, options = {}) {
       const metadata = typeof getFieldMetadataFromRegistry === 'function'
         ? getFieldMetadataFromRegistry(registryModuleKey, key)
         : undefined;
-      if (!metadata && !isExplicitCustomField(field)) return true;
+      if (!metadata) return true;
     }
   }
 
@@ -141,6 +147,7 @@ export function shouldHideRecordPaneDetailField(field, moduleKey, options = {}) 
   }
   const nk = normalizeFieldGuardKey(key);
   if (RECORD_PANE_NEVER_SHOW_KEYS.has(nk)) return true;
+  if (isExplicitCustomField(field)) return field.visibility?.detail === false;
   if (isInfrastructureSystemFieldKey(key)) {
     const allow = new Set(['createdat', 'updatedat', 'createdby', 'modifiedby', 'updatedby', '_id', '__v', 'id']);
     if (allow.has(nk)) return false;
@@ -158,7 +165,7 @@ export function shouldHideRecordPaneDetailField(field, moduleKey, options = {}) 
     const metadata = typeof getFieldMetadataFromRegistry === 'function'
       ? getFieldMetadataFromRegistry(registryModuleKey, key)
       : undefined;
-    if (!metadata && !isExplicitCustomField(field)) return true;
+    if (!metadata) return true;
   }
   const vis = field?.visibility;
   return vis?.detail === false;

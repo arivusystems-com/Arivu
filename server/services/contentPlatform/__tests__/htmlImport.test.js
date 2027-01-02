@@ -76,7 +76,7 @@ describe('emailHtmlPrepareService', () => {
     const { extractEmailBodyHtml } = require('../emailHtmlPrepareService');
     const html = `<!DOCTYPE html><html><head><title>T</title><style>.x{color:red}</style></head><body><table width="600"><tr><td>Hello</td></tr></table></body></html>`;
     const body = extractEmailBodyHtml(html);
-    assert.match(body, /<table width="600"/);
+    assert.match(body, /<table[^>]*width="600"/); // wrapped for centering, attributes added
     assert.ok(!body.includes('<html'));
     assert.ok(!body.includes('<head'));
   });
@@ -87,7 +87,7 @@ describe('htmlAnalysisService full document import', () => {
     const html = `<!DOCTYPE html><html><head><style>body{margin:0}</style></head><body><table><tr><td>Hi {{FirstName}}</td></tr></table></body></html>`;
     const result = await analyzeEmailHtml({ html });
     assert.ok(!result.jsonDefinition.html.includes('<html'));
-    assert.match(result.jsonDefinition.html, /<table>/);
+    assert.match(result.jsonDefinition.html, /<table[\s>]/);
     assert.match(result.jsonDefinition.css, /body/);
   });
 });

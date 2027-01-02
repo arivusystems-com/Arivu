@@ -636,7 +636,7 @@ async function validateUnlink(context) {
   
   try {
     // Only validate Person-Organization unlinks
-    if (moduleKey !== 'people' || !updateData || updateData.organization === null || updateData.organization === undefined) {
+    if (moduleKey !== 'people' || !updateData || updateData.organization === undefined) {
       return {
         valid: true,
         code: 'UNLINK_ALLOWED',
@@ -666,7 +666,8 @@ async function validateUnlink(context) {
       organizationId,
       contactId: recordId,
       accountId: currentOrgId,
-      status: 'Open'
+      status: 'Open',
+      deletedAt: null
     }).select('_id name status').lean();
     
     if (activeDeals.length === 0) {

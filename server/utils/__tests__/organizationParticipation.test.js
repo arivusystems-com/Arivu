@@ -1,14 +1,24 @@
+const { describe, test } = require('node:test');
+const assert = require('node:assert/strict');
 const {
   resolveAvailableOrganizationRoles,
   appsOwningRole,
   ORGANIZATION_PARTICIPATION_BY_APP,
-} = require('../constants/organizationParticipation');
+} = require('../../constants/organizationParticipation');
 const {
   applyTypesWrite,
   deriveTypesFromParticipations,
   validateOrganizationTypesForEnabledApps,
-} = require('../utils/syncOrganizationParticipation');
-const { resolveOrganizationTypes } = require('../utils/organizationTypeResolver');
+} = require('../syncOrganizationParticipation');
+const { resolveOrganizationTypes } = require('../organizationTypeResolver');
+
+/** The assertions below use these three checks. */
+const expect = (actual) => ({
+  toEqual: (expected) => assert.deepEqual(actual, expected),
+  toBe: (expected) => assert.equal(actual, expected),
+  toBeUndefined: () => assert.equal(actual, undefined),
+  toContain: (expected) => assert.ok(actual.includes(expected)),
+});
 
 describe('organizationParticipation', () => {
   test('Sales-only exposes Lead + Customer', () => {

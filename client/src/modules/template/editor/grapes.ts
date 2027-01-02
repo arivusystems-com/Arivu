@@ -1,4 +1,4 @@
-import grapesjs, { type Editor } from 'grapesjs';
+import grapesjs, { type Component, type Editor } from 'grapesjs';
 import 'grapesjs/dist/css/grapes.min.css';
 import '../styles/grapesBuilderTheme.css';
 import { configurePanels } from './panels';
@@ -24,6 +24,18 @@ export interface GrapesEditorOptions {
   outputFormat?: string;
   canvasWidth?: string;
   canvasHeight?: string;
+}
+
+/** Grapes reuses component views when the canvas reloads (tab switch) but strips their DOM events. */
+function bindViewEventsOnCanvasReload(editor: Editor): void {
+  const visit = (component: Component) => {
+    component.view?.delegateEvents();
+    component.components().forEach(visit);
+  };
+  editor.on('canvas:frame:load:body', () => {
+    const wrapper = editor.getWrapper();
+    if (wrapper) visit(wrapper);
+  });
 }
 
 export function initGrapesEditor(container: HTMLElement, options: GrapesEditorOptions = {}): Editor {
@@ -75,6 +87,7 @@ export function initGrapesEditor(container: HTMLElement, options: GrapesEditorOp
   configureRteToolbarVisibility(editor);
   bindSupplementalCss(editor);
   bindCanvasImageRefresh(editor);
+  bindViewEventsOnCanvasReload(editor);
 
   const pageWidth = parseDimensionPx(options.canvasWidth);
   const pageHeight = parseDimensionPx(options.canvasHeight);

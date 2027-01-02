@@ -516,12 +516,18 @@ const applySharingFilter = (module) => {
 
 /** Modules whose list routes apply record sharing; exports must see the same rows. */
 const SHARING_FILTERED_MODULES = { people: 'people', contacts: 'people', deals: 'deals', cases: 'cases' };
+/** Modules whose list routes limit rows by ownership instead of sharing rules. */
+const OWNERSHIP_FILTERED_MODULES = { items: 'items', quotes: 'quotes' };
 
 /** Export guard: applies the module's list sharing filter (moduleKey string or `:param` name). */
 const applyExportSharingFilter = (moduleKeyOrParam, { fromParam = false } = {}) => {
     return (req, res, next) => {
         const raw = fromParam ? req.params[moduleKeyOrParam] : moduleKeyOrParam;
-        const sharingModule = SHARING_FILTERED_MODULES[String(raw || '').toLowerCase()];
+        const key = String(raw || '').toLowerCase();
+        if (OWNERSHIP_FILTERED_MODULES[key]) {
+            return filterByOwnership(OWNERSHIP_FILTERED_MODULES[key])(req, res, next);
+        }
+        const sharingModule = SHARING_FILTERED_MODULES[key];
         if (!sharingModule) return next();
         return applySharingFilter(sharingModule)(req, res, next);
     };

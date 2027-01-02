@@ -1,5 +1,5 @@
 <template>
-  <div class="grid gap-4 lg:grid-cols-[14rem_minmax(0,1fr)]">
+  <div class="grid gap-4 @2xl:grid-cols-[16rem_minmax(0,1fr)]">
     <ReportBuilderFieldExplorer
       :primary-module-label="primaryModuleLabel"
       :field-options="fieldOptions"

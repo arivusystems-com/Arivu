@@ -1,16 +1,6 @@
 <template>
   <div class="flex flex-wrap items-center gap-2">
     <PermissionButton
-      v-if="active !== 'home'"
-      module="reports"
-      action="view"
-      variant="secondary"
-      size="compact"
-      @click="router.push({ name: 'analytics-home' })"
-    >
-      {{ t('analytics.homeTitle') }}
-    </PermissionButton>
-    <PermissionButton
       v-if="active !== 'reports'"
       module="reports"
       action="view"
@@ -21,22 +11,12 @@
       {{ t('analytics.listTitle') }}
     </PermissionButton>
     <PermissionButton
-      v-if="active !== 'widgets'"
-      module="reports"
-      action="view"
-      variant="secondary"
-      size="compact"
-      @click="router.push({ name: 'analytics-widgets' })"
-    >
-      {{ t('analytics.widgetsListTitle') }}
-    </PermissionButton>
-    <PermissionButton
       v-if="active !== 'dashboards'"
       module="reports"
       action="view"
       variant="secondary"
       size="compact"
-      @click="router.push({ name: 'analytics-dashboards' })"
+      @click="router.push({ name: 'dashboards' })"
     >
       {{ t('analytics.dashboardsListTitle') }}
     </PermissionButton>

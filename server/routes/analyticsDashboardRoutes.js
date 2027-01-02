@@ -1,4 +1,5 @@
 const express = require('express');
+const { createSettingsAuditMiddleware } = require('../middleware/settingsAuditMiddleware');
 const { protect } = require('../middleware/authMiddleware');
 const { organizationIsolation, checkTrialStatus, checkFeatureAccess } = require('../middleware/organizationMiddleware');
 const { checkAnalyticsPermission } = require('../middleware/analyticsPermissionMiddleware');
@@ -19,17 +20,31 @@ const {
   pinAstraReport,
 } = require('../controllers/analyticsDashboardController');
 const {
+  addTiles,
+  saveTiles,
+  getDashboardData,
+  duplicateToMine,
+} = require('../controllers/analyticsReportViewController');
+const {
   listDashboardEmbedTokens,
   createDashboardEmbedToken,
   revokeDashboardEmbedToken,
 } = require('../controllers/analyticsEmbedController');
 
 const router = express.Router();
+const READ_ONLY_POST = /\/(preview|run|drill|data|execute)\/?$/;
 
 router.use(protect);
 router.use(organizationIsolation);
 router.use(checkTrialStatus);
 router.use(checkFeatureAccess('reports'));
+router.use(
+  createSettingsAuditMiddleware({
+    surface: 'analytics',
+    entityType: 'AnalyticsDashboard',
+    skip: (req) => READ_ONLY_POST.test(req.path),
+  })
+);
 
 router
   .route('/')
@@ -62,8 +77,32 @@ router
 
 router.post(
   '/:id/publish',
-  checkAnalyticsPermission(ANALYTICS_MODULE_KEYS.DASHBOARDS, 'publish'),
+  checkAnalyticsPermission(ANALYTICS_MODULE_KEYS.DASHBOARDS, 'update'),
   publishDashboard
+);
+
+router.post(
+  '/:id/data',
+  checkAnalyticsPermission(ANALYTICS_MODULE_KEYS.DASHBOARDS, 'read'),
+  getDashboardData
+);
+
+router.post(
+  '/:id/tiles',
+  checkAnalyticsPermission(ANALYTICS_MODULE_KEYS.DASHBOARDS, 'update'),
+  addTiles
+);
+
+router.put(
+  '/:id/tiles',
+  checkAnalyticsPermission(ANALYTICS_MODULE_KEYS.DASHBOARDS, 'update'),
+  saveTiles
+);
+
+router.post(
+  '/:id/duplicate-to-mine',
+  checkAnalyticsPermission(ANALYTICS_MODULE_KEYS.DASHBOARDS, 'create'),
+  duplicateToMine
 );
 
 router.post(

@@ -9,7 +9,7 @@ function item(
   overrides: Partial<PlatformHomeLayoutItem> & Pick<PlatformHomeLayoutItem, 'instanceId' | 'type'>,
 ): PlatformHomeLayoutItem {
   return {
-    widgetId: null,
+    viewId: null,
     enabled: true,
     x: 0,
     y: 0,

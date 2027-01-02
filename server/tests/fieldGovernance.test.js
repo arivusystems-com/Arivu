@@ -5,6 +5,7 @@
  * See /docs/field-governance.md for complete rules.
  */
 
+const { describe, test, expect } = require('./helpers/jestStyle');
 const {
   canReadField,
   canWriteField,

@@ -13,6 +13,7 @@ const mongoose = require('mongoose');
 const Process = require('../models/Process');
 const ProcessExecution = require('../models/ProcessExecution');
 const { validateProcess } = require('../services/processExecutor');
+const { validateProcessSchedule } = require('../constants/processSchedule');
 const { startProcess } = require('../services/processInvocation');
 const { createLogger } = require('../services/automationLogger');
 const {
@@ -151,20 +152,9 @@ function validateProcessDefinition(processData) {
   if (processData.trigger.type === 'schedule') {
     processData.trigger.eventType = null;
     processData.triggerBehaviour = 'every_time';
-    const sched = processData.trigger.schedule;
-    if (!sched || !sched.preset) {
-      return { valid: false, error: 'Schedule trigger requires schedule configuration' };
-    }
-    const allowed = new Set(['hourly', 'daily', 'weekly', 'monthly']);
-    if (!allowed.has(sched.preset)) {
-      return { valid: false, error: 'Schedule preset must be hourly, daily, weekly, or monthly' };
-    }
-    if (sched.preset === 'monthly') {
-      const day = Number(sched.dayOfMonth ?? 1);
-      if (!Number.isFinite(day) || day < 1 || day > 28) {
-        return { valid: false, error: 'Monthly schedule dayOfMonth must be between 1 and 28' };
-      }
-      sched.dayOfMonth = day;
+    const scheduleError = validateProcessSchedule(processData.trigger.schedule);
+    if (scheduleError) {
+      return { valid: false, error: scheduleError };
     }
   }
 
@@ -654,6 +644,15 @@ exports.updateProcessStatus = async (req, res) => {
           return res.status(400).json({
             success: false,
             message: 'Webhook process requires a secret. Save the process or rotate the webhook secret first.'
+          });
+        }
+      }
+      if (process.trigger?.type === 'schedule') {
+        const scheduleError = validateProcessSchedule(process.trigger.schedule, { requireFuture: true });
+        if (scheduleError) {
+          return res.status(400).json({
+            success: false,
+            message: `Cannot activate process: ${scheduleError}`
           });
         }
       }

@@ -544,10 +544,7 @@ async function saveShare(payload: {
 }
 
 function goCreateWidget() {
-  router.push({
-    name: 'analytics-widget-create',
-    query: { reportId: String(route.params.id) },
-  });
+  router.push({ name: 'analytics-report-edit', params: { id: String(route.params.id) } });
 }
 
 function goSchedules() {

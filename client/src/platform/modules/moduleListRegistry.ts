@@ -15,7 +15,8 @@
 
 import { normalizeFiltersForAPI, normalizeFiltersForUI, type FilterConfig, type FilterValue } from '@/platform/filters/filterNormalizer';
 import { getItemFieldMetadata } from '@/platform/fields/itemFieldModel';
-import { dateFilterValueToParams, type DateFilterValue } from '@/utils/dateFilterOptions';
+import { dateFilterValueToParams, getTodayRange, getThisWeekRange, type DateFilterValue } from '@/utils/dateFilterOptions';
+import { resolveOrganizationKeyFieldStatus } from '@/platform/fields/organizationFieldModel';
 
 /** List filters are scalar values or date-filter objects. `_special` is a string marker. */
 export type ModuleListFilterValue = FilterValue | DateFilterValue;
@@ -289,31 +290,6 @@ function computeReportsStatistics(
 }
 
 /**
- * Compute Analytics widgets statistics
- */
-function computeWidgetsStatistics(
-  data: ModuleListRow[],
-  _currentUserId?: string,
-  context?: ModuleListStatisticsContext
-): Record<string, number> {
-  const stats = {
-    totalWidgets: context?.totalRecords ?? data.length,
-    draft: 0,
-    published: 0,
-    archived: 0,
-  };
-
-  data.forEach((row) => {
-    const status = String(row?.status || '');
-    if (status === 'draft') stats.draft += 1;
-    else if (status === 'published') stats.published += 1;
-    else if (status === 'archived') stats.archived += 1;
-  });
-
-  return stats;
-}
-
-/**
  * Compute Analytics dashboards statistics
  */
 function computeDashboardsStatistics(
@@ -352,8 +328,7 @@ function computeOrganizationsStatistics(
     myOrganizations: total,
     assignedToMe: 0,
     unassigned: 0,
-    activeOrganizations: 0,
-    trialOrganizations: 0
+    activeOrganizations: 0
   };
 
   data.forEach(org => {
@@ -368,13 +343,8 @@ function computeOrganizationsStatistics(
       stats.unassigned++;
     }
 
-    if (org.isActive === true) {
+    if (resolveOrganizationKeyFieldStatus({ ...org }) === 'Active') {
       stats.activeOrganizations++;
-    }
-
-    const tier = org.subscription?.tier || org.subscription?.status;
-    if (tier === 'trial') {
-      stats.trialOrganizations++;
     }
   });
 
@@ -673,8 +643,7 @@ function resolveOrganizationsStatsConfig(
     ...(isMy
       ? []
       : [{ name: 'Unassigned', key: 'unassigned', formatter: 'number' as const }]),
-    { name: 'Active', key: 'activeOrganizations', formatter: 'number' as const },
-    { name: 'Trial', key: 'trialOrganizations', formatter: 'number' as const }
+    { name: 'Active', key: 'activeOrganizations', formatter: 'number' as const }
   ];
 }
 
@@ -895,11 +864,8 @@ function computeEventsStatistics(
   };
 
   const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const startOfWeek = new Date(today);
-  startOfWeek.setDate(today.getDate() - today.getDay());
-  const endOfWeek = new Date(startOfWeek);
-  endOfWeek.setDate(startOfWeek.getDate() + 6);
+  const today = getTodayRange();
+  const week = getThisWeekRange();
 
   data.forEach(event => {
     const startDate = event.startDateTime ? new Date(event.startDateTime) : null;
@@ -921,17 +887,10 @@ function computeEventsStatistics(
       stats.myEvents++;
     }
 
-    // Today
+    // Today / this week (profile time zone, same ranges as the server KPIs)
     if (startDate) {
-      const eventDateOnly = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
-      if (eventDateOnly.getTime() === today.getTime()) {
-        stats.today++;
-      }
-    }
-
-    // This Week
-    if (startDate && startDate >= startOfWeek && startDate <= endOfWeek) {
-      stats.thisWeek++;
+      if (startDate >= today.from && startDate <= today.to) stats.today++;
+      if (startDate >= week.from && startDate <= week.to) stats.thisWeek++;
     }
   });
 
@@ -1187,25 +1146,6 @@ function normalizeReportsFilters(filters: ModuleListFilterMap): ModuleListFilter
   }
   if ('folderId' in normalized && (normalized.folderId === '' || normalized.folderId == null)) {
     delete normalized.folderId;
-  }
-
-  return normalized;
-}
-
-function normalizeWidgetsFilters(filters: ModuleListFilterMap): ModuleListFilterMap {
-  const normalized = { ...filters };
-
-  if (normalized.mine === true || normalized.mine === 'true') {
-    normalized.mine = 'true';
-  } else {
-    delete normalized.mine;
-  }
-
-  if ('status' in normalized && (normalized.status === '' || normalized.status == null)) {
-    delete normalized.status;
-  }
-  if ('chartType' in normalized && (normalized.chartType === '' || normalized.chartType == null)) {
-    delete normalized.chartType;
   }
 
   return normalized;
@@ -1585,12 +1525,7 @@ export const MODULE_LIST_REGISTRY: Record<string, ModuleListConfig> = {
       {
         id: 'active',
         name: 'Active',
-        filters: { isActive: true }
-      },
-      {
-        id: 'trial',
-        name: 'Trial',
-        filters: { tier: 'trial' }
+        filters: { derivedStatus: 'Active' }
       }
     ],
     apiEndpoint: '/v2/organization',
@@ -2370,7 +2305,7 @@ export const MODULE_LIST_REGISTRY: Record<string, ModuleListConfig> = {
 
   reports: {
     defaultColumns: {
-      defaultVisibleColumns: ['name', 'type', 'primaryModule', 'status', 'ownerId', 'updatedAt'],
+      defaultVisibleColumns: ['name', 'primaryModule', 'appKey', 'ownerId', 'updatedAt'],
       lockedColumn: 'name',
       excludedFromDefault: []
     },
@@ -2384,42 +2319,16 @@ export const MODULE_LIST_REGISTRY: Record<string, ModuleListConfig> = {
       { id: 'all', name: 'All', filters: {}, isDefault: true },
       { id: 'mine', name: 'My reports', filters: { mine: true } },
       { id: 'shared', name: 'Shared with me', filters: { shared: true } },
-      { id: 'scheduled', name: 'Scheduled', filters: { scheduled: true } },
-      { id: 'draft', name: 'Drafts', filters: { status: 'draft' } },
-      { id: 'published', name: 'Published', filters: { status: 'published' } },
-      { id: 'archived', name: 'Archived', filters: { status: 'archived' } }
+      { id: 'scheduled', name: 'Scheduled', filters: { scheduled: true } }
     ],
     apiEndpoint: '/analytics/reports',
     normalizeFilters: normalizeReportsFilters,
     normalizeViewFilters: normalizeReportsFilters
   },
 
-  widgets: {
-    defaultColumns: {
-      defaultVisibleColumns: ['name', 'chartType', 'reportId', 'status', 'updatedAt'],
-      lockedColumn: 'name',
-      excludedFromDefault: []
-    },
-    statistics: {
-      scope: 'view',
-      stats: resolvePublishableStatsConfig('totalWidgets', 'Total Widgets'),
-      resolveStats: () => resolvePublishableStatsConfig('totalWidgets', 'Total Widgets'),
-      computeFunction: computeWidgetsStatistics
-    },
-    systemViews: [
-      { id: 'all', name: 'All', filters: {}, isDefault: true },
-      { id: 'draft', name: 'Drafts', filters: { status: 'draft' } },
-      { id: 'published', name: 'Published', filters: { status: 'published' } },
-      { id: 'archived', name: 'Archived', filters: { status: 'archived' } }
-    ],
-    apiEndpoint: '/analytics/widgets',
-    normalizeFilters: normalizeWidgetsFilters,
-    normalizeViewFilters: normalizeWidgetsFilters
-  },
-
   dashboards: {
     defaultColumns: {
-      defaultVisibleColumns: ['name', 'category', 'widgetCount', 'status', 'updatedAt'],
+      defaultVisibleColumns: ['name', 'category', 'appKey', 'ownerId', 'updatedAt'],
       lockedColumn: 'name',
       excludedFromDefault: []
     },
@@ -2431,9 +2340,9 @@ export const MODULE_LIST_REGISTRY: Record<string, ModuleListConfig> = {
     },
     systemViews: [
       { id: 'all', name: 'All', filters: {}, isDefault: true },
-      { id: 'draft', name: 'Drafts', filters: { status: 'draft' } },
-      { id: 'published', name: 'Published', filters: { status: 'published' } },
-      { id: 'archived', name: 'Archived', filters: { status: 'archived' } }
+      { id: 'app', name: 'App dashboards', filters: { category: 'app' } },
+      { id: 'mine', name: 'My dashboards', filters: { mine: true } },
+      { id: 'shared', name: 'Shared with me', filters: { shared: true } }
     ],
     apiEndpoint: '/analytics/dashboards',
     normalizeFilters: normalizeDashboardsFilters,

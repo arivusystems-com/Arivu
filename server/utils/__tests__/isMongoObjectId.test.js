@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { isMongoObjectIdString } = require('../utils/isMongoObjectId');
+const { isMongoObjectIdString } = require('../isMongoObjectId');
 
 test('isMongoObjectIdString: accepts valid ObjectId hex', () => {
   assert.equal(isMongoObjectIdString('6a19ae00f59c6bba27836a7f'), true);

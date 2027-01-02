@@ -174,21 +174,36 @@ const { t } = useI18n();
 
 const emit = defineEmits(['update:modelValue']);
 
-// Use "People" for the contact/people module
-const RELATED_TYPE_OPTIONS = {
-  contact: { label: 'People', endpoint: '/people', displayField: 'name', moduleKey: 'people', prefillFieldKey: 'name' },
-  deal: { label: 'Deal', endpoint: '/deals', displayField: 'name', moduleKey: 'deals', prefillFieldKey: 'name' },
-  organization: { label: 'Organization', endpoint: '/v2/organization', displayField: 'name', moduleKey: 'organizations', prefillFieldKey: 'name' },
-  project: { label: 'Project', endpoint: '/projects', displayField: 'name', moduleKey: 'projects', prefillFieldKey: 'title' }
-};
-
-const typeOptions = [
-  { value: 'none', label: 'None' },
-  { value: 'contact', label: 'People' },
-  { value: 'deal', label: 'Deal' },
-  { value: 'organization', label: 'Organization' },
-  { value: 'project', label: 'Project' }
+// Shown until the server's list loads, and if it fails to.
+const BUILT_IN_TYPES = [
+  { type: 'contact', label: 'People', endpoint: '/people', displayField: 'name', moduleKey: 'people', builtIn: true, allowed: true },
+  { type: 'deal', label: 'Deal', endpoint: '/deals', displayField: 'name', moduleKey: 'deals', builtIn: true, allowed: true },
+  { type: 'organization', label: 'Organization', endpoint: '/v2/organization', displayField: 'name', moduleKey: 'organizations', builtIn: true, allowed: true },
+  { type: 'project', label: 'Project', endpoint: '/projects', displayField: 'name', moduleKey: 'projects', builtIn: true, allowed: true }
 ];
+const PREFILL_FIELD_KEYS = { project: 'title' };
+
+const relatedTypes = ref(BUILT_IN_TYPES);
+const configFor = (type) => relatedTypes.value.find((entry) => entry.type === type);
+
+// A saved type stays listed even if its relationship was since disabled.
+const typeOptions = computed(() => [
+  { value: 'none', label: 'None' },
+  ...relatedTypes.value
+    .filter((entry) => entry.allowed || entry.type === localType.value)
+    .map((entry) => ({ value: entry.type, label: entry.label }))
+]);
+
+async function fetchRelatedTypes() {
+  try {
+    const res = await apiClient.get('/tasks/related-types');
+    const list = parseListResponse(res);
+    if (list.length) relatedTypes.value = list;
+    if (localType.value !== 'none' && options.value.length === 0) fetchOptions();
+  } catch {
+    // Keep the built-in list.
+  }
+}
 
 const localType = ref(normalizeType(props.modelValue?.type));
 const localId = ref(normalizeId(props.modelValue?.id));
@@ -200,7 +215,7 @@ const showCreateDrawer = ref(false);
 
 function normalizeType(t) {
   const v = (t || 'none').toLowerCase();
-  return ['contact', 'deal', 'organization', 'project', 'none'].includes(v) ? v : 'none';
+  return v;
 }
 
 function normalizeId(id) {
@@ -209,7 +224,7 @@ function normalizeId(id) {
   return String(id);
 }
 
-const typeLabel = computed(() => RELATED_TYPE_OPTIONS[localType.value]?.label || localType.value);
+const typeLabel = computed(() => configFor(localType.value)?.label || localType.value);
 
 const filteredOptions = computed(() => {
   const q = (recordSearchQuery.value || '').trim().toLowerCase();
@@ -224,11 +239,13 @@ const selectedRecordLabel = computed(() => {
 });
 
 const createDrawerModuleKey = computed(() => {
-  return RELATED_TYPE_OPTIONS[localType.value]?.moduleKey || '';
+  // Quick create is offered for built-in modules only.
+  const config = configFor(localType.value);
+  return config?.builtIn ? config.moduleKey : '';
 });
 
 const createDrawerPrefillFieldKey = computed(() => {
-  return RELATED_TYPE_OPTIONS[localType.value]?.prefillFieldKey || 'name';
+  return PREFILL_FIELD_KEYS[localType.value] || 'name';
 });
 
 const canCreateRelatedRecord = computed(() => {
@@ -236,9 +253,9 @@ const canCreateRelatedRecord = computed(() => {
 });
 
 function getOptionLabel(opt) {
-  const config = RELATED_TYPE_OPTIONS[localType.value];
+  const config = configFor(localType.value);
   const field = config?.displayField || 'name';
-  return opt.name || opt.title || opt[field] || (opt.first_name && opt.last_name ? `${opt.first_name} ${opt.last_name}`.trim() : null) || opt.email || opt._id;
+  return opt.name || opt.title || opt[field] || (opt.first_name && opt.last_name ? `${opt.first_name} ${opt.last_name}`.trim() : null) || opt.email || opt.recordNumber || opt._id;
 }
 
 // Normalize API response: support both { data: [...] } and { data: { data: [...] } }
@@ -250,7 +267,7 @@ function parseListResponse(res) {
 }
 
 async function fetchOptions() {
-  const config = RELATED_TYPE_OPTIONS[localType.value];
+  const config = configFor(localType.value);
   if (!config) {
     options.value = [];
     return;
@@ -321,6 +338,8 @@ function focusRecordSearch() {
     resolveSearchInputEl(recordSearchInputRef.value)?.focus?.();
   });
 }
+
+fetchRelatedTypes();
 
 watch(
   () => props.modelValue,

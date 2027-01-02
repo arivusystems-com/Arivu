@@ -43,7 +43,7 @@ export function useAnalyticsAlerts() {
     }
   }
 
-  async function createAlert(payload: Partial<AnalyticsAlertRecord> & { widgetId: string; threshold: number }) {
+  async function createAlert(payload: Partial<AnalyticsAlertRecord> & { viewId: string; threshold: number }) {
     saving.value = true;
     try {
       const response = await apiClient.post('/analytics/alerts', payload);

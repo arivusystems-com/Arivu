@@ -117,6 +117,15 @@
             />
             {{ t('analytics.builderListedInHome') }}
           </label>
+          <label class="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-200">
+            <input
+              type="checkbox"
+              :checked="addToFavorites"
+              class="rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500 dark:border-zinc-600"
+              @change="$emit('update:addToFavorites', ($event.target as HTMLInputElement).checked)"
+            />
+            {{ t('analytics.builderAddToFavorites') }}
+          </label>
         </div>
       </section>
 
@@ -156,48 +165,6 @@
         </div>
       </section>
     </div>
-
-    <div
-      :class="[
-        rbPanel,
-        'flex flex-wrap items-center justify-between gap-3 border-emerald-200/80 bg-emerald-50/50 px-4 py-3 dark:border-emerald-500/20 dark:bg-emerald-500/5',
-      ]"
-    >
-      <div class="flex flex-wrap items-center gap-4">
-        <p class="text-sm text-emerald-800 dark:text-emerald-300">
-          {{
-            readyToPublish
-              ? t('analytics.builderReadyToPublish')
-              : t('analytics.builderNotReadyToPublish')
-          }}
-        </p>
-        <label class="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-200">
-          <input
-            type="checkbox"
-            :checked="addToFavorites"
-            class="rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500 dark:border-zinc-600"
-            @change="$emit('update:addToFavorites', ($event.target as HTMLInputElement).checked)"
-          />
-          {{ t('analytics.builderAddToFavorites') }}
-        </label>
-      </div>
-      <div class="flex items-center gap-2">
-        <button
-          type="button"
-          :class="rbBtnSecondary"
-          class="!py-1.5 !text-xs"
-          :disabled="saving"
-          @click="$emit('save-draft')"
-        >
-          {{ saving ? t('states.saving') : t('analytics.saveDraft') }}
-        </button>
-        <ReportBuilderPublishMenu
-          :disabled="saving || !readyToPublish"
-          @publish="$emit('publish')"
-          @publish-with-schedule="$emit('publish-with-schedule')"
-        />
-      </div>
-    </div>
   </div>
 </template>
 
@@ -207,9 +174,7 @@ import { useI18n } from 'vue-i18n';
 import ReportSharePanel from '@/components/analytics/report-builder/ReportSharePanel.vue';
 import ReportPermissionsPanel from '@/components/analytics/report-builder/ReportPermissionsPanel.vue';
 import ReportBuilderSchedulePanel from '@/components/analytics/report-builder/ReportBuilderSchedulePanel.vue';
-import ReportBuilderPublishMenu from '@/components/analytics/report-builder/ReportBuilderPublishMenu.vue';
 import {
-  rbBtnSecondary,
   rbChip,
   rbInput,
   rbLabel,

@@ -1722,5 +1722,65 @@
   "conferenceSetupProviderNotConfigured": {
     "message": "{provider} calendar integration is not configured for this workspace. Ask an admin to enable it, or paste a join link.",
     "description": "Warning when conference provider OAuth is not configured server-side"
+  },
+  "participantsCrmLabel": {
+    "message": "Contatos e leads",
+    "description": "Event participants picker"
+  },
+  "participantsCrmPlaceholder": {
+    "message": "Pesquisar contatos e leads…",
+    "description": "Event participants picker"
+  },
+  "participantsExternalLabel": {
+    "message": "Participantes externos",
+    "description": "Event participants picker"
+  },
+  "participantsExternalPlaceholder": {
+    "message": "Digite endereços de e-mail…",
+    "description": "Event participants picker"
+  },
+  "participantsInvalidEmail": {
+    "message": "Digite um endereço de e-mail válido.",
+    "description": "Event participants picker"
+  },
+  "participantsNoResults": {
+    "message": "Nenhum registro correspondente",
+    "description": "Event participants picker"
+  },
+  "participantsSearchFailed": {
+    "message": "Falha na pesquisa. Tente novamente.",
+    "description": "Event participants picker"
+  },
+  "participantsNoEmail": {
+    "message": "Sem e-mail",
+    "description": "Event participants picker"
+  },
+  "participantsTypeContact": {
+    "message": "Contato",
+    "description": "Event participants picker"
+  },
+  "participantsTypeLead": {
+    "message": "Lead",
+    "description": "Event participants picker"
+  },
+  "participantsRemove": {
+    "message": "Remover {name}",
+    "description": "Event participants picker"
+  },
+  "participantsRsvpPending": {
+    "message": "Sem resposta",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpAccepted": {
+    "message": "Aceito",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpDeclined": {
+    "message": "Recusado",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpTentative": {
+    "message": "Talvez",
+    "description": "Participant invitation response"
   }
 }

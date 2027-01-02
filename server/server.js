@@ -397,6 +397,7 @@ app.use('/api/public/forms', formRoutes); // Public form routes (Audit / Survey 
 app.use('/api/public/webforms', webformRoutes); // Public webform routes
 app.use('/api/public/book', require('./routes/publicBookingRoutes'));
 app.use('/api/public/appointments/manage', require('./routes/publicAppointmentManageRoutes'));
+app.use('/api/public/event-rsvp', require('./routes/publicEventRsvpRoutes'));
 app.use('/api/public/quotes', require('./routes/publicQuoteRoutes'));
 app.use('/api/public/mailroom', require('./routes/publicMailroomRoutes'));
 app.use('/api/public/marketing', publicMarketingRoutes);
@@ -443,7 +444,6 @@ app.use('/api/reports', (req, res, next) => {
   next();
 }, reportRoutes);
 app.use('/api/analytics/reports', require('./routes/analyticsReportRoutes'));
-app.use('/api/analytics/widgets', require('./routes/analyticsWidgetRoutes'));
 app.use('/api/analytics/dashboards', require('./routes/analyticsDashboardRoutes'));
 app.use('/api/analytics/schedules', require('./routes/analyticsScheduleRoutes'));
 app.use('/api/analytics/snapshots', require('./routes/analyticsSnapshotRoutes'));
@@ -729,6 +729,7 @@ connectMasterWithRetry(masterUri)
         analyticsScheduleQueueService.startWorker();
         const { startAnalyticsAlertScheduler } = require('./services/analytics/analyticsAlertScheduler');
         startAnalyticsAlertScheduler();
+        require('./services/analytics/analyticsKpiTrendService').startAnalyticsKpiSnapshotScheduler();
         const { startTallySyncScheduler } = require('./services/connectors/tally/tallySyncScheduler');
         startTallySyncScheduler();
         const {

@@ -2,6 +2,17 @@
  * Compiles client filterQuery AST into MongoDB boolean clauses.
  */
 
+const { Types } = require('mongoose');
+
+const {
+  PEOPLE_SALES_ROLE_PATH,
+  PEOPLE_SALES_LEAD_STATUS_PATH,
+  PEOPLE_SALES_CONTACT_STATUS_PATH,
+} = require('./peopleFieldRegistry');
+
+/** Filter keys whose list value is not simply the stored field of the same name. */
+const LIST_STATUS_KEYS = ['derivedStatus', 'lead_status', 'contact_status'];
+
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -103,6 +114,100 @@ function compilePeopleNameClause(operator, value) {
   return null;
 }
 
+const BLANK_STATUS = { $in: [null, ''] };
+const PEOPLE_ROLE = PEOPLE_SALES_ROLE_PATH;
+const PEOPLE_LEAD_STATUS = PEOPLE_SALES_LEAD_STATUS_PATH;
+const PEOPLE_CONTACT_STATUS = PEOPLE_SALES_CONTACT_STATUS_PATH;
+
+/**
+ * Status a list shows when derivedStatus is blank: [stored status path, records it applies to].
+ * Keep in sync with resolveOrganizationKeyFieldStatus and resolvePeopleListStatus on the client.
+ */
+const DISPLAYED_STATUS_FALLBACKS = {
+  organizations: [
+    ['customerStatus', { 'types.0': /^(Customer|Lead|Marketing Lead)$/i }],
+    ['partnerStatus', { 'types.0': /^Partner$/i }],
+    ['vendorStatus', { 'types.0': /^Vendor$/i }],
+  ],
+  people: [
+    [PEOPLE_LEAD_STATUS, { [PEOPLE_ROLE]: { $ne: 'Contact' } }],
+    [PEOPLE_CONTACT_STATUS, { [PEOPLE_ROLE]: 'Contact' }],
+    [
+      PEOPLE_CONTACT_STATUS,
+      { [PEOPLE_ROLE]: { $nin: ['Lead', 'Contact'] }, [PEOPLE_LEAD_STATUS]: BLANK_STATUS },
+    ],
+  ],
+};
+
+/** People statuses are flattened in list responses but stored under SALES participation. */
+const PEOPLE_LIST_STATUS_PATHS = {
+  lead_status: PEOPLE_LEAD_STATUS,
+  contact_status: PEOPLE_CONTACT_STATUS,
+};
+
+/** Matcher for a list status filter key, or null when the key is a plain stored field. */
+function getListStatusMatcher(fieldKey, moduleKey) {
+  if (moduleKey === 'people' && Object.hasOwn(PEOPLE_LIST_STATUS_PATHS, fieldKey)) {
+    return (buildClause) => buildClause(PEOPLE_LIST_STATUS_PATHS[fieldKey]);
+  }
+  const fallbacks = fieldKey === 'derivedStatus' ? DISPLAYED_STATUS_FALLBACKS[moduleKey] : null;
+  if (!fallbacks) return null;
+  return (buildClause) => ({
+    $or: [
+      buildClause('derivedStatus'),
+      ...fallbacks.map(([path, appliesTo]) => ({
+        $and: [{ derivedStatus: BLANK_STATUS }, appliesTo, buildClause(path)],
+      })),
+    ],
+  });
+}
+
+function compileListStatusClause(match, operator, value) {
+  const hasStatus = () => match((path) => ({ [path]: { $nin: [null, ''] } }));
+
+  if (operator === 'is_not_empty') return hasStatus();
+  if (operator === 'is_empty') return { $nor: [hasStatus()] };
+
+  if (operator === 'contains' || operator === 'not_contains') {
+    if (typeof value !== 'string' || !compileContainsClause('derivedStatus', value)) return null;
+    const contains = match((path) => compileContainsClause(path, value));
+    return operator === 'contains' ? contains : { $nor: [contains] };
+  }
+
+  const values = (Array.isArray(value) ? value : [value])
+    .filter((v) => v !== null && v !== undefined && v !== '')
+    .map(String);
+  if (values.length === 0) return null;
+  const matches = match((path) => ({ [path]: { $in: values } }));
+  return operator === 'is_not' || operator === 'is_none_of' ? { $nor: [matches] } : matches;
+}
+
+/**
+ * Flat list params ("derivedStatus=Active") for status filters, as filterQuery rules.
+ * Arrays arrive comma-joined, so both the whole value and its parts are matched.
+ */
+function applyFlatListStatusParams(query, params, moduleKey) {
+  let next = query;
+  for (const fieldKey of LIST_STATUS_KEYS) {
+    const match = getListStatusMatcher(fieldKey, moduleKey);
+    const raw = params?.[fieldKey];
+    if (!match || raw === undefined || raw === '') continue;
+
+    let clause;
+    if (raw === null || raw === 'null') clause = compileListStatusClause(match, 'is_empty');
+    else if (raw === '__not_empty__') clause = compileListStatusClause(match, 'is_not_empty');
+    else {
+      const values = (Array.isArray(raw) ? raw : [raw]).flatMap((entry) => {
+        const text = String(entry);
+        return [text, ...text.split(',').map((part) => part.trim())];
+      });
+      clause = compileListStatusClause(match, 'is_any_of', [...new Set(values)]);
+    }
+    if (clause) next = { ...next, $and: [...(next.$and || []), clause] };
+  }
+  return next;
+}
+
 function compileIsEmptyClause(fieldKey, value) {
   if (value === 'unassigned') {
     return {
@@ -150,6 +255,50 @@ function compileUserFilterClause(fieldKey, value, operator, context = {}) {
   return null;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_RELATIVE_DAYS = 3650;
+const ROLLING_DAYS = Object.freeze({ last_7_days: 7, last_30_days: 30, last_90_days: 90 });
+const PERIOD_PRESETS = Object.freeze([
+  'today', 'this_week', 'previous_week', 'this_month', 'previous_month',
+  'this_quarter', 'previous_quarter', 'this_year', 'previous_year',
+  ...Object.keys(ROLLING_DAYS),
+]);
+
+/** Half-open UTC range [from, to) for a period preset; null when unknown. */
+function resolvePeriodRange(preset, now = new Date()) {
+  const y = now.getUTCFullYear();
+  const m = now.getUTCMonth();
+  const d = now.getUTCDate();
+  const at = (yy, mm, dd) => new Date(Date.UTC(yy, mm, dd));
+  const q = Math.floor(m / 3) * 3;
+  const weekStart = at(y, m, d - ((now.getUTCDay() + 6) % 7));
+  if (ROLLING_DAYS[preset]) return { from: at(y, m, d - ROLLING_DAYS[preset] + 1), to: at(y, m, d + 1) };
+  switch (preset) {
+    case 'today': return { from: at(y, m, d), to: at(y, m, d + 1) };
+    case 'this_week': return { from: weekStart, to: new Date(weekStart.getTime() + 7 * DAY_MS) };
+    case 'previous_week': return { from: new Date(weekStart.getTime() - 7 * DAY_MS), to: weekStart };
+    case 'this_month': return { from: at(y, m, 1), to: at(y, m + 1, 1) };
+    case 'previous_month': return { from: at(y, m - 1, 1), to: at(y, m, 1) };
+    case 'this_quarter': return { from: at(y, q, 1), to: at(y, q + 3, 1) };
+    case 'previous_quarter': return { from: at(y, q - 3, 1), to: at(y, q, 1) };
+    case 'this_year': return { from: at(y, 0, 1), to: at(y + 1, 0, 1) };
+    case 'previous_year': return { from: at(y - 1, 0, 1), to: at(y, 0, 1) };
+    default: return null;
+  }
+}
+
+function toBoundedDays(value) {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 && n <= MAX_RELATIVE_DAYS ? n : null;
+}
+
+function isScalarFilterValue(value) {
+  return value === null
+    || ['string', 'number', 'boolean'].includes(typeof value)
+    || value instanceof Date
+    || value instanceof Types.ObjectId;
+}
+
 function compileRuleToMongo(rule, moduleKey, context = {}) {
   const fieldKey = resolveFieldKey(rule.fieldKey, moduleKey);
   const operator = String(rule.operator || 'is');
@@ -157,9 +306,29 @@ function compileRuleToMongo(rule, moduleKey, context = {}) {
 
   if (!fieldKey) return null;
 
+  if (operator === 'in_period') {
+    const range = typeof value === 'string' ? resolvePeriodRange(value, context.now) : null;
+    return range ? { [fieldKey]: { $gte: range.from, $lt: range.to } } : null;
+  }
+
+  if (operator === 'older_than_days' || operator === 'within_next_days') {
+    const days = toBoundedDays(value);
+    if (days === null) return null;
+    const now = (context.now || new Date()).getTime();
+    return operator === 'older_than_days'
+      ? { [fieldKey]: { $lt: new Date(now - days * DAY_MS) } }
+      : { [fieldKey]: { $gte: new Date(now), $lte: new Date(now + days * DAY_MS) } };
+  }
+
   if (moduleKey === 'people' && rule.fieldKey === 'name') {
     const nameClause = compilePeopleNameClause(operator, value);
     if (nameClause) return nameClause;
+  }
+
+  // Lists only: reports and marketing audiences group and match on the stored fields.
+  const statusMatcher = context.isList ? getListStatusMatcher(fieldKey, moduleKey) : null;
+  if (statusMatcher) {
+    return compileListStatusClause(statusMatcher, operator, value);
   }
 
   if (operator === 'is_empty') {
@@ -225,11 +394,11 @@ function compileRuleToMongo(rule, moduleKey, context = {}) {
   }
 
   if (operator === 'is_any_of') {
-    const values = Array.isArray(value)
+    const values = (Array.isArray(value)
       ? value
       : value == null || value === ''
         ? []
-        : [value];
+        : [value]).filter(isScalarFilterValue);
     if (values.length === 0) return null;
     const resolved = values.map((v) => {
       if (v === 'me' && context.userId) return context.userId;
@@ -239,8 +408,12 @@ function compileRuleToMongo(rule, moduleKey, context = {}) {
   }
 
   if (operator === 'is_none_of' && Array.isArray(value)) {
-    return value.length ? { [fieldKey]: { $nin: value } } : null;
+    const values = value.filter(isScalarFilterValue);
+    return values.length ? { [fieldKey]: { $nin: values } } : null;
   }
+
+  // Remaining operators compare raw values; objects would be read as Mongo operators.
+  if (!isScalarFilterValue(value)) return null;
 
   if (operator === 'is_not') {
     if (value === null || value === 'null') {
@@ -309,7 +482,7 @@ function parseFilterQueryParam(raw) {
  * @param {object} baseQuery
  * @param {string|object|null} filterQueryParam
  * @param {string} moduleKey
- * @param {{ userId?: string|import('mongoose').Types.ObjectId }} [context]
+ * @param {{ userId?: string|import('mongoose').Types.ObjectId, isList?: boolean }} [context]
  */
 function applyFilterQueryToMongoQuery(baseQuery, filterQueryParam, moduleKey, context = {}) {
   const ast = parseFilterQueryParam(filterQueryParam);
@@ -331,4 +504,8 @@ module.exports = {
   parseFilterQueryParam,
   compileNode,
   applyFilterQueryToMongoQuery,
+  applyFlatListStatusParams,
+  LIST_STATUS_KEYS,
+  resolvePeriodRange,
+  PERIOD_PRESETS,
 };

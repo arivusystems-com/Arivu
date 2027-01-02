@@ -23,14 +23,8 @@ const ANALYTICS_ACTION_FALLBACK = Object.freeze({
   [`${ANALYTICS_MODULE_KEYS.REPORTS}.delete`]: { legacyModule: 'reports', legacyAction: 'delete' },
   [`${ANALYTICS_MODULE_KEYS.REPORTS}.execute`]: { legacyModule: 'reports', legacyAction: 'view' },
   [`${ANALYTICS_MODULE_KEYS.REPORTS}.export`]: { legacyModule: 'reports', legacyAction: 'export' },
-  [`${ANALYTICS_MODULE_KEYS.REPORTS}.publish`]: { legacyModule: 'reports', legacyAction: 'edit' },
   [`${ANALYTICS_MODULE_KEYS.REPORTS}.schedule`]: { legacyModule: 'reports', legacyAction: 'edit' },
   [`${ANALYTICS_MODULE_KEYS.REPORTS}.share`]: { legacyModule: 'reports', legacyAction: 'edit' },
-  [`${ANALYTICS_MODULE_KEYS.WIDGETS}.read`]: { legacyModule: 'reports', legacyAction: 'view' },
-  [`${ANALYTICS_MODULE_KEYS.WIDGETS}.create`]: { legacyModule: 'reports', legacyAction: 'create' },
-  [`${ANALYTICS_MODULE_KEYS.WIDGETS}.update`]: { legacyModule: 'reports', legacyAction: 'edit' },
-  [`${ANALYTICS_MODULE_KEYS.WIDGETS}.delete`]: { legacyModule: 'reports', legacyAction: 'delete' },
-  [`${ANALYTICS_MODULE_KEYS.WIDGETS}.publish`]: { legacyModule: 'reports', legacyAction: 'edit' },
   [`${ANALYTICS_MODULE_KEYS.DASHBOARDS}.read`]: { legacyModule: 'reports', legacyAction: 'view' },
   [`${ANALYTICS_MODULE_KEYS.DASHBOARDS}.create`]: { legacyModule: 'reports', legacyAction: 'create' },
   [`${ANALYTICS_MODULE_KEYS.DASHBOARDS}.update`]: { legacyModule: 'reports', legacyAction: 'edit' },
@@ -55,7 +49,7 @@ function userPermissionsPlain(user) {
 }
 
 /**
- * @param {string} moduleKey - analytics_reports | analytics_widgets | …
+ * @param {string} moduleKey - analytics_reports | analytics_dashboards | analytics_admin
  * @param {string} action - read | create | execute | …
  */
 function checkAnalyticsPermission(moduleKey, action) {

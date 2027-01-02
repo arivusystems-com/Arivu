@@ -20,6 +20,23 @@ export function getApiErrorMessage(err) {
   return 'Request failed';
 }
 
+/**
+ * Field keys from a message made up only of Mongoose "required" errors, e.g.
+ * "Quote validation failed: assignedTo: Path `assignedTo` is required."
+ * Returns [] when anything else is in the message, so no other error is hidden.
+ */
+export function getRequiredFieldKeys(message) {
+  const parts = String(message || '')
+    .trim()
+    .replace(/^[\w ]+ validation failed: /i, '')
+    .split(/[,;]\s+/);
+  const keys = parts.map((part) => {
+    const match = /^(?:[\w.]+: )?(?:Path `([\w.]+)`|([\w.]+)) is required\.?$/.exec(part);
+    return match ? match[1] || match[2] : null;
+  });
+  return keys.every(Boolean) ? [...new Set(keys)] : [];
+}
+
 function looksLikeHtmlDump(message) {
   const m = String(message || '');
   return (

@@ -1722,5 +1722,65 @@
   "conferenceSetupProviderNotConfigured": {
     "message": "{provider} calendar integration is not configured for this workspace. Ask an admin to enable it, or paste a join link.",
     "description": "Warning when conference provider OAuth is not configured server-side"
+  },
+  "participantsCrmLabel": {
+    "message": "Contactos y leads",
+    "description": "Event participants picker"
+  },
+  "participantsCrmPlaceholder": {
+    "message": "Buscar contactos y leads…",
+    "description": "Event participants picker"
+  },
+  "participantsExternalLabel": {
+    "message": "Participantes externos",
+    "description": "Event participants picker"
+  },
+  "participantsExternalPlaceholder": {
+    "message": "Introduce direcciones de correo…",
+    "description": "Event participants picker"
+  },
+  "participantsInvalidEmail": {
+    "message": "Introduce una dirección de correo válida.",
+    "description": "Event participants picker"
+  },
+  "participantsNoResults": {
+    "message": "No hay registros coincidentes",
+    "description": "Event participants picker"
+  },
+  "participantsSearchFailed": {
+    "message": "La búsqueda falló. Inténtalo de nuevo.",
+    "description": "Event participants picker"
+  },
+  "participantsNoEmail": {
+    "message": "Sin correo",
+    "description": "Event participants picker"
+  },
+  "participantsTypeContact": {
+    "message": "Contacto",
+    "description": "Event participants picker"
+  },
+  "participantsTypeLead": {
+    "message": "Lead",
+    "description": "Event participants picker"
+  },
+  "participantsRemove": {
+    "message": "Quitar a {name}",
+    "description": "Event participants picker"
+  },
+  "participantsRsvpPending": {
+    "message": "Sin respuesta",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpAccepted": {
+    "message": "Aceptado",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpDeclined": {
+    "message": "Rechazado",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpTentative": {
+    "message": "Quizás",
+    "description": "Participant invitation response"
   }
 }

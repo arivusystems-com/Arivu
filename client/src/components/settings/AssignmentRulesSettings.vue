@@ -809,7 +809,7 @@ const PEOPLE_HELPDESK_ROLE_FALLBACK = ['Customer', 'Agent'];
 const ASSIGNMENT_CONDITION_VALUE_ENUMS = {
   'HELPDESK:cases': { priority: CASE_PRIORITY_VALUES, status: CASE_STATUS_VALUES, caseType: CASE_TYPE_VALUES, channel: CASE_CHANNEL_VALUES },
   'SALES:deals': { status: ['Open', 'Won', 'Lost'], priority: ['Low', 'Medium', 'High', 'Urgent'], type: ['New Business', 'Existing Customer', 'Existing Business', 'Upsell', 'Renewal', 'Cross-Sell'] },
-  'SALES:tasks': { status: ['todo', 'in_progress', 'waiting', 'completed', 'cancelled'], priority: ['low', 'medium', 'high', 'urgent'], 'relatedTo.type': ['contact', 'deal', 'project', 'organization', 'none'] },
+  'SALES:tasks': { status: ['todo', 'in_progress', 'waiting', 'completed', 'cancelled'], priority: ['low', 'medium', 'high', 'urgent'], 'relatedTo.type': ['contact', 'deal', 'project', 'organization', 'case', 'event', 'form', 'quote', 'item', 'none'] },
   'SALES:organizations': { customerStatus: ['Prospect', 'Active', 'On Hold', 'At Risk', 'Inactive', 'Churned'], partnerStatus: ['Invited', 'Onboarding', 'Active', 'Paused', 'Inactive'], vendorStatus: ['Prospect', 'Onboarding', 'Approved', 'Suspended', 'Inactive', 'Rejected'] },
   'SALES:people': { salutation: PEOPLE_SALUTATION_VALUES, lead_status: PEOPLE_LEAD_STATUS_VALUES, contact_status: PEOPLE_CONTACT_STATUS_VALUES, role: PEOPLE_CONTACT_ROLE_VALUES, preferred_contact_method: PEOPLE_PREFERRED_CONTACT_VALUES }
 };
@@ -837,7 +837,7 @@ function getConditionValueEnumList(appKey, moduleKey, fieldPath) {
       return Array.isArray(fallback) && fallback.length > 0 ? fallback.map((v) => ({ value: v, label: v })) : null;
     }
     if (mk === 'tasks') {
-      const tasksMap = { status: ['todo', 'in_progress', 'waiting', 'completed', 'cancelled'], priority: ['low', 'medium', 'high', 'urgent'], 'relatedTo.type': ['contact', 'deal', 'project', 'organization', 'none'] };
+      const tasksMap = { status: ['todo', 'in_progress', 'waiting', 'completed', 'cancelled'], priority: ['low', 'medium', 'high', 'urgent'], 'relatedTo.type': ['contact', 'deal', 'project', 'organization', 'case', 'event', 'form', 'quote', 'item', 'none'] };
       const fallback = tasksMap[f];
       return Array.isArray(fallback) && fallback.length > 0 ? fallback.map((v) => ({ value: v, label: v })) : null;
     }

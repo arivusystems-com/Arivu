@@ -87,6 +87,7 @@
 
           <template #tab-summary>
             <CaseRecordMainWorkspace
+              :related-revision="relatedPanelRevision"
               ref="mainWorkspaceRef"
               embed
               :case-record="caseRecord"
@@ -165,6 +166,7 @@
               </div>
               <div class="min-h-0 flex-1 overflow-y-auto p-4">
                 <RelatedRecordsPanel
+                  :key="relatedPanelRevision"
                   app-key="HELPDESK"
                   module-key="cases"
                   :record-id="caseRecord._id"
@@ -342,6 +344,7 @@
       <template v-if="caseRecord && !embed" #left>
         <div class="case-record-left flex h-full min-h-0 flex-1 flex-col overflow-hidden">
           <CaseRecordMainWorkspace
+            :related-revision="relatedPanelRevision"
             ref="mainWorkspaceRef"
             :case-record="caseRecord"
             :case-id="effectiveCaseId"
@@ -430,6 +433,7 @@
                 </div>
                 <div class="min-h-0 flex-1 overflow-y-auto p-4">
                   <RelatedRecordsPanel
+                    :key="relatedPanelRevision"
                     app-key="HELPDESK"
                     module-key="cases"
                     :record-id="caseRecord._id"
@@ -730,6 +734,8 @@ const activeTab = ref('conversation');
 const showEditDrawer = ref(false);
 const showEmailModal = ref(false);
 const showLinkDrawer = ref(false);
+// Bumped after linking: clearing the record-context cache does not reload a mounted panel.
+const relatedPanelRevision = ref(0);
 const linkDrawerModuleKey = ref('');
 const linkDrawerTitle = computed(() =>
   linkDrawerModuleKey.value === 'tasks'
@@ -1011,6 +1017,7 @@ async function onRecordsLinked(payload = {}) {
 
   closeLinkDrawer();
   invalidateRecordContext('HELPDESK', 'cases', caseId);
+  relatedPanelRevision.value += 1;
   notifications.success(t('cases.recordLinkSuccess'));
   focusRightPaneTab('related');
 }

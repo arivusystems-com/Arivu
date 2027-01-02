@@ -1248,7 +1248,7 @@
     "description": "Monthly schedule day label"
   },
   "setupDayOfMonthHint": {
-    "message": "Use 1–28 so every month has this day.",
+    "message": "Days that a month does not have run on its last day.",
     "description": "Monthly schedule day hint"
   },
   "setupIncludeClosedRecords": {
@@ -3076,7 +3076,7 @@
     "description": "Schedule minute input label"
   },
   "settingsScheduleRunnerHint": {
-    "message": "Runs once per matching minute while the process is Active. Use Run now to execute immediately. Restart the server after deploy so the schedule runner loads.",
+    "message": "Runs at the scheduled time while the process is Active. Runs missed during a short outage are caught up. Use Run now to execute immediately.",
     "description": "Schedule trigger server requirement warning"
   },
   "settingsScheduleTimezone": {
@@ -3300,7 +3300,7 @@
     "description": "Core trigger description for create-or-update"
   },
   "designerTriggerDescSchedule": {
-    "message": "Runs on a repeating schedule (hourly, daily, or weekly). Scheduled execution uses the process schedule runner when enabled.",
+    "message": "Runs hourly, daily, weekly, monthly, yearly, or once on a specific date.",
     "description": "Core trigger description"
   },
   "designerTriggerDescWebhook": {
@@ -3432,11 +3432,11 @@
     "description": "Process scope summary for hourly schedule"
   },
   "designerScopeScheduleWeekly": {
-    "message": "Runs weekly at {time}",
+    "message": "Runs weekly on {days} at {time}",
     "description": "Process scope summary for weekly schedule"
   },
   "designerScopeScheduleMonthly": {
-    "message": "Runs monthly on day {day} at {time}",
+    "message": "Runs monthly on day {days} at {time}",
     "description": "Process scope summary for monthly schedule"
   },
   "designerScopeScheduleDaily": {
@@ -3778,5 +3778,41 @@
   "controlPlaneConfigure": {
     "message": "Configure",
     "description": "Control plane card call to action"
+  },
+  "designerScheduleYearly": {
+    "message": "Yearly",
+    "description": "Process schedule trigger"
+  },
+  "designerScheduleOnce": {
+    "message": "On a specific date",
+    "description": "Process schedule trigger"
+  },
+  "setupYearlyDates": {
+    "message": "Dates",
+    "description": "Process schedule trigger"
+  },
+  "setupYearlyDatesHint": {
+    "message": "Pick a date to add it. Only the month and day are used; 29 February runs on 28 February in other years.",
+    "description": "Process schedule trigger"
+  },
+  "setupRunDate": {
+    "message": "Date",
+    "description": "Process schedule trigger"
+  },
+  "setupRemoveDate": {
+    "message": "Remove {date}",
+    "description": "Process schedule trigger"
+  },
+  "designerScopeScheduleYearly": {
+    "message": "Runs yearly on {dates} at {time}",
+    "description": "Process schedule trigger"
+  },
+  "designerScopeScheduleOnce": {
+    "message": "Runs once on {date} at {time}",
+    "description": "Process schedule trigger"
+  },
+  "designerScopeScheduleOnceCompleted": {
+    "message": "Completed: ran once on {date} at {time}",
+    "description": "Process schedule trigger"
   }
 }

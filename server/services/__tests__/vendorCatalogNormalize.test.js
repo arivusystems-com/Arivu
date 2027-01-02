@@ -1,6 +1,7 @@
 /**
  * Vendor catalog service — pure validation / mapping unit tests (no DB).
  */
+const { describe, it } = require('../../tests/helpers/jestStyle');
 const assert = require('assert');
 
 function normalizeStatus(raw, fallback = 'Active') {

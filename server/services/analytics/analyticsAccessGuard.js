@@ -41,7 +41,7 @@ function resolveModuleDataAccess(user, moduleKey, options = {}) {
     return { allowed: true };
   }
 
-  const permissionModule = moduleKey === 'people' ? 'people' : moduleKey;
+  const permissionModule = config.permissionModule;
   const canRead = resolveRuntimePermission(user, permissionModule, 'view', {
     appKey: options.appKey || config.appKey,
     orgContext: options.orgContext,
@@ -51,7 +51,7 @@ function resolveModuleDataAccess(user, moduleKey, options = {}) {
     return { allowed: false, reason: 'MODULE_READ_DENIED' };
   }
 
-  if (userCanViewAllModuleRecords(user, moduleKey, config.appKey)) {
+  if (userCanViewAllModuleRecords(user, permissionModule, config.appKey)) {
     return { allowed: true };
   }
 

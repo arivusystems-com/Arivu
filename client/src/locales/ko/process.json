@@ -2432,7 +2432,7 @@
     "description": "Schedule minute input label"
   },
   "settingsScheduleRunnerHint": {
-    "message": "Scheduled runs require the process schedule runner to be enabled on the server.",
+    "message": "프로세스가 활성 상태인 동안 예약 시간에 실행됩니다. 짧은 중단 중 놓친 실행은 나중에 수행됩니다. 즉시 실행하려면 지금 실행을 사용하세요.",
     "description": "Schedule trigger server requirement warning"
   },
   "settingsWebhookUrlHeading": {
@@ -2620,7 +2620,7 @@
     "description": "Core trigger description"
   },
   "designerTriggerDescSchedule": {
-    "message": "Runs on a repeating schedule (hourly, daily, or weekly). Scheduled execution uses the process schedule runner when enabled.",
+    "message": "매시간, 매일, 매주, 매월, 매년 또는 특정 날짜에 한 번 실행합니다.",
     "description": "Core trigger description"
   },
   "designerTriggerDescWebhook": {
@@ -2720,7 +2720,7 @@
     "description": "Process scope summary for hourly schedule"
   },
   "designerScopeScheduleWeekly": {
-    "message": "Runs weekly at {time}",
+    "message": "매주 {days} {time}에 실행",
     "description": "Process scope summary for weekly schedule"
   },
   "designerScopeScheduleDaily": {
@@ -2864,7 +2864,7 @@
     "description": "Monthly schedule day label"
   },
   "setupDayOfMonthHint": {
-    "message": "Use 1–28 so every month has this day.",
+    "message": "해당 월에 없는 날짜는 그 달의 마지막 날에 실행됩니다.",
     "description": "Monthly schedule day hint"
   },
   "setupIncludeClosedRecords": {
@@ -2908,7 +2908,7 @@
     "description": "Schedule weekday option"
   },
   "designerScopeScheduleMonthly": {
-    "message": "Runs monthly on day {day} at {time}",
+    "message": "매월 {days}일 {time}에 실행",
     "description": "Process scope summary for monthly schedule"
   },
   "setupPeriod": {
@@ -3778,5 +3778,32 @@
   "controlPlaneConfigure": {
     "message": "구성",
     "description": "Control plane card call to action"
+  },
+  "designerScheduleYearly": {
+    "message": "매년"
+  },
+  "designerScheduleOnce": {
+    "message": "특정 날짜"
+  },
+  "setupYearlyDates": {
+    "message": "날짜"
+  },
+  "setupYearlyDatesHint": {
+    "message": "추가할 날짜를 선택하세요. 월과 일만 사용되며, 2월 29일은 다른 해에는 2월 28일에 실행됩니다."
+  },
+  "setupRunDate": {
+    "message": "날짜"
+  },
+  "setupRemoveDate": {
+    "message": "{date} 제거"
+  },
+  "designerScopeScheduleYearly": {
+    "message": "매년 {dates} {time}에 실행"
+  },
+  "designerScopeScheduleOnce": {
+    "message": "{date} {time}에 한 번 실행"
+  },
+  "designerScopeScheduleOnceCompleted": {
+    "message": "완료: {date} {time}에 한 번 실행됨"
   }
 }

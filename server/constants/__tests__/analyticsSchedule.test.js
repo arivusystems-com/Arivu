@@ -1,3 +1,4 @@
+const { describe, it, expect } = require('../../tests/helpers/jestStyle');
 const {
   buildCronExpression,
   ANALYTICS_SCHEDULE_FREQUENCIES,

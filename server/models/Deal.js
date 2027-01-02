@@ -358,6 +358,8 @@ const DealSchema = new Schema({
 DealSchema.index({ organizationId: 1, stage: 1 });
 DealSchema.index({ organizationId: 1, assignedTo: 1 });
 DealSchema.index({ organizationId: 1, status: 1 });
+DealSchema.index({ organizationId: 1, status: 1, actualCloseDate: 1 });
+DealSchema.index({ organizationId: 1, status: 1, updatedAt: 1 });
 DealSchema.index({ organizationId: 1, expectedCloseDate: 1 });
 DealSchema.index({ organizationId: 1, lastActivityDate: -1 });
 DealSchema.index({ organizationId: 1, deletedAt: 1 });

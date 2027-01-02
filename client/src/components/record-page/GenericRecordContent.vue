@@ -1018,6 +1018,7 @@
       v-if="showAddRelatedRecordDrawer && addRelatedRecordModuleKey"
       :is-open="showAddRelatedRecordDrawer"
       :module-key="addRelatedRecordModuleKey"
+      :initial-data="addRelatedRecordInitialData"
       @close="closeAddRelatedRecordDrawer"
       @saved="handleAddRelatedRecordSaved"
     />
@@ -1266,6 +1267,7 @@ import { useCommentReactionActions } from '@/components/activity/composables/use
 import { useCommentReactionTooltip } from '@/components/activity/composables/useCommentReactionTooltip';
 import CreateRecordDrawer from '@/components/common/CreateRecordDrawer.vue';
 import { buildDuplicateInitialData } from '@/utils/duplicateRecord';
+import { buildParentInitialData, wasParentReplaced } from '@/utils/relatedRecordParent';
 import DeleteConfirmationModal from '@/components/common/DeleteConfirmationModal.vue';
 import EmailComposeDrawer from '@/components/communications/EmailComposeDrawer.vue';
 import AutomationContext from '@/components/automation/AutomationContext.vue';
@@ -1949,11 +1951,13 @@ const emailComposeInitialTo = computed(() => {
 
 /** App key for record context / link drawer (must match RelationshipDefinition source/target appKey). */
 const recordContextAppKey = computed(() => {
+  // Item relationships are defined under platform.items; linking requires an exact match.
+  if (moduleKeyLower.value === 'items') return 'PLATFORM';
   const metaApp = String(route.meta?.appKey || '').toUpperCase();
   if (metaApp) return metaApp;
   const key = moduleKeyLower.value;
   // Core Sales domain entities share relationship definitions under SALES
-  if (key === 'people' || key === 'organizations' || key === 'deals' || key === 'items') return 'SALES';
+  if (key === 'people' || key === 'organizations' || key === 'deals') return 'SALES';
   const p = String(route.path || '').toLowerCase();
   if (p.startsWith('/helpdesk/')) return 'HELPDESK';
   if (p.startsWith('/audit/')) return 'AUDIT';
@@ -2009,6 +2013,15 @@ const closeLinkRecordDrawer = () => {
   showLinkRecordDrawer.value = false;
   allowCreateFromLinkDrawer.value = false;
 };
+
+const addRelatedParentRef = computed(() => ({
+  moduleKey: props.moduleKey,
+  id: record.value?._id,
+  name: recordTitle.value
+}));
+const addRelatedRecordInitialData = computed(() =>
+  buildParentInitialData(addRelatedRecordModuleKey.value, addRelatedParentRef.value)
+);
 
 const closeAddRelatedRecordDrawer = () => {
   showAddRelatedRecordDrawer.value = false;
@@ -5583,7 +5596,7 @@ const TARGET_APP_BY_MODULE_KEY = {
   organizations: 'SALES',
   people: 'SALES',
   deals: 'SALES',
-  items: 'SALES',
+  items: 'PLATFORM',
   cases: 'HELPDESK',
   quotes: 'PLATFORM',
   tasks: 'PLATFORM',
@@ -5651,6 +5664,7 @@ async function handleLinkRecordDrawerLinked({ moduleKey: targetModuleKey, ids, c
         label: String(recordId).slice(-8)
       });
     } catch (err) {
+      if (err?.status === 409) continue; // already linked
       console.error('Error linking record:', err);
       const responseMessage = err?.response?.data?.message;
       const validationErrors = Array.isArray(err?.response?.data?.errors)
@@ -5699,6 +5713,7 @@ async function handleAddRelatedRecordSaved(savedRecord) {
     return;
   }
   closeAddRelatedRecordDrawer();
+  if (wasParentReplaced(payload.moduleKey, addRelatedParentRef.value, savedRecord)) return;
   await handleLinkRecordDrawerLinked({
     moduleKey: payload.moduleKey,
     ids: [createdId],

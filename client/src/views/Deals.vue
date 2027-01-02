@@ -1125,9 +1125,7 @@ const formatCurrency = (amount, currencyCode = null) => {
   return (
     formatCurrencyValue(amount || 0, {
       currencyCode: String(currencyCode || defaultDisplayCurrency.value).toUpperCase(),
-      orgCurrency: authStore.organization,
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0
+      orgCurrency: authStore.organization
     }) || '—'
   );
 };

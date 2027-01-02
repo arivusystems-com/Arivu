@@ -176,7 +176,7 @@ async function copyRelationshipDefinitions(orgConnection) {
         'RelationshipDefinition',
         MasterRelationshipDefinition
     );
-    const masterRels = await MasterRelationshipDefinition.find({}).lean();
+    const masterRels = await MasterRelationshipDefinition.find({ organizationId: null }).lean();
     let created = 0;
     let skipped = 0;
 

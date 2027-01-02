@@ -16,12 +16,15 @@ import { formatMergeToken } from './mergeTokens';
 import { ensureTableColumnLayout } from './tableColumnWidths';
 import { registerTableCellComponents } from './tableCellComponents';
 import { isTableMutationInProgress } from './tableActions';
+import { isEditableTextComponent } from './textContent';
 import {
+  cellHasNestedLayout,
   findTableRoot,
   isTableCellComponent,
   paintTableCellContent,
   readCellText,
   repaintTableCells,
+  resolveComponentFromElement,
   resolveTableCellComponent,
   resolveTableCellFromElement,
   writeCellText
@@ -38,7 +41,11 @@ interface ActiveSheetEditor {
   detachFocusOut?: (event: FocusEvent) => void;
 }
 
+type CaretPoint = Pick<MouseEvent, 'clientX' | 'clientY'>;
+
 interface FrameHandlers {
+  onMouseDown: (event: MouseEvent) => void;
+  onClick: (event: MouseEvent) => void;
   onDblClick: (event: MouseEvent) => void;
   onKeyDown: (event: KeyboardEvent) => void;
   onParentKeyDown: (event: KeyboardEvent) => void;
@@ -151,11 +158,12 @@ function commitActiveEdit(): void {
 
   const { cell, element, editor } = activeEditor;
   const html = elementToMergeTokens(element);
-  writeCellText(cell, html);
   detachSheetEditHandlers(element, activeEditor);
   element.removeAttribute('contenteditable');
   element.classList.remove(EDITING_CLASS);
   activeEditor = null;
+  // Repaint is skipped while the editing class is present, so write after removing it.
+  writeCellText(cell, html);
   editor.trigger('arivu:sheet-edit-committed');
 }
 
@@ -173,7 +181,26 @@ function focusCanvas(editor: Editor): void {
   editor.Canvas.getFrameEl()?.contentWindow?.focus();
 }
 
-function startSheetEdit(editor: Editor, cell: Component): void {
+function placeCaretAtPoint(element: HTMLElement, point: CaretPoint): boolean {
+  const doc = element.ownerDocument;
+  const position = doc.caretPositionFromPoint?.(point.clientX, point.clientY);
+  let range: Range | null = null;
+  if (position) {
+    range = doc.createRange();
+    range.setStart(position.offsetNode, position.offset);
+  } else {
+    range = doc.caretRangeFromPoint?.(point.clientX, point.clientY) ?? null;
+  }
+  if (!range || !element.contains(range.startContainer)) return false;
+  range.collapse(true);
+  element.focus({ preventScroll: true });
+  const selection = frameWindow(element).getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+  return true;
+}
+
+function startSheetEdit(editor: Editor, cell: Component, point?: CaretPoint): void {
   const element = cell.view?.el as HTMLElement | undefined;
   if (!element || !isTableCellComponent(cell)) return;
 
@@ -247,8 +274,10 @@ function startSheetEdit(editor: Editor, cell: Component): void {
 
   (element as HTMLElement & { __arivuBlur?: () => void }).__arivuBlur = onBlur;
   element.addEventListener('blur', onBlur, true);
-  restoreTextCaretAtOffset(element, elementToMergeTokens(element).length);
   focusCanvas(editor);
+  if (!point || !placeCaretAtPoint(element, point)) {
+    restoreTextCaretAtOffset(element, elementToMergeTokens(element).length);
+  }
 }
 
 function handleSheetKeydown(editor: Editor, event: KeyboardEvent): void {
@@ -303,6 +332,8 @@ function detachFrameHandlers(editor: Editor): void {
 
   const doc = editor.Canvas.getFrameEl()?.contentDocument;
   if (doc) {
+    doc.defaultView?.removeEventListener('mousedown', handlers.onMouseDown, true);
+    doc.removeEventListener('click', handlers.onClick, true);
     doc.removeEventListener('dblclick', handlers.onDblClick, true);
     doc.removeEventListener('keydown', handlers.onKeyDown, true);
   }
@@ -320,11 +351,38 @@ function attachFrameHandlers(editor: Editor): void {
 
   const onDblClick = (event: MouseEvent) => {
     const cell = resolveTableCellFromElement(event.target, editor);
-    if (!cell) return;
-    event.preventDefault();
+    if (!cell || cellHasNestedLayout(cell)) return;
     event.stopPropagation();
     event.stopImmediatePropagation();
-    startSheetEdit(editor, cell);
+    // Already editing: keep the browser's native word selection.
+    if (activeEditor?.cell === cell) return;
+    event.preventDefault();
+    startSheetEdit(editor, cell, event);
+  };
+
+  const onMouseDown = (event: MouseEvent) => handleDocumentMousedown(editor, event);
+
+  const onClick = (event: MouseEvent) => {
+    if (event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey) return;
+    if (isTableMutationInProgress()) return;
+    const component = resolveComponentFromElement(event.target);
+    const cell = resolveTableCellFromElement(event.target, editor);
+    if (cell && !cellHasNestedLayout(cell)) {
+      const isRangeSelection = doc.querySelectorAll('.arivu-table-cell-in-range').length > 1;
+      if (!isRangeSelection && activeEditor?.cell !== cell) startSheetEdit(editor, cell, event);
+      return;
+    }
+    let host: Component | null | undefined = component;
+    while (host && !isEditableTextComponent(host)) host = host.parent();
+    if (!host || editor.getEditing?.() === host) return;
+    const textHost = host;
+    const view = textHost.view as { el?: HTMLElement; onActive?: (event: MouseEvent) => unknown } | undefined;
+    // onActive is async, and closing a previous text block can reset the caret after it resolves.
+    void Promise.resolve(view?.onActive?.(event)).then(() => {
+      window.setTimeout(() => {
+        if (view?.el && editor.getEditing?.() === textHost) placeCaretAtPoint(view.el, event);
+      }, 0);
+    });
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -339,16 +397,23 @@ function attachFrameHandlers(editor: Editor): void {
 
   const onParentMouseDown = (event: MouseEvent) => {
     const target = event.target as HTMLElement | null;
-    if (target?.closest('.arivu-table-col-resize-handle')) return;
+    if (target?.closest?.('.arivu-table-col-resize-handle')) return;
+    // GrapesJS re-dispatches canvas events on the iframe; onMouseDown handles the real ones.
+    if (target === editor.Canvas.getFrameEl()) return;
     handleDocumentMousedown(editor, event);
   };
 
+  // On the frame window so an open edit commits before tableActions starts a cell-range drag.
+  doc.defaultView?.addEventListener('mousedown', onMouseDown, true);
+  doc.addEventListener('click', onClick, true);
   doc.addEventListener('dblclick', onDblClick, true);
   doc.addEventListener('keydown', onKeyDown, true);
   window.addEventListener('keydown', onParentKeyDown, true);
   window.addEventListener('mousedown', onParentMouseDown, true);
 
   boundEditors.set(editor, {
+    onMouseDown,
+    onClick,
     onDblClick,
     onKeyDown,
     onParentKeyDown,

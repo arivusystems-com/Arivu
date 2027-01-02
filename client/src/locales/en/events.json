@@ -1593,5 +1593,65 @@
   "calendarSyncDisconnectedToast": {
     "message": "Calendar disconnected",
     "description": "Disconnect success toast"
+  },
+  "participantsCrmLabel": {
+    "message": "Contacts and Leads",
+    "description": "Event participants picker"
+  },
+  "participantsCrmPlaceholder": {
+    "message": "Search Contacts and Leads…",
+    "description": "Event participants picker"
+  },
+  "participantsExternalLabel": {
+    "message": "External participants",
+    "description": "Event participants picker"
+  },
+  "participantsExternalPlaceholder": {
+    "message": "Enter email addresses…",
+    "description": "Event participants picker"
+  },
+  "participantsInvalidEmail": {
+    "message": "Enter a valid email address.",
+    "description": "Event participants picker"
+  },
+  "participantsNoResults": {
+    "message": "No matching records",
+    "description": "Event participants picker"
+  },
+  "participantsSearchFailed": {
+    "message": "Search failed. Try again.",
+    "description": "Event participants picker"
+  },
+  "participantsNoEmail": {
+    "message": "No email",
+    "description": "Event participants picker"
+  },
+  "participantsTypeContact": {
+    "message": "Contact",
+    "description": "Event participants picker"
+  },
+  "participantsTypeLead": {
+    "message": "Lead",
+    "description": "Event participants picker"
+  },
+  "participantsRemove": {
+    "message": "Remove {name}",
+    "description": "Event participants picker"
+  },
+  "participantsRsvpPending": {
+    "message": "No response",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpAccepted": {
+    "message": "Accepted",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpDeclined": {
+    "message": "Declined",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpTentative": {
+    "message": "Maybe",
+    "description": "Participant invitation response"
   }
 }

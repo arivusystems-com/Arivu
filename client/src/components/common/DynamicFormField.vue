@@ -187,25 +187,37 @@
     
     <!-- Currency: amount input + inline currency selector -->
     <div v-else-if="field.dataType === 'Currency'" class="mt-2 flex">
-      <input
-        :id="field.key"
-        :name="field.key"
-        type="number"
-        :value="value"
-        @input="updateValue($event.target.value)"
-        @blur="$emit('blur')"
-        @keydown.enter="$event.target.blur()"
-        :placeholder="field.placeholder || `Enter ${displayLabel}`"
-        :required="isRequired"
-        :disabled="isReadOnly"
-        :min="field.numberSettings?.min"
-        :max="field.numberSettings?.max"
-        :step="field.numberSettings?.decimalPlaces ? Math.pow(0.1, field.numberSettings.decimalPlaces) : 0.01"
-        :class="[
-          'block w-full rounded-l-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 transition-[border-color,box-shadow] focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-gray-600 dark:bg-gray-900/80 dark:text-white dark:placeholder:text-gray-500 dark:focus:border-indigo-400 dark:focus:ring-indigo-400/20',
-          localValidationError || errors[field.key] ? 'border-red-500 dark:border-red-500' : ''
-        ]"
-      />
+      <div class="relative min-w-0 flex-1">
+        <input
+          :id="field.key"
+          :name="field.key"
+          type="number"
+          :value="value"
+          @input="updateValue($event.target.value)"
+          @focus="currencyInputFocused = true"
+          @blur="currencyInputFocused = false; $emit('blur')"
+          @keydown.enter="$event.target.blur()"
+          :placeholder="field.placeholder || `Enter ${displayLabel}`"
+          :required="isRequired"
+          :disabled="isReadOnly"
+          :min="field.numberSettings?.min"
+          :max="field.numberSettings?.max"
+          :step="currencyInputStep"
+          :class="[
+            'block w-full rounded-l-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 transition-[border-color,box-shadow] focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-gray-600 dark:bg-gray-900/80 dark:text-white dark:placeholder:text-gray-500 dark:focus:border-indigo-400 dark:focus:ring-indigo-400/20',
+            localValidationError || errors[field.key] ? 'border-red-500 dark:border-red-500' : '',
+            formattedCurrencyInput ? 'text-transparent! dark:text-transparent!' : ''
+          ]"
+        />
+        <!-- Number inputs can't show separators, so the formatted amount covers it until focused -->
+        <span
+          v-if="formattedCurrencyInput"
+          class="pointer-events-none absolute inset-0 flex items-center px-3 text-sm text-gray-900 dark:text-white"
+          aria-hidden="true"
+        >
+          <span class="truncate">{{ formattedCurrencyInput }}</span>
+        </span>
+      </div>
       <Listbox
         :model-value="effectiveCurrencyCode"
         @update:model-value="handleCurrencyCodeChange"
@@ -1148,6 +1160,7 @@ import { useDefaultPhoneCountry } from '@/composables/useDefaultPhoneCountry';
 import { getWebsiteValidationMessage } from '@/utils/urlInputValidation';
 import { getFieldDisplayLabel } from '@/utils/fieldDisplay';
 import { getEnabledCurrencyOptions, resolveOrgCurrencyCode } from '@/utils/currencyOptions';
+import { formatNumberWithDisplayPrefs, resolveDisplayPreferences } from '@/utils/localeFormat';
 import { useAuthStore } from '@/stores/authRegistry';
 import { deleteInlineUpload, isManagedInlineUploadRef } from '@/utils/inlineUploadStorage';
 import {
@@ -1648,6 +1661,23 @@ const isRequired = computed(() => {
 /** Field key `tags` (string[]); dataType should be Multi-Picklist — Tasks used to infer Text from schema */
 const isTagsField = computed(() => String(props.field?.key || '').toLowerCase() === 'tags');
 const currencyOptions = computed(() => getEnabledCurrencyOptions(authStore.organization));
+const currencyInputFocused = ref(false);
+const formattedCurrencyInput = computed(() => {
+  const amount = props.value;
+  if (currencyInputFocused.value || amount == null || amount === '' || !Number.isFinite(Number(amount))) return '';
+  const { currencyDecimalPlaces, truncateTrailingZeros } = resolveDisplayPreferences();
+  return formatNumberWithDisplayPrefs(Number(amount), {
+    minimumFractionDigits: truncateTrailingZeros ? 0 : currencyDecimalPlaces,
+    maximumFractionDigits: currencyDecimalPlaces,
+  });
+});
+const currencyInputStep = computed(() => {
+  const places = Math.max(
+    Number(props.field?.numberSettings?.decimalPlaces) || 2,
+    resolveDisplayPreferences().currencyDecimalPlaces
+  );
+  return Number((10 ** -places).toFixed(places));
+});
 const effectiveCurrencyCode = computed(() => {
   // Prefer explicit companion/prop; do not let legacy numberSettings ($ → USD) override org default
   if (props.currencyCode) return String(props.currencyCode).toUpperCase();

@@ -1811,7 +1811,7 @@ import {
 import Avatar from '@/components/common/Avatar.vue';
 import 'emoji-picker-element';
 import DateCell from '@/components/common/table/DateCell.vue';
-import { getKeyFields, formatActivityChangeValue } from '@/utils/fieldDisplay';
+import { getKeyFields, formatActivityChangeValue, formatRelatedToForDisplay } from '@/utils/fieldDisplay';
 import { formatCurrencyValue, resolveCurrencyCodeForField, resolveOrgCurrencyCode } from '@/utils/currencyOptions';
 import apiClient from '@/utils/apiClient';
 import { isAddonEntitled } from '@/utils/addonEntitlement';
@@ -2702,18 +2702,8 @@ const getKeyFieldDisplayValue = (fieldKey) => {
 function getRelatedToDisplay(t) {
   if (!t) return null;
   const rt = t.relatedTo ?? (t.relatedToType != null || t.relatedToId != null ? { type: t.relatedToType || 'none', id: t.relatedToId } : null);
-  if (!rt || rt.type === 'none' || !rt.id) return null;
-  const typeLabel = { contact: 'People', deal: 'Deal', organization: 'Organization', project: 'Project' }[rt.type] || rt.type;
-  // Prefer display name: populated object (name/title), or stored name (e.g. from popover save), else raw id
-  let nameVal = null;
-  if (rt.id && typeof rt.id === 'object') {
-    nameVal = rt.id.name || rt.id.title || rt.id._id;
-  } else if (rt.name) {
-    nameVal = rt.name;
-  } else {
-    nameVal = rt.id;
-  }
-  return nameVal ? `${typeLabel}: ${nameVal}` : typeLabel;
+  // Shared formatter: labels every type and never shows a raw ID.
+  return formatRelatedToForDisplay(rt);
 }
 
 function getNormalizedRelatedTo(t) {
@@ -2731,9 +2721,13 @@ function getRelatedToRecordPath(t) {
     contact: '/people',
     deal: '/deals',
     organization: '/organizations',
-    project: '/projects'
+    project: '/projects',
+    case: '/helpdesk/cases',
+    event: '/events',
+    quote: '/quotes',
+    item: '/items'
   };
-  const base = routes[rt.type];
+  const base = rt.type.startsWith('custom:') ? `/${rt.type.slice('custom:'.length)}` : routes[rt.type];
   return base ? `${base}/${rt.id}` : null;
 }
 
@@ -2999,8 +2993,9 @@ const saveRelatedToFromPopover = async () => {
     const response = await apiClient.put(`/tasks/${task.value._id}`, { relatedTo: payload });
     if (response.success && response.data) {
       const displayName = relatedToPopoverValue.value?.displayLabel;
-      task.value.relatedTo = displayName ? { ...payload, name: displayName } : payload;
-      if (!displayName && payload.id) await resolveRelatedToDisplayName();
+      const name = response.data.relatedTo?.name || displayName;
+      task.value.relatedTo = name ? { ...payload, name } : payload;
+      if (!name && payload.id) await resolveRelatedToDisplayName();
       notifyTaskListUpdated();
       closeRelatedToPopover();
       await fetchActivityEvents();
@@ -3593,7 +3588,8 @@ const resolveRelatedToDisplayName = async () => {
     contact: (id) => apiClient.get(`/people/${id}`),
     deal: (id) => apiClient.get(`/deals/${id}`),
     organization: (id) => apiClient.get(`/v2/organization/${id}`),
-    project: (id) => apiClient.get(`/projects/${id}`)
+    project: (id) => apiClient.get(`/projects/${id}`),
+    case: (id) => apiClient.get(`/helpdesk/cases/${id}`)
   };
   const fetchFn = endpoints[rt.type];
   if (!fetchFn) return;

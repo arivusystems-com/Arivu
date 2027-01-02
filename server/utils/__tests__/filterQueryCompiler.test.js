@@ -163,3 +163,23 @@ test('compileNode: people name contains supports comma-separated OR terms', () =
   );
   assert.equal(clause.$or.length, 4);
 });
+
+test('compileNode: in_period resolves a half-open UTC window', () => {
+  const now = new Date('2026-05-20T10:00:00Z');
+  const clause = compileNode({ fieldKey: 'createdAt', operator: 'in_period', value: 'this_month' }, 'deals', { now });
+  assert.deepEqual(clause, {
+    createdAt: { $gte: new Date('2026-05-01T00:00:00Z'), $lt: new Date('2026-06-01T00:00:00Z') },
+  });
+});
+
+test('compileNode: older_than_days is relative to now and bounded', () => {
+  const now = new Date('2026-05-20T00:00:00Z');
+  const clause = compileNode({ fieldKey: 'updatedAt', operator: 'older_than_days', value: 14 }, 'deals', { now });
+  assert.deepEqual(clause, { updatedAt: { $lt: new Date('2026-05-06T00:00:00Z') } });
+  assert.equal(compileNode({ fieldKey: 'updatedAt', operator: 'older_than_days', value: 99999 }, 'deals', { now }), null);
+});
+
+test('compileNode: rejects operator objects as values (NoSQL injection)', () => {
+  assert.equal(compileNode({ fieldKey: 'status', operator: 'eq', value: { $ne: null } }, 'deals'), null);
+  assert.equal(compileNode({ fieldKey: 'amount', operator: 'gt', value: { $where: '1' } }, 'deals'), null);
+});

@@ -1,10 +1,9 @@
 'use strict';
 
 /**
- * Mongoose plugin: precompute NBA when a CRM record (or anything linked to it)
- * changes, so cards are ready before the user opens Astra. Debounce, hash skip,
- * and the per-tenant AI cap bound cost; bulk imports (insertMany) stay lazy.
- * Never throws and never blocks the write.
+ * Mongoose plugin: mark cached NBA stale when a CRM record (or anything linked
+ * to it) changes. AI ranking waits until someone opens Astra on that record.
+ * Bulk imports (insertMany) stay lazy. Never throws and never blocks the write.
  */
 
 const TASK_RELATED_MODULE = Object.freeze({ contact: 'people', deal: 'deals', organization: 'organizations' });
@@ -47,16 +46,22 @@ function notifyChanged(doc, moduleKey) {
   if (!organizationId) return;
   const targets = targetsFor(doc, moduleKey);
   if (!targets.length) return;
-  setImmediate(() => {
+  setImmediate(async () => {
     try {
-      const { enqueueRecordNba } = require('./nbaQueueService');
+      const AstraRecordNba = require('../../../models/AstraRecordNba');
       const seen = new Set();
+      const or = [];
       for (const [mk, id] of targets) {
         const key = `${mk}:${id}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        enqueueRecordNba({ organizationId, moduleKey: mk, recordId: String(id) });
+        or.push({ moduleKey: mk, recordId: String(id) });
       }
+      if (!or.length) return;
+      await AstraRecordNba.updateMany(
+        { organizationId, $or: or },
+        { $set: { expiresAt: new Date(0) } },
+      );
     } catch (err) {
       console.warn('[nbaRefresh] notify failed:', err?.message || err);
     }

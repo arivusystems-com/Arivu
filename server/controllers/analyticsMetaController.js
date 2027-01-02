@@ -1,5 +1,4 @@
 const AnalyticsReport = require('../models/AnalyticsReport');
-const AnalyticsWidget = require('../models/AnalyticsWidget');
 const AnalyticsDashboard = require('../models/AnalyticsDashboard');
 const AnalyticsExecution = require('../models/AnalyticsExecution');
 const AnalyticsFavorite = require('../models/AnalyticsFavorite');
@@ -21,7 +20,6 @@ const ANALYTICS_SETTINGS_DEFAULTS = Object.freeze({
 
 const ASSET_MODELS = Object.freeze({
   report: AnalyticsReport,
-  widget: AnalyticsWidget,
   dashboard: AnalyticsDashboard,
 });
 
@@ -58,24 +56,15 @@ async function resolveFavoriteItems(organizationId, userId) {
 
   if (!favorites.length) return [];
 
-  const byType = { report: [], widget: [], dashboard: [] };
+  const byType = { report: [], dashboard: [] };
   for (const fav of favorites) {
     if (byType[fav.assetType]) byType[fav.assetType].push(fav.assetId);
   }
 
-  const [reports, widgets, dashboards] = await Promise.all([
+  const [reports, dashboards] = await Promise.all([
     byType.report.length
       ? AnalyticsReport.find({
           _id: { $in: byType.report },
-          organizationId,
-          status: { $ne: 'archived' },
-        })
-          .select('name apiName status updatedAt')
-          .lean()
-      : [],
-    byType.widget.length
-      ? AnalyticsWidget.find({
-          _id: { $in: byType.widget },
           organizationId,
           status: { $ne: 'archived' },
         })
@@ -95,7 +84,6 @@ async function resolveFavoriteItems(organizationId, userId) {
 
   const docMap = new Map();
   for (const doc of reports) docMap.set(`report:${doc._id}`, doc);
-  for (const doc of widgets) docMap.set(`widget:${doc._id}`, doc);
   for (const doc of dashboards) docMap.set(`dashboard:${doc._id}`, doc);
 
   return favorites
@@ -140,17 +128,14 @@ async function getAnalyticsHome(req, res) {
 
     const [
       reportCount,
-      widgetCount,
       dashboardCount,
       folderCount,
       executionsThisWeek,
       recentReports,
-      recentWidgets,
       recentDashboards,
       favorites,
     ] = await Promise.all([
       AnalyticsReport.countDocuments(reportFilter),
-      AnalyticsWidget.countDocuments(baseFilter),
       AnalyticsDashboard.countDocuments(baseFilter),
       AnalyticsFolder.countDocuments({ organizationId }),
       AnalyticsExecution.countDocuments({
@@ -164,11 +149,6 @@ async function getAnalyticsHome(req, res) {
         .limit(5)
         .select('name apiName status lastExecutedAt updatedAt')
         .lean(),
-      AnalyticsWidget.find(baseFilter)
-        .sort({ updatedAt: -1 })
-        .limit(5)
-        .select('name apiName status chartType updatedAt')
-        .lean(),
       AnalyticsDashboard.find(baseFilter)
         .sort({ lastViewedAt: -1, updatedAt: -1 })
         .limit(5)
@@ -181,7 +161,6 @@ async function getAnalyticsHome(req, res) {
       ...recentReports.map((doc) =>
         mapRecentAsset(doc, 'report', doc.lastExecutedAt ? 'lastExecutedAt' : 'updatedAt')
       ),
-      ...recentWidgets.map((doc) => mapRecentAsset(doc, 'widget')),
       ...recentDashboards.map((doc) =>
         mapRecentAsset(doc, 'dashboard', doc.lastViewedAt ? 'lastViewedAt' : 'updatedAt')
       ),
@@ -195,7 +174,6 @@ async function getAnalyticsHome(req, res) {
       data: {
         kpiStrip: {
           reports: reportCount,
-          widgets: widgetCount,
           dashboards: dashboardCount,
           folders: folderCount,
           executionsThisWeek,
@@ -235,16 +213,11 @@ async function searchAnalyticsAssets(req, res) {
             ],
           };
 
-    const [reports, widgets, dashboards] = await Promise.all([
+    const [reports, dashboards] = await Promise.all([
       AnalyticsReport.find(reportVisibility)
         .sort({ updatedAt: -1 })
         .limit(limit)
         .select('name apiName status type primaryModule updatedAt')
-        .lean(),
-      AnalyticsWidget.find(baseAssetFilter)
-        .sort({ updatedAt: -1 })
-        .limit(limit)
-        .select('name apiName status chartType updatedAt')
         .lean(),
       AnalyticsDashboard.find(baseAssetFilter)
         .sort({ updatedAt: -1 })
@@ -255,7 +228,6 @@ async function searchAnalyticsAssets(req, res) {
 
     const results = [
       ...reports.map((doc) => ({ assetType: 'report', ...doc })),
-      ...widgets.map((doc) => ({ assetType: 'widget', ...doc })),
       ...dashboards.map((doc) => ({ assetType: 'dashboard', ...doc })),
     ]
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
@@ -400,10 +372,6 @@ async function deleteFolder(req, res) {
         { organizationId: req.user.organizationId, folderId: folder._id },
         { $set: { folderId: null } }
       ),
-      AnalyticsWidget.updateMany(
-        { organizationId: req.user.organizationId, folderId: folder._id },
-        { $set: { folderId: null } }
-      ),
       AnalyticsDashboard.updateMany(
         { organizationId: req.user.organizationId, folderId: folder._id },
         { $set: { folderId: null } }
@@ -423,22 +391,14 @@ async function listTrash(req, res) {
     const filter = { organizationId, status: 'archived' };
     const limit = Math.min(parseInt(req.query.limit, 10) || 50, 100);
 
-    const [reports, widgets, dashboards] = await Promise.all([
+    const [reports, dashboards] = await Promise.all([
       AnalyticsReport.find(filter).sort({ archivedAt: -1 }).limit(limit).lean(),
-      AnalyticsWidget.find(filter).sort({ archivedAt: -1 }).limit(limit).lean(),
       AnalyticsDashboard.find(filter).sort({ archivedAt: -1 }).limit(limit).lean(),
     ]);
 
     const items = [
       ...reports.map((doc) => ({
         assetType: 'report',
-        _id: doc._id,
-        name: doc.name,
-        apiName: doc.apiName,
-        archivedAt: doc.archivedAt,
-      })),
-      ...widgets.map((doc) => ({
-        assetType: 'widget',
         _id: doc._id,
         name: doc.name,
         apiName: doc.apiName,

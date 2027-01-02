@@ -1,14 +1,5 @@
 const { resolvePhysicalField } = require('./analyticsJoinPipeline');
 
-const AGGREGATION_FN_MAP = Object.freeze({
-  sum: '$sum',
-  avg: '$avg',
-  average: '$avg',
-  count: '$sum',
-  min: '$min',
-  max: '$max',
-});
-
 const BLANK_LABEL = '(blank)';
 
 function formatPivotCellKey(value) {
@@ -49,7 +40,14 @@ function outputKeyForAggregation(agg) {
 }
 
 function buildMatrixAggregatePipeline(report, match, primaryModule, helpers) {
-  const { normalizeGroupFields, normalizeAggregations, buildSortStage } = helpers;
+  const {
+    normalizeGroupFields,
+    normalizeAggregations,
+    buildSortStage,
+    buildAccumulator,
+    buildGroupId,
+    groupGranularityMap,
+  } = helpers;
 
   const rowFieldKeys = normalizeGroupFields(report.rowGroups);
   const colFieldKeys = normalizeGroupFields(report.columnGroups);
@@ -67,29 +65,18 @@ function buildMatrixAggregatePipeline(report, match, primaryModule, helpers) {
     aggregations.push({ field: '_id', fn: 'count', label: 'count' });
   }
 
-  const groupId =
-    allGroupFields.length === 0
-      ? null
-      : allGroupFields.length === 1
-        ? `$${allGroupFields[0]}`
-        : Object.fromEntries(allGroupFields.map((field) => [field, `$${field}`]));
+  const granularity = {
+    ...groupGranularityMap(report.rowGroups),
+    ...groupGranularityMap(report.columnGroups),
+  };
+  const groupId = buildGroupId(
+    allGroupFields,
+    [...rowFieldKeys, ...colFieldKeys].map((f) => granularity[f])
+  );
 
   const $group = { _id: groupId };
   for (const agg of aggregations) {
-    const fn = String(agg.fn || 'count').toLowerCase();
-    if (fn === 'count' && (!agg.field || agg.field === '_id' || agg.field === '*')) {
-      $group[outputKeyForAggregation(agg)] = { $sum: 1 };
-      continue;
-    }
-    const physicalField = resolvePhysicalField(primaryModule, agg.field);
-    const op = AGGREGATION_FN_MAP[fn] || '$sum';
-    if (fn === 'count') {
-      $group[outputKeyForAggregation(agg)] = {
-        $sum: { $cond: [{ $ifNull: [`$${physicalField}`, false] }, 1, 0] },
-      };
-    } else {
-      $group[outputKeyForAggregation(agg)] = { [op]: `$${physicalField}` };
-    }
+    $group[outputKeyForAggregation(agg)] = buildAccumulator(agg, primaryModule);
   }
   if (Object.keys($group).length === 1) {
     $group.count = { $sum: 1 };

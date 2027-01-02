@@ -884,11 +884,11 @@
     "description": "Workspace inbox card title"
   },
   "platformHomeInboxEmpty": {
-    "message": "No unread messages or alerts.",
+    "message": "Nessun messaggio o notifica da leggere.",
     "description": "Empty state for workspace inbox card"
   },
   "platformHomeInboxNotifications": {
-    "message": "Alerts",
+    "message": "Notifiche",
     "description": "Notifications subsection label in inbox card"
   },
   "platformHomeInboxEmail": {
@@ -896,11 +896,11 @@
     "description": "Email subsection label in inbox card"
   },
   "platformHomeNotificationCountOne": {
-    "message": "{count} alert",
+    "message": "{count} notifica",
     "description": "Notification count singular in inbox header"
   },
   "platformHomeNotificationCountMany": {
-    "message": "{count} alerts",
+    "message": "{count} notifiche",
     "description": "Notification count plural in inbox header"
   },
   "appRegistryStatusAvailable": {
@@ -1048,11 +1048,11 @@
     "description": "Platform home today brief widget label"
   },
   "platformHomeWidgetAlerts": {
-    "message": "Alerts",
+    "message": "Avvisi account",
     "description": "Platform home subscription alerts widget label"
   },
   "platformHomeWidgetAlertsEmpty": {
-    "message": "No alerts right now.",
+    "message": "Nessun problema con l'account.",
     "description": "Platform home alerts widget empty state"
   },
   "platformHomeWidgetAppsEmpty": {

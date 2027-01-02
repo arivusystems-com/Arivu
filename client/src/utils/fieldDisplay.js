@@ -2,11 +2,7 @@
  * Utility functions for displaying field values based on field definitions
  */
 
-import {
-  formatCurrencyValue,
-  getCurrencySymbolFromCode,
-  resolveCurrencyCodeForField,
-} from './currencyOptions';
+import { formatCurrencyFieldValue } from './currencyOptions';
 import { i18n } from '@/i18n';
 import { resolveFieldLabel } from './fieldLabelResolver';
 import { formatUserDate, formatUserDateTime, formatNumberWithDisplayPrefs } from '@/utils/localeFormat';
@@ -133,6 +129,11 @@ const RELATED_TO_TYPE_LABELS = {
   deal: 'Deal',
   organization: 'Organization',
   project: 'Project',
+  case: 'Case',
+  event: 'Event',
+  form: 'Form',
+  quote: 'Quote',
+  item: 'Item',
   none: 'None'
 };
 
@@ -146,7 +147,9 @@ export function formatRelatedToForDisplay(value) {
   if (!value || typeof value !== 'object') return null;
   const rt = value;
   if (rt.type === 'none' || !rt.id) return null;
-  const typeLabel = RELATED_TO_TYPE_LABELS[rt.type] || rt.type;
+  // Custom modules are stored as `custom:<moduleKey>`.
+  const typeLabel = RELATED_TO_TYPE_LABELS[rt.type]
+    || String(rt.type || '').replace(/^custom:/, '').replace(/^./, (c) => c.toUpperCase());
   let nameVal = null;
   if (rt.id && typeof rt.id === 'object') {
     nameVal = rt.id.name || rt.id.title || rt.id.firstName || rt.id.first_name || rt.id.label || rt.id.email || rt.id.username;
@@ -394,17 +397,7 @@ export const getFieldValue = (fieldDef, record) => {
       return formatDateForDisplay(value, 'Date-Time');
     case 'Currency':
       if (value === undefined) return null;
-      const currencyCode = resolveCurrencyCodeForField({ record, fieldDef });
-      const currencyOpts = { currencyCode };
-      if (fieldDef.numberSettings?.decimalPlaces != null) {
-        const decimalPlaces = Number(fieldDef.numberSettings.decimalPlaces);
-        currencyOpts.minimumFractionDigits = decimalPlaces;
-        currencyOpts.maximumFractionDigits = decimalPlaces;
-      }
-      return (
-        formatCurrencyValue(value, currencyOpts) ||
-        `${getCurrencySymbolFromCode(currencyCode)}${parseFloat(value).toFixed(2)}`
-      );
+      return formatCurrencyFieldValue(value, { fieldDef, record });
     case 'Decimal': {
       const decimalOpts = {};
       if (fieldDef.numberSettings?.decimalPlaces != null) {
@@ -472,9 +465,13 @@ export const getFieldValue = (fieldDef, record) => {
  * @param {{ key?: string, dataType?: string, options?: Array }|null} [column] - Optional column/field info
  * @returns {string} Safe display string
  */
-export function formatRawValueForDisplay(value, column) {
+export function formatRawValueForDisplay(value, column, record = null) {
   if (value === null || value === undefined || value === '') return '';
   const dt = column?.dataType;
+
+  if (String(dt || '').toLowerCase() === 'currency' && Number.isFinite(Number(value))) {
+    return formatCurrencyFieldValue(value, { fieldDef: column, record });
+  }
 
   // Task "Related To" polymorphic lookup - special structure { type, id }
   if (column?.key === 'relatedTo' && typeof value === 'object' && value?.type) {

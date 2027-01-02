@@ -213,9 +213,6 @@ function getCreateRoute(moduleKey: string, appKey?: string): string {
   if (key === 'reports') {
     return '/analytics/reports/new';
   }
-  if (key === 'widgets') {
-    return '/analytics/widgets/new';
-  }
   if (key === 'dashboards') {
     return '/analytics/dashboards/new';
   }

@@ -24,7 +24,7 @@
 
         <form class="min-h-0 flex-1 overflow-y-auto px-5 py-4 arivu-scrollbar" @submit.prevent="submit">
           <div
-            v-if="kbEnabled && (kbLoading || kbArticles.length)"
+            v-if="kbEnabled && kbArticles.length"
             class="mb-4 rounded-xl p-4"
             :class="[PLATFORM_HOME_INTENT_GRADIENT_CLASS, PLATFORM_HOME_INSET_CONTROL_CLASS]"
           >
@@ -35,11 +35,7 @@
               {{ t('cases.portalCasesKbSuggestionsHint') }}
             </p>
 
-            <div v-if="kbLoading" class="mt-3 space-y-2">
-              <div v-for="i in 2" :key="i" class="h-12 animate-pulse rounded-lg bg-neutral-100 dark:bg-neutral-800" />
-            </div>
-
-            <ul v-else class="mt-3 space-y-2">
+            <ul class="mt-3 space-y-2">
               <li
                 v-for="article in kbArticles"
                 :key="article._id"
@@ -200,8 +196,8 @@ const uploadingAttachments = ref(false);
 const uploadError = ref(null);
 const uploadedAttachments = ref([]);
 const kbArticles = ref([]);
-const kbLoading = ref(false);
 let kbTimer = null;
+let kbRequestId = 0;
 let createStarted = false;
 
 watch(
@@ -218,6 +214,8 @@ watch(
 );
 
 function resetForm() {
+  if (kbTimer) window.clearTimeout(kbTimer);
+  kbRequestId++; // drop in-flight KB search
   form.value = { title: '', description: '', priority: 'Medium' };
   createError.value = null;
   uploadError.value = null;
@@ -239,19 +237,18 @@ function scheduleKbSearch() {
 }
 
 async function loadKbSuggestions() {
+  const requestId = ++kbRequestId;
   const query = kbQuery();
   if (query.length < 3) {
     kbArticles.value = [];
     return;
   }
-  kbLoading.value = true;
   try {
     const res = await listArticles({ search: query, limit: 3 });
+    if (requestId !== kbRequestId) return; // stale response
     kbArticles.value = res?.success && Array.isArray(res.data) ? res.data.slice(0, 3) : [];
   } catch {
-    kbArticles.value = [];
-  } finally {
-    kbLoading.value = false;
+    if (requestId === kbRequestId) kbArticles.value = [];
   }
 }
 

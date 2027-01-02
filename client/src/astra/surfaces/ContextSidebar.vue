@@ -63,7 +63,7 @@ const { confirming, error, fetchNbaResult, confirmProposal } = useAstraAsk('cont
 const items = ref<AstraNbaItem[]>([]);
 const source = ref<AstraNbaSource>('rules');
 const loading = ref(false);
-const AI_WAIT_MS = 5000;
+const AI_WAIT_MS = 22000;
 const AI_WAIT_STEP_MS = 1200;
 let loadSeq = 0;
 
@@ -78,14 +78,14 @@ async function load() {
   try {
     const deadline = Date.now() + AI_WAIT_MS;
     let result = await fetchNbaResult(params);
-    // AI still computing: keep the loading state briefly instead of swapping cards later.
-    while (props.recordId && result.pending && result.source !== 'ai' && Date.now() < deadline) {
+    // Keep the loading state until AI cards are ready. Do not flash rule cards.
+    while (props.recordId && result.pending && Date.now() < deadline) {
       await new Promise<void>((resolve) => setTimeout(resolve, AI_WAIT_STEP_MS));
       if (seq !== loadSeq) return;
       result = await fetchNbaResult(params);
     }
     if (seq !== loadSeq) return;
-    items.value = result.items;
+    items.value = result.pending ? [] : result.items;
     source.value = result.source;
   } finally {
     if (seq === loadSeq) loading.value = false;

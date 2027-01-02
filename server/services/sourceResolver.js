@@ -27,7 +27,8 @@ const CHANNEL_TO_SOURCE = {
   linkedin: 'LinkedIn',
   referral: 'Referral',
   campaign: 'Campaign',
-  integration: 'Integration'
+  integration: 'Integration',
+  tally: 'Tally'
 };
 
 /**

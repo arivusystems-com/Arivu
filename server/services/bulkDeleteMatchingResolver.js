@@ -8,7 +8,16 @@ const { getPeopleFieldQueryPath } = require('../utils/peopleFieldRegistry');
 const { applyProjectionFilter } = require('../utils/appProjectionQuery');
 const { getProjection } = require('../utils/moduleProjectionResolver');
 const { buildOrganizationListMongoQuery } = require('../utils/organizationsListQuery');
-const { applyFilterQueryToMongoQuery } = require('../utils/filterQueryCompiler');
+const {
+  applyFilterQueryToMongoQuery,
+  applyFlatListStatusParams,
+  LIST_STATUS_KEYS,
+} = require('../utils/filterQueryCompiler');
+const {
+  applyDateFilterQueryParams,
+  collectDateFilterPrefixes,
+  DATE_PARAM_SUFFIXES,
+} = require('../utils/listFilterQuery');
 
 const MODEL_BY_KEY = {
   people: () => require('../models/People'),
@@ -35,8 +44,34 @@ async function getTenantUserIds(organizationId) {
   return users.map((u) => u._id);
 }
 
+/**
+ * Date filters ({field}Preset / Op / From / To / Days) as the list GET reads them.
+ * A key only counts as handled once it produced a condition: an unread filter must keep
+ * matching nothing rather than widen a bulk action.
+ */
+function resolveDateFilters(listQuery) {
+  const conditions = [];
+  const handledKeys = new Set();
+  for (const prefix of collectDateFilterPrefixes(listQuery)) {
+    const params = Object.fromEntries(
+      DATE_PARAM_SUFFIXES.map((suffix) => `${prefix}${suffix}`)
+        .filter((key) => listQuery[key] !== undefined)
+        .map((key) => [key, listQuery[key]])
+    );
+    const condition = applyDateFilterQueryParams({}, params);
+    if (Object.keys(condition).length === 0) continue;
+    conditions.push(condition);
+    Object.keys(params).forEach((key) => handledKeys.add(key));
+  }
+  return { conditions, handledKeys };
+}
+
 function applyListFiltersToQuery(query, listQuery, moduleKey) {
   const next = { ...query };
+  const dateFilters = resolveDateFilters(listQuery);
+  if (dateFilters.conditions.length > 0) {
+    next.$and = [...(next.$and || []), ...dateFilters.conditions];
+  }
   const search = listQuery?.search?.trim?.();
   if (search) {
     const regex = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
@@ -59,8 +94,18 @@ function applyListFiltersToQuery(query, listQuery, moduleKey) {
 
   for (const [key, value] of Object.entries(listQuery || {})) {
     if (LIST_QUERY_SKIP_KEYS.has(key) || key === 'search' || key === 'appKey') continue;
+    if (moduleKey === 'people' && LIST_STATUS_KEYS.includes(key)) continue;
     if (value === undefined) continue;
     if (value === '') continue;
+    if (dateFilters.handledKeys.has(key)) continue;
+    // The base query holds tenant / soft-delete scope; client keys may only narrow it.
+    if (key.startsWith('$')) {
+      throw new Error(`Unsupported list filter: ${key}`);
+    }
+    if (query[key] !== undefined) {
+      next.$and = [...(next.$and || []), { [key]: value === 'null' ? null : value }];
+      continue;
+    }
     if (moduleKey === 'people' && (key === 'sales_type' || key === 'helpdesk_role')) {
       next[getPeopleFieldQueryPath(key)] = value;
       continue;
@@ -111,9 +156,11 @@ async function buildBaseQuery(moduleKey, organizationId, listQuery, user, appKey
   }
 
   let next = applyListFiltersToQuery(query, listQuery, moduleKey);
+  next = applyFlatListStatusParams(next, listQuery, moduleKey);
   if (listQuery?.filterQuery) {
     next = applyFilterQueryToMongoQuery(next, listQuery.filterQuery, moduleKey, {
       userId: user?._id,
+      isList: true,
     });
   }
   return next;
@@ -163,7 +210,7 @@ async function resolveMatchingRecordIds({
   if (useBatch && afterId && mongoose.Types.ObjectId.isValid(afterId)) {
     const afterObjectId = new mongoose.Types.ObjectId(afterId);
     if (query._id != null) {
-      query.$and = [{ _id: query._id }, { _id: { $gt: afterObjectId } }];
+      query.$and = [...(query.$and || []), { _id: query._id }, { _id: { $gt: afterObjectId } }];
       delete query._id;
     } else {
       query._id = { $gt: afterObjectId };

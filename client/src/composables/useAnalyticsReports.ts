@@ -3,8 +3,12 @@ import apiClient from '@/utils/apiClient';
 import { getApiUrlForFetch } from '@/config/apiBase';
 import { useAuthStore } from '@/stores/authRegistry';
 import type {
+  AnalyticsDrillStep,
   AnalyticsExecuteResult,
+  AnalyticsFilterNode,
   AnalyticsReportRecord,
+  AnalyticsReportView,
+  AnalyticsViewCatalogEntry,
 } from '@/types/analytics.types';
 
 export interface AnalyticsCatalogField {
@@ -234,6 +238,57 @@ export function useAnalyticsReports() {
     return deleteReport(id);
   }
 
+  const views = ref<AnalyticsReportView[]>([]);
+  const viewCatalog = ref<AnalyticsViewCatalogEntry[]>([]);
+
+  async function fetchViews(reportId: string) {
+    const response = await apiClient.get(`/analytics/reports/${reportId}/views`, { cache: 'no-store' });
+    if (response?.success) views.value = response.data ?? [];
+    return response;
+  }
+
+  async function createView(reportId: string, payload: Partial<AnalyticsReportView>) {
+    const response = await apiClient.post(`/analytics/reports/${reportId}/views`, payload);
+    if (response?.success) views.value = [...views.value, response.data];
+    return response;
+  }
+
+  async function updateView(reportId: string, viewId: string, payload: Partial<AnalyticsReportView>) {
+    const response = await apiClient.put(`/analytics/reports/${reportId}/views/${viewId}`, payload);
+    if (response?.success) views.value = views.value.map((v) => (v._id === viewId ? response.data : v));
+    return response;
+  }
+
+  async function deleteView(reportId: string, viewId: string) {
+    const response = await apiClient.delete(`/analytics/reports/${reportId}/views/${viewId}`);
+    if (response?.success) views.value = views.value.filter((v) => v._id !== viewId);
+    return response;
+  }
+
+  async function runReport(reportId: string, runtimeFilters?: AnalyticsFilterNode | null) {
+    executing.value = true;
+    try {
+      const response = await apiClient.post(`/analytics/reports/${reportId}/run`, { runtimeFilters });
+      if (response?.success) previewResult.value = response.data;
+      return response;
+    } finally {
+      executing.value = false;
+    }
+  }
+
+  async function drillReport(reportId: string, path: AnalyticsDrillStep[], runtimeFilters?: AnalyticsFilterNode | null) {
+    return apiClient.post(`/analytics/reports/${reportId}/drill`, {
+      path: path.map(({ field, value }) => ({ field, value })),
+      runtimeFilters,
+    });
+  }
+
+  async function fetchViewCatalog(params: { appKey?: string; q?: string } = {}) {
+    const response = await apiClient.get('/analytics/reports/view-catalog', { params, cache: 'no-store' });
+    if (response?.success) viewCatalog.value = response.data ?? [];
+    return response;
+  }
+
   return {
     reports,
     report,
@@ -259,5 +314,14 @@ export function useAnalyticsReports() {
     exportReportCsv,
     certifyReport,
     uncertifyReport,
+    views,
+    viewCatalog,
+    fetchViews,
+    createView,
+    updateView,
+    deleteView,
+    runReport,
+    drillReport,
+    fetchViewCatalog,
   };
 }

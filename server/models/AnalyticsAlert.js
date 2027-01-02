@@ -16,9 +16,9 @@ const AnalyticsAlertSchema = new Schema(
       index: true,
     },
     name: { type: String, required: true, trim: true },
-    widgetId: {
+    viewId: {
       type: Schema.Types.ObjectId,
-      ref: 'AnalyticsWidget',
+      ref: 'AnalyticsReportView',
       required: true,
       index: true,
     },
@@ -48,7 +48,7 @@ const AnalyticsAlertSchema = new Schema(
   { timestamps: true }
 );
 
-AnalyticsAlertSchema.index({ organizationId: 1, widgetId: 1, status: 1 });
+AnalyticsAlertSchema.index({ organizationId: 1, viewId: 1, status: 1 });
 AnalyticsAlertSchema.index({ organizationId: 1, status: 1, updatedAt: -1 });
 
 module.exports = wrapTenantModel(mongoose.model('AnalyticsAlert', AnalyticsAlertSchema));

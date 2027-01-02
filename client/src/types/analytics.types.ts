@@ -63,9 +63,11 @@ export type AnalyticsGroupOrder = 'asc' | 'desc';
 export type AnalyticsExportFormat = 'csv' | 'xlsx' | 'pdf' | 'png';
 
 export type AnalyticsComparisonPeriod =
+  | 'previous_week'
   | 'previous_month'
   | 'previous_quarter'
-  | 'previous_year';
+  | 'previous_year'
+  | 'previous_period';
 
 export interface AnalyticsShareTarget {
   type: 'user' | 'team' | 'role';
@@ -191,7 +193,77 @@ export type AnalyticsChartType =
   | 'gauge'
   | 'heatmap'
   | 'scatter'
-  | 'combo';
+  | 'combo'
+  | 'radar';
+
+export type AnalyticsViewVariant =
+  | 'default'
+  | 'delta'
+  | 'sparkline-bar'
+  | 'sparkline-area'
+  | 'sparkline-line'
+  | 'gauge-semicircle'
+  | 'gauge-segmented'
+  | 'donut-center'
+  | 'proportion-bar'
+  | 'progress-list'
+  | 'ranked-list'
+  | 'ring-list'
+  | 'stat-list'
+  | 'comparison-split'
+  | 'composite'
+  | 'bar-list'
+  | 'step-conversion'
+  | 'callout'
+  | 'kpi-progress';
+
+export type AnalyticsWidgetAccent =
+  | 'primary'
+  | 'success'
+  | 'warning'
+  | 'danger'
+  | 'info'
+  | 'neutral';
+
+export type AnalyticsWidgetIcon =
+  | 'chart'
+  | 'currency'
+  | 'users'
+  | 'shopping'
+  | 'bolt'
+  | 'clock'
+  | 'check'
+  | 'sparkles'
+  | 'briefcase'
+  | 'ticket'
+  | 'globe'
+  | 'trending';
+
+export type AnalyticsColumnFormat = 'badge' | 'signedCurrency' | 'percent' | 'currency' | 'progress' | 'avatar';
+
+export type AnalyticsValueFormat = 'number' | 'currency' | 'percent' | 'days' | 'ratio';
+
+export interface AnalyticsWidgetDisplayConfig {
+  icon?: AnalyticsWidgetIcon | null;
+  accent?: AnalyticsWidgetAccent | null;
+  subtitle?: string | null;
+  comparisonPeriod?: AnalyticsComparisonPeriod | null;
+  comparisonDateField?: string | null;
+  targetValue?: number | null;
+  prefix?: string | null;
+  suffix?: string | null;
+  gaugeStyle?: 'default' | 'semicircle' | 'segmented' | null;
+  rowDeltaMode?: 'share' | 'comparison' | null;
+  metricSwitcher?: boolean;
+  columnFormats?: Record<string, AnalyticsColumnFormat> | null;
+  sections?: Array<'kpi' | 'chart' | 'list'> | null;
+  valueFormat?: AnalyticsValueFormat | null;
+  messageTemplate?: string | null;
+  targetViewId?: string | null;
+  tabViewIds?: string[] | null;
+  /** Field the dashboard date range applies to; `none` ignores it. */
+  dashboardDateField?: string | null;
+}
 
 export type AnalyticsDashboardCategory = 'personal' | 'team' | 'executive' | 'app';
 
@@ -308,6 +380,84 @@ export interface AnalyticsDashboardVariable {
   bindTo?: string;
 }
 
+export type AnalyticsReportViewType = 'table' | 'summary' | 'matrix' | 'chart' | 'kpi';
+
+export interface AnalyticsFilterRule {
+  fieldKey: string;
+  operator: string;
+  value?: unknown;
+}
+
+export interface AnalyticsFilterNode {
+  logic: 'AND' | 'OR';
+  children: Array<AnalyticsFilterRule | AnalyticsFilterNode>;
+}
+
+export interface AnalyticsReportViewConfig {
+  chartType?: string | null;
+  variant?: AnalyticsViewVariant | null;
+  dimensions?: string[];
+  measures?: string[];
+  series?: string | null;
+  colors?: string[];
+  thresholds?: Array<{ min: number | null; max: number | null; color: string }> | null;
+  display?: AnalyticsWidgetDisplayConfig | null;
+  limit?: number | null;
+  sort?: { field: string; dir: 'asc' | 'desc' } | null;
+}
+
+export interface AnalyticsReportView {
+  _id: string;
+  reportId: string;
+  appKey?: string | null;
+  name: string;
+  type: AnalyticsReportViewType;
+  config: AnalyticsReportViewConfig;
+  isDefault: boolean;
+}
+
+export interface AnalyticsDashboardTile {
+  _id: string;
+  viewId: string;
+  layout: { x: number; y: number; w: number; h: number };
+  titleOverride?: string | null;
+  filterOverride?: AnalyticsFilterNode | null;
+}
+
+export type AnalyticsTileStatus = 'ok' | 'error' | 'no_access' | 'removed';
+
+export interface AnalyticsTileData {
+  tileId: string;
+  status: AnalyticsTileStatus;
+  view: AnalyticsReportView | null;
+  report: { _id: string; name: string; primaryModule: string; appKey?: string | null } | null;
+  result?: AnalyticsExecuteResult;
+  message?: string;
+  tabs?: Array<{ view: AnalyticsReportView; status: AnalyticsTileStatus; result?: AnalyticsExecuteResult; message?: string }>;
+}
+
+export interface AnalyticsViewCatalogEntry {
+  _id: string;
+  name: string;
+  primaryModule: string;
+  appKey?: string | null;
+  views: Array<Pick<AnalyticsReportView, '_id' | 'name' | 'type' | 'isDefault'> & { config?: { chartType?: string | null } }>;
+}
+
+export interface AnalyticsPaletteView {
+  _id: string;
+  name: string;
+  type: AnalyticsReportViewType;
+  chartType: string | null;
+  reportName: string;
+}
+
+export interface AnalyticsDrillStep {
+  field: string;
+  value: unknown;
+  label: string;
+}
+
 export interface AnalyticsDashboardRecord {
   _id: string;
   organizationId: string;
@@ -316,6 +466,7 @@ export interface AnalyticsDashboardRecord {
   description?: string | null;
   category: AnalyticsDashboardCategory;
   appKey?: string | null;
+  canEdit?: boolean;
   folderId?: string | null;
   status: AnalyticsAssetStatus;
   version: number;
@@ -325,6 +476,9 @@ export interface AnalyticsDashboardRecord {
   color?: string | null;
   isDefault?: boolean;
   layout: AnalyticsDashboardLayoutItem[];
+  tiles?: AnalyticsDashboardTile[];
+  globalFilters?: AnalyticsFilterNode | null;
+  sourceDashboardId?: string | null;
   layoutMode?: 'fixed' | 'responsive';
   columnCount?: number;
   rowHeight?: number;
@@ -386,6 +540,17 @@ export interface AnalyticsExecuteResult {
       pivotColumns: Array<{ key: string; label: string; filterValues?: Record<string, unknown> }>;
     };
     grandTotalRow?: Record<string, unknown>;
+    comparison?: {
+      period: AnalyticsComparisonPeriod;
+      previousValue: number;
+      currentValue: number;
+      deltaPct: number | null;
+      byGroup?: Record<string, { previousValue: number; deltaPct: number | null }>;
+    } | null;
+    /** Server-resolved target for kpi-progress (sum of a target view's first measure). */
+    target?: number | null;
+    /** Dimensionless KPI trend: weekly buckets (live) or daily snapshots. */
+    trend?: Array<{ period: string; value: number | null }>;
     drillDown?: boolean;
     drillContext?: {
       rowFilters?: Record<string, unknown>;
@@ -494,7 +659,7 @@ export type AnalyticsAlertStatus = 'active' | 'paused';
 export interface AnalyticsAlertRecord {
   _id: string;
   name: string;
-  widgetId: string | AnalyticsWidgetRecord;
+  viewId: string | Pick<AnalyticsReportView, '_id' | 'name' | 'type' | 'reportId'>;
   metricField?: string | null;
   operator: AnalyticsAlertOperator;
   threshold: number;

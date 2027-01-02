@@ -19,6 +19,8 @@
  */
 
 const Task = require('../models/Task');
+const { populateTaskRelatedNames } = require('../services/taskRelatedNames');
+const { TASK_RELATED_MODULES, customModuleKeyOf } = require('../constants/taskRelatedModules');
 const Event = require('../models/Event');
 const Organization = require('../models/Organization');
 const People = require('../models/People');
@@ -27,63 +29,6 @@ const FormResponse = require('../models/FormResponse');
 const mongoose = require('mongoose');
 const { resolveEventRouteTarget } = require('../utils/eventUtils');
 const { startOfDay, addCalendar, toCalendarDate } = require('../utils/timeZone');
-
-/** Map relatedTo.type → model (refPath uses type as model name; "none" must not be populated). */
-const TASK_RELATED_TO_MODEL_MAP = {
-  contact: { model: People, displayFields: ['first_name', 'last_name'] },
-  deal: { model: Deal, displayFields: ['name'] },
-  organization: { model: Organization, displayFields: ['name'] },
-  project: null
-};
-
-async function populateTaskRelatedToNames(tasks) {
-  if (!tasks?.length) return;
-
-  const idsByType = { contact: [], deal: [], organization: [], project: [] };
-  for (const task of tasks) {
-    const rt = task?.relatedTo;
-    if (!rt || rt.type === 'none' || !rt.id) continue;
-    const type = String(rt.type || '').toLowerCase();
-    const id = rt.id && typeof rt.id === 'object' ? rt.id._id : rt.id;
-    if (id && idsByType[type]) idsByType[type].push(id);
-  }
-
-  const idToName = new Map();
-  for (const [type, ids] of Object.entries(idsByType)) {
-    if (ids.length === 0) continue;
-    const config = TASK_RELATED_TO_MODEL_MAP[type];
-    if (!config?.model) continue;
-    const uniqueIds = [...new Set(ids.map((id) => String(id)))].filter(Boolean);
-    if (uniqueIds.length === 0) continue;
-    const docs = await config.model
-      .find({ _id: { $in: uniqueIds } })
-      .select(config.displayFields.join(' '))
-      .lean();
-    for (const doc of docs) {
-      const id = doc._id?.toString?.() || doc._id;
-      let name = '';
-      if (config.displayFields.includes('first_name') || config.displayFields.includes('last_name')) {
-        const first = doc.first_name || '';
-        const last = doc.last_name || '';
-        name = `${first} ${last}`.trim() || doc.name || doc.title || '';
-      } else {
-        name = doc.name || doc.title || '';
-      }
-      if (name) idToName.set(id, name);
-    }
-  }
-
-  for (const task of tasks) {
-    const rt = task.relatedTo;
-    if (!rt || rt.type === 'none' || !rt.id) continue;
-    const id = rt.id && typeof rt.id === 'object' ? rt.id._id : rt.id;
-    const idStr = id?.toString?.() || id;
-    const name = idToName.get(idStr);
-    if (name) {
-      task.relatedTo = { ...rt, name };
-    }
-  }
-}
 
 // ============================================================================
 // TIME RELEVANCE WINDOWS (UX-Driven)
@@ -140,7 +85,7 @@ async function fetchInboxTasks(userId, organizationId) {
     .populate('organizationId', 'name')
     .lean();
 
-  await populateTaskRelatedToNames(tasks);
+  await populateTaskRelatedNames(tasks, req.user.organizationId);
 
   return tasks.filter(task => {
     // Exclude tasks with no due date that are not overdue
@@ -184,14 +129,11 @@ function formatTaskRelatedLabel(task) {
     return 'Task';
   }
 
-  const typeLabels = {
-    'deal': 'Deal',
-    'project': 'Project',
-    'contact': 'Contact',
-    'organization': 'Organization'
-  };
-
-  const typeLabel = typeLabels[task.relatedTo.type] || 'Task';
+  const typeLabel = task.relatedTo.type === 'contact'
+    ? 'Contact'
+    : TASK_RELATED_MODULES.find((entry) => entry.type === task.relatedTo.type)?.label
+      || customModuleKeyOf(task.relatedTo.type)
+      || 'Task';
   const entityName =
     task.relatedTo.name ||
     (typeof relatedEntity === 'object' && relatedEntity?.name) ||

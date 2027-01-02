@@ -1546,18 +1546,7 @@ const routes = [
       routeType: 'detail'
     }
   },
-  {
-    path: '/analytics',
-    name: 'analytics-home',
-    component: () => import('@/views/analytics/AnalyticsHome.vue'),
-    meta: {
-      requiresAuth: true,
-      requiresPermission: { module: 'reports', action: 'view' },
-      moduleKey: 'analytics',
-      appKey: 'PLATFORM',
-      routeType: 'list'
-    }
-  },
+  { path: '/analytics', name: 'analytics-home', redirect: { name: 'dashboards' } },
   {
     path: '/analytics/settings',
     name: 'analytics-settings',
@@ -1645,6 +1634,7 @@ const routes = [
   },
   {
     path: '/analytics/reports',
+    alias: '/reports',
     name: 'analytics-reports',
     component: () => import('@/views/analytics/AnalyticsReportList.vue'),
     meta: {
@@ -1691,89 +1681,41 @@ const routes = [
       routeType: 'detail'
     }
   },
+  { path: '/analytics/widgets', name: 'analytics-widgets', redirect: { name: 'analytics-reports' } },
+  { path: '/analytics/widgets/new', name: 'analytics-widget-create', redirect: { name: 'analytics-reports' } },
+  { path: '/analytics/widgets/:id/edit', name: 'analytics-widget-edit', redirect: { name: 'analytics-reports' } },
+  { path: '/analytics/widgets/:id', name: 'analytics-widget-detail', redirect: { name: 'analytics-reports' } },
   {
-    path: '/analytics/widgets',
-    name: 'analytics-widgets',
-    component: () => import('@/views/analytics/AnalyticsWidgetList.vue'),
-    meta: {
-      requiresAuth: true,
-      requiresPermission: { module: 'reports', action: 'view' },
-      moduleKey: 'reports',
-      appKey: 'PLATFORM',
-      routeType: 'list'
-    }
-  },
-  {
-    path: '/analytics/widgets/new',
-    name: 'analytics-widget-create',
-    component: () => import('@/views/analytics/AnalyticsWidgetBuilder.vue'),
-    meta: {
-      requiresAuth: true,
-      requiresPermission: { module: 'reports', action: 'create' },
-      moduleKey: 'reports',
-      appKey: 'PLATFORM',
-      routeType: 'create'
-    }
-  },
-  {
-    path: '/analytics/widgets/:id/edit',
-    name: 'analytics-widget-edit',
-    component: () => import('@/views/analytics/AnalyticsWidgetBuilder.vue'),
-    meta: {
-      requiresAuth: true,
-      requiresPermission: { module: 'reports', action: 'edit' },
-      moduleKey: 'reports',
-      appKey: 'PLATFORM',
-      routeType: 'edit'
-    }
-  },
-  {
-    path: '/analytics/widgets/:id',
-    name: 'analytics-widget-detail',
-    component: () => import('@/views/analytics/AnalyticsWidgetDetail.vue'),
-    meta: {
-      requiresAuth: true,
-      requiresPermission: { module: 'reports', action: 'view' },
-      moduleKey: 'reports',
-      appKey: 'PLATFORM',
-      routeType: 'detail'
-    }
-  },
-  {
-    path: '/analytics/dashboards',
-    name: 'analytics-dashboards',
+    path: '/dashboards',
+    name: 'dashboards',
     component: () => import('@/views/analytics/AnalyticsDashboardList.vue'),
     meta: {
       requiresAuth: true,
       requiresPermission: { module: 'reports', action: 'view' },
-      moduleKey: 'reports',
+      moduleKey: 'dashboards',
       appKey: 'PLATFORM',
       routeType: 'list'
     }
   },
   {
-    path: '/analytics/dashboards/new',
-    name: 'analytics-dashboard-create',
-    component: () => import('@/views/analytics/AnalyticsDashboardDesigner.vue'),
+    path: '/dashboards/:id',
+    name: 'dashboard-view',
+    component: () => import('@/views/dashboards/DashboardView.vue'),
+    props: true,
     meta: {
       requiresAuth: true,
-      requiresPermission: { module: 'reports', action: 'create' },
-      moduleKey: 'reports',
+      requiresPermission: { module: 'reports', action: 'view' },
+      moduleKey: 'dashboards',
       appKey: 'PLATFORM',
-      routeType: 'create'
+      routeType: 'detail'
     }
   },
+  { path: '/analytics/dashboards', name: 'analytics-dashboards', redirect: { name: 'dashboards' } },
+  { path: '/analytics/dashboards/new', name: 'analytics-dashboard-create', redirect: { name: 'dashboards' } },
   {
     path: '/analytics/dashboards/:id/edit',
     name: 'analytics-dashboard-edit',
-    component: () => import('@/views/analytics/AnalyticsDashboardDesigner.vue'),
-    meta: {
-      requiresAuth: true,
-      requiresPermission: { module: 'reports', action: 'edit' },
-      moduleKey: 'reports',
-      appKey: 'PLATFORM',
-      routeType: 'edit'
-    }
+    redirect: (to) => ({ name: 'dashboard-view', params: { id: to.params.id } })
   },
   {
     path: '/analytics/embed/dashboard',
@@ -1790,14 +1732,7 @@ const routes = [
   {
     path: '/analytics/dashboards/:id',
     name: 'analytics-dashboard-view',
-    component: () => import('@/views/analytics/AnalyticsDashboardView.vue'),
-    meta: {
-      requiresAuth: true,
-      requiresPermission: { module: 'reports', action: 'view' },
-      moduleKey: 'reports',
-      appKey: 'PLATFORM',
-      routeType: 'detail'
-    }
+    redirect: (to) => ({ name: 'dashboard-view', params: { id: to.params.id } })
   },
   {
     path: '/sales-orders',

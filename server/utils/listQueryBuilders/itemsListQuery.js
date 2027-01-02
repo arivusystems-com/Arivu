@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { applyListSharingToQuery } = require('../sharingQueryUtils');
 
 function buildItemsListQuery(req) {
   let query = { organizationId: req.user.organizationId, deletedAt: null };
@@ -34,7 +35,7 @@ function buildItemsListQuery(req) {
   const { applyListFilterQueryParam } = require('../listFilterQuery');
   query = applyListFilterQueryParam(query, req.query, 'items', { userId: req.user?._id });
 
-  return query;
+  return applyListSharingToQuery(query, req, 'items');
 }
 
 module.exports = {

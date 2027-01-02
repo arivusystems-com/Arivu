@@ -1,5 +1,5 @@
 /** Pure Tailwind tokens for the analytics report builder. */
-export const rbPage = 'flex min-h-0 flex-1 flex-col bg-zinc-50 dark:bg-zinc-950';
+export const rbPage = 'flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-zinc-50 dark:bg-zinc-950';
 
 export const rbHeader =
   'sticky top-0 z-20 shrink-0 border-b border-zinc-200/80 bg-white/90 backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-900/90';
@@ -11,7 +11,7 @@ export const rbPanel =
   'rounded-xl border border-zinc-200/70 bg-white dark:border-zinc-800/80 dark:bg-zinc-900';
 
 export const rbInput =
-  'w-full rounded-lg border-0 bg-zinc-100 px-3 py-2 text-sm text-zinc-900 outline-none ring-1 ring-inset ring-zinc-200/80 placeholder:text-zinc-400 focus:ring-2 focus:ring-indigo-500 dark:bg-zinc-800/80 dark:text-zinc-100 dark:ring-zinc-700 dark:placeholder:text-zinc-500 dark:focus:ring-indigo-400';
+  'block w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 transition-[border-color,box-shadow] focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-gray-600 dark:bg-gray-900/80 dark:text-white dark:placeholder:text-gray-500 dark:focus:border-indigo-400 dark:focus:ring-indigo-400/20';
 
 export const rbTextarea = `${rbInput} min-h-[5rem] resize-y`;
 
@@ -28,7 +28,7 @@ export const rbLink =
   'text-sm font-medium text-indigo-600 transition hover:text-indigo-500 dark:text-indigo-400 dark:hover:text-indigo-300';
 
 export const rbLabel =
-  'mb-1.5 block text-xs font-medium text-zinc-500 dark:text-zinc-400';
+  'mb-2 block text-sm font-normal text-gray-700 dark:text-gray-300';
 
 export const rbOverline =
   'text-[11px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500';

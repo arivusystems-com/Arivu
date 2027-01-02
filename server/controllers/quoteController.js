@@ -1,4 +1,5 @@
 const Quote = require('../models/Quote');
+const { applyListSharingToQuery } = require('../utils/sharingQueryUtils');
 const QuoteLine = require('../models/QuoteLine');
 const QuoteConversionLink = require('../models/QuoteConversionLink');
 const mongoose = require('mongoose');
@@ -290,7 +291,11 @@ async function getQuotes(req, res) {
     });
 
     const { applyListFilterQueryParam } = require('../utils/listFilterQuery');
-    const listQuery = applyListFilterQueryParam(q, req.query, 'quotes', { userId: req.user?._id });
+    const listQuery = applyListSharingToQuery(
+      applyListFilterQueryParam(q, req.query, 'quotes', { userId: req.user?._id }),
+      req,
+      'quotes'
+    );
 
     const [rows, total, listCardBreakdown] = await Promise.all([
       Quote.find(listQuery)

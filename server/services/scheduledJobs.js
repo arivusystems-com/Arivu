@@ -291,7 +291,7 @@ function startScheduledJobs() {
     processScheduleJob = scheduleLocked('* * * * *', async () => {
       try {
         const result = await tickProcessSchedules();
-        if (result.due > 0 || NOTIFICATION_DEBUG) {
+        if (result.started > 0 || result.failed > 0 || NOTIFICATION_DEBUG) {
           console.log(
             `[scheduledJobs] Process schedule: tenants=${result.tenantsProcessed} due=${result.due} started=${result.started} skipped=${result.skipped} failed=${result.failed}`
           );
@@ -923,7 +923,7 @@ function startScheduledJobs() {
     astraNbaSweepJob = scheduleLocked('7 * * * *', async () => {
       try {
         const result = await sweepRecordNba();
-        console.log(`[scheduledJobs] Astra NBA sweep: tenants=${result.tenants} enqueued=${result.enqueued} errors=${result.errors}`);
+        console.log(`[scheduledJobs] Astra NBA sweep: tenants=${result.tenants} invalidated=${result.invalidated} errors=${result.errors}`);
       } catch (err) {
         console.error('[scheduledJobs] Astra NBA sweep failed:', err.message);
       }

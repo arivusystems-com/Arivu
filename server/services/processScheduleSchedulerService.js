@@ -2,81 +2,36 @@
 
 /**
  * Cross-tenant scheduler: start active processes with trigger.type === 'schedule'
- * when the configured clock matches the current minute in the process timezone.
+ * when a scheduled time (process timezone) falls due, catching up recently missed runs.
  */
 
-const { DateTime } = require('luxon');
 const Organization = require('../models/Organization');
 const Process = require('../models/Process');
 const dbConnectionManager = require('../utils/databaseConnectionManager');
 const { runWithTenantContext } = require('../utils/tenantContext');
 const { startProcess } = require('./processInvocation');
+const { getPreset, findDueOccurrence } = require('../constants/processSchedule');
 
-const BATCH_PER_TENANT = Math.max(1, parseInt(process.env.PROCESS_SCHEDULE_BATCH || '25', 10));
+const BATCH_PER_TENANT = Math.max(1, parseInt(process.env.PROCESS_SCHEDULE_BATCH || '100', 10));
+const CATCH_UP_MINUTES = parseInt(process.env.PROCESS_SCHEDULE_CATCHUP_MINUTES || '60', 10) || 0;
 const DEBUG = process.env.PROCESS_SCHEDULE_DEBUG === 'true';
-
-/**
- * Build idempotent slot id for this schedule minute (process-local timezone).
- * @param {Object} schedule
- * @param {DateTime} zonedNow
- */
-function buildScheduleSlotId(schedule, zonedNow) {
-  const preset = String(schedule?.preset || schedule?.frequency || 'daily').toLowerCase();
-  const stamp = zonedNow.toFormat("yyyy-LL-dd'T'HH:mm");
-  return `${preset}:${stamp}`;
-}
 
 /**
  * @param {Object} schedule
  * @param {Date} [now]
- * @returns {{ due: boolean, slotId: string|null, zonedNow: DateTime|null }}
+ * @param {Date} [activeSince] occurrences before the last save/activation never run
+ * @returns {{ due: boolean, slotId: string|null }}
  */
-function evaluateScheduleDue(schedule, now = new Date()) {
-  if (!schedule || typeof schedule !== 'object') {
-    return { due: false, slotId: null, zonedNow: null };
-  }
+function evaluateScheduleDue(schedule, now = new Date(), activeSince = null) {
+  const occurrence = findDueOccurrence(schedule, now, CATCH_UP_MINUTES);
+  const tooEarly =
+    occurrence && activeSince && occurrence.toMillis() < new Date(activeSince).setSeconds(0, 0);
+  if (!occurrence || tooEarly) return { due: false, slotId: null };
 
-  const tz = String(schedule.timezone || 'UTC').trim() || 'UTC';
-  let zonedNow;
-  try {
-    zonedNow = DateTime.fromJSDate(now, { zone: 'utc' }).setZone(tz);
-  } catch {
-    zonedNow = DateTime.fromJSDate(now, { zone: 'utc' });
-  }
-  if (!zonedNow.isValid) {
-    return { due: false, slotId: null, zonedNow: null };
-  }
-
-  const preset = String(schedule.preset || schedule.frequency || 'daily').toLowerCase();
-  const hour = Number(schedule.hour ?? 9);
-  const minute = Number(schedule.minute ?? 0);
-  const dayOfWeek = Number(schedule.dayOfWeek ?? 1); // 0=Sun … 6=Sat (JS / Luxon weekday differs)
-  const dayOfMonth = Number(schedule.dayOfMonth ?? 1);
-
-  const h = zonedNow.hour;
-  const m = zonedNow.minute;
-
-  let due = false;
-  if (preset === 'hourly') {
-    // Fire once per hour at the configured minute
-    due = m === (Number.isFinite(minute) ? minute : 0);
-  } else if (preset === 'daily') {
-    due = h === hour && m === minute;
-  } else if (preset === 'weekly') {
-    // Luxon: 1=Mon … 7=Sun. Designer uses JS-style 0=Sun … 6=Sat.
-    const luxonWeekday = dayOfWeek === 0 ? 7 : dayOfWeek;
-    due = zonedNow.weekday === luxonWeekday && h === hour && m === minute;
-  } else if (preset === 'monthly') {
-    const dom = Math.min(28, Math.max(1, dayOfMonth));
-    due = zonedNow.day === dom && h === hour && m === minute;
-  } else {
-    due = h === hour && m === minute;
-  }
-
+  // Slot id is the scheduled time, so catch-up ticks stay idempotent
   return {
-    due,
-    slotId: due ? buildScheduleSlotId(schedule, zonedNow) : null,
-    zonedNow
+    due: true,
+    slotId: `${getPreset(schedule)}:${occurrence.toFormat("yyyy-LL-dd'T'HH:mm")}`
   };
 }
 
@@ -118,21 +73,20 @@ async function tickProcessSchedules() {
       await runWithTenantContext(
         { organizationId: tenant._id, connection: conn, databaseName: dbName },
         async () => {
-          const processes = await Process.find({
+          // Cursor, not a capped find: every scheduled process must be evaluated
+          const processes = Process.find({
             status: 'active',
             'trigger.type': 'schedule',
             triggerConfigured: { $ne: false }
           })
-            .select('_id name appKey entityType trigger organizationId')
-            .limit(BATCH_PER_TENANT)
-            .lean();
-
-          if (!processes.length) return;
+            .select('_id name appKey entityType trigger organizationId updatedAt')
+            .lean()
+            .cursor({ batchSize: BATCH_PER_TENANT });
 
           let tenantHadDue = false;
 
-          for (const proc of processes) {
-            const evalResult = evaluateScheduleDue(proc.trigger?.schedule, now);
+          for await (const proc of processes) {
+            const evalResult = evaluateScheduleDue(proc.trigger?.schedule, now, proc.updatedAt);
             if (!evalResult.due || !evalResult.slotId) continue;
 
             tenantHadDue = true;
@@ -155,6 +109,13 @@ async function tickProcessSchedules() {
                 skipped += 1;
               } else if (result?.ok) {
                 started += 1;
+                if (getPreset(proc.trigger.schedule) === 'once') {
+                  await Process.updateOne(
+                    { _id: proc._id },
+                    { $set: { 'trigger.schedule.completedAt': new Date() } },
+                    { timestamps: false }
+                  );
+                }
                 if (DEBUG) {
                   console.log(
                     `[processSchedule] started ${proc._id} slot=${evalResult.slotId} executionId=${result.executionId}`
@@ -187,6 +148,5 @@ async function tickProcessSchedules() {
 
 module.exports = {
   tickProcessSchedules,
-  evaluateScheduleDue,
-  buildScheduleSlotId
+  evaluateScheduleDue
 };

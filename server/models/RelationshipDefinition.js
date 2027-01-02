@@ -19,8 +19,16 @@
  */
 
 const mongoose = require('mongoose');
+const { getTenantOrganizationId } = require('../utils/tenantContext');
 
 const RelationshipDefinitionSchema = new mongoose.Schema({
+  // null = platform definition, visible to every tenant.
+  organizationId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Organization',
+    default: null
+  },
+
   relationshipKey: {
     type: String,
     required: true,
@@ -196,9 +204,30 @@ const RelationshipDefinitionSchema = new mongoose.Schema({
 });
 
 // Indexes for efficient lookups
-RelationshipDefinitionSchema.index({ relationshipKey: 1 }, { unique: true });
+RelationshipDefinitionSchema.index({ organizationId: 1, relationshipKey: 1 }, { unique: true });
 RelationshipDefinitionSchema.index({ 'source.appKey': 1, 'source.moduleKey': 1 });
 RelationshipDefinitionSchema.index({ 'target.appKey': 1, 'target.moduleKey': 1 });
 RelationshipDefinitionSchema.index({ enabled: 1 });
 
+/** Filter value matching platform definitions plus the given tenant's own. */
+function visibleTo(organizationId = getTenantOrganizationId()) {
+  return organizationId ? { $in: [null, organizationId] } : null;
+}
+
+// Queries that do not name organizationId are scoped here, so a new call site cannot leak.
+// Writes default to platform rows only. { allTenants: true } is for the registry cache.
+function scopeBy(value) {
+  return function scope() {
+    if (this.getOptions().allTenants || this.getFilter().organizationId !== undefined) return;
+    this.where({ organizationId: value() });
+  };
+}
+
+RelationshipDefinitionSchema.pre(['find', 'findOne', 'countDocuments', 'distinct'], scopeBy(() => visibleTo()));
+RelationshipDefinitionSchema.pre(
+  ['updateOne', 'updateMany', 'replaceOne', 'findOneAndUpdate', 'findOneAndDelete', 'deleteOne', 'deleteMany'],
+  scopeBy(() => null)
+);
+
 module.exports = mongoose.model('RelationshipDefinition', RelationshipDefinitionSchema);
+module.exports.visibleTo = visibleTo;

@@ -2432,7 +2432,7 @@
     "description": "Schedule minute input label"
   },
   "settingsScheduleRunnerHint": {
-    "message": "Scheduled runs require the process schedule runner to be enabled on the server.",
+    "message": "流程启用时按计划时间运行。短暂中断期间错过的运行会补执行。使用“立即运行”可马上执行。",
     "description": "Schedule trigger server requirement warning"
   },
   "settingsWebhookUrlHeading": {
@@ -2620,7 +2620,7 @@
     "description": "Core trigger description"
   },
   "designerTriggerDescSchedule": {
-    "message": "Runs on a repeating schedule (hourly, daily, or weekly). Scheduled execution uses the process schedule runner when enabled.",
+    "message": "按小时、每天、每周、每月、每年运行，或在指定日期运行一次。",
     "description": "Core trigger description"
   },
   "designerTriggerDescWebhook": {
@@ -2720,7 +2720,7 @@
     "description": "Process scope summary for hourly schedule"
   },
   "designerScopeScheduleWeekly": {
-    "message": "Runs weekly at {time}",
+    "message": "每周{days}的{time}运行",
     "description": "Process scope summary for weekly schedule"
   },
   "designerScopeScheduleDaily": {
@@ -2864,7 +2864,7 @@
     "description": "Monthly schedule day label"
   },
   "setupDayOfMonthHint": {
-    "message": "Use 1–28 so every month has this day.",
+    "message": "当月不存在的日期将在该月最后一天运行。",
     "description": "Monthly schedule day hint"
   },
   "setupIncludeClosedRecords": {
@@ -2908,7 +2908,7 @@
     "description": "Schedule weekday option"
   },
   "designerScopeScheduleMonthly": {
-    "message": "Runs monthly on day {day} at {time}",
+    "message": "每月{days}日的{time}运行",
     "description": "Process scope summary for monthly schedule"
   },
   "setupPeriod": {
@@ -3778,5 +3778,32 @@
   "controlPlaneConfigure": {
     "message": "Configure",
     "description": "Control plane card call to action"
+  },
+  "designerScheduleYearly": {
+    "message": "每年"
+  },
+  "designerScheduleOnce": {
+    "message": "指定日期"
+  },
+  "setupYearlyDates": {
+    "message": "日期"
+  },
+  "setupYearlyDatesHint": {
+    "message": "选择日期即可添加。仅使用月和日；2月29日在其他年份于2月28日运行。"
+  },
+  "setupRunDate": {
+    "message": "日期"
+  },
+  "setupRemoveDate": {
+    "message": "移除{date}"
+  },
+  "designerScopeScheduleYearly": {
+    "message": "每年{dates}的{time}运行"
+  },
+  "designerScopeScheduleOnce": {
+    "message": "在{date}的{time}运行一次"
+  },
+  "designerScopeScheduleOnceCompleted": {
+    "message": "已完成：已于{date}的{time}运行一次"
   }
 }

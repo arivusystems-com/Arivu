@@ -2,6 +2,7 @@
  * Closed Records — unit tests (validation + sync evaluation, no DB).
  */
 
+const { describe, test, expect } = require('./helpers/jestStyle');
 const {
   validateConfigPayload,
   isLifecycleClosedSync,

@@ -19,7 +19,7 @@ import {
 import { getKeyFields, getFieldDisplayLabel, stripHtmlForDetailDisplay } from '@/utils/fieldDisplay';
 import { getGlobalSystemFieldKeys } from '@/platform/fields/fieldCapabilityEngine';
 import { getDefaultTagChipClass } from '@/components/record-page/composables/useRecordTags';
-import { shouldHideDetailField, shouldHideRecordPaneDetailField } from '@/components/record-page/fieldVisibilityGuards';
+import { isExplicitCustomField, shouldHideDetailField, shouldHideRecordPaneDetailField } from '@/components/record-page/fieldVisibilityGuards';
 import { canEditField } from '@/platform/fields/fieldCapabilityEngine';
 import { isManualStatusEditable } from '@/platform/events/eventStatus';
 import { getEventTypeDefinitionByKey, EVENT_TYPE_DEFINITIONS } from '@/metadata/eventTypes';
@@ -32,7 +32,7 @@ import {
   getSemanticPicklistColor,
 } from '@/utils/picklistColorPalette';
 import { picklistBadgeStyle } from '@/utils/peopleParticipationPicklistColors';
-import { formatCurrencyValue, resolveOrgCurrencyCode } from '@/utils/currencyOptions';
+import { formatCurrencyFieldValue } from '@/utils/currencyOptions';
 import {
   formatPeopleNameWithSalutation,
   getPeopleSalutationOptionsFromModuleFields,
@@ -252,6 +252,11 @@ function fieldTypeFromDef(field, fieldKey) {
   if (dt.includes('user')) return 'user';
   if (dt.includes('lookup') || dt.includes('entity')) return 'entity';
   return 'text';
+}
+
+function isCurrencyAmountField(field, fieldKey) {
+  return String(field?.dataType || '').toLowerCase().includes('currency')
+    || ['selling_price', 'cost_price'].includes(String(fieldKey || '').toLowerCase());
 }
 
 function normalizeSelectOptions(options) {
@@ -729,6 +734,9 @@ export function createGenericRecordAdapter(opts = {}) {
       if (moduleKeyStr === 'people' && normalizedFieldKey === 'first_name') {
         displayValue = formatPeopleNameWithSalutation(resolvePeopleSalutation(record), rawValue);
       }
+      if (isCurrencyAmountField(field, fieldKey)) {
+        displayValue = formatCurrencyFieldValue(rawValue, { fieldDef: field || { key: fieldKey }, record });
+      }
       const isTags = fieldType === 'tags';
       const registryMk = normalizeModuleKeyForRegistry(moduleKeyStr);
       let engineAllowsEdit = true;
@@ -770,6 +778,7 @@ export function createGenericRecordAdapter(opts = {}) {
       return {
         key: fieldKey,
         label: field ? getFieldDisplayLabel(field) : toReadableLabel(fieldKey),
+        isCustom: isExplicitCustomField(field),
         prefixIcon: iconForKey(fieldKey, field),
         value: fieldKey === 'tags' || isMultiSelect
           ? (Array.isArray(rawValue)
@@ -970,9 +979,6 @@ export function createGenericRecordAdapter(opts = {}) {
         const derivedStatusChipStyle = isOrgDerivedStatus && fieldType === 'select'
           ? buildPicklistTagChipStyleResolver(picklistStyleField, moduleKeyStr)
           : tagChipStyleResolver;
-        const isCurrencyField =
-          String(field?.dataType || '').toLowerCase().includes('currency')
-          || ['selling_price', 'cost_price'].includes(String(fieldKey || '').toLowerCase());
         return {
           key: fieldKey,
           label: field ? getFieldDisplayLabel(field) : toReadableLabel(fieldKey),
@@ -985,15 +991,8 @@ export function createGenericRecordAdapter(opts = {}) {
           salutationOptions: isPeopleFirstName
             ? getPeopleSalutationOptionsFromModuleFields(def?.fields)
             : [],
-          formatValue: isCurrencyField
-            ? (raw) => {
-              const num = Number(raw);
-              if (!Number.isFinite(num)) return raw == null || raw === '' ? '' : String(raw);
-              return formatCurrencyValue(num, {
-                currencyCode: resolveOrgCurrencyCode(),
-                maximumFractionDigits: num >= 1000 ? 0 : 2,
-              }) || String(raw);
-            }
+          formatValue: isCurrencyAmountField(field, fieldKey)
+            ? (raw) => formatCurrencyFieldValue(raw, { fieldDef: field || { key: fieldKey }, record })
             : undefined,
           onSave: canEdit
             ? (value) => {

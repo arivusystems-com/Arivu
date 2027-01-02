@@ -1722,5 +1722,65 @@
   "conferenceSetupProviderNotConfigured": {
     "message": "{provider} calendar integration is not configured for this workspace. Ask an admin to enable it, or paste a join link.",
     "description": "Warning when conference provider OAuth is not configured server-side"
+  },
+  "participantsCrmLabel": {
+    "message": "جهات الاتصال والعملاء المحتملون",
+    "description": "Event participants picker"
+  },
+  "participantsCrmPlaceholder": {
+    "message": "ابحث في جهات الاتصال والعملاء المحتملين…",
+    "description": "Event participants picker"
+  },
+  "participantsExternalLabel": {
+    "message": "المشاركون الخارجيون",
+    "description": "Event participants picker"
+  },
+  "participantsExternalPlaceholder": {
+    "message": "أدخل عناوين البريد الإلكتروني…",
+    "description": "Event participants picker"
+  },
+  "participantsInvalidEmail": {
+    "message": "أدخل عنوان بريد إلكتروني صالحًا.",
+    "description": "Event participants picker"
+  },
+  "participantsNoResults": {
+    "message": "لا توجد سجلات مطابقة",
+    "description": "Event participants picker"
+  },
+  "participantsSearchFailed": {
+    "message": "فشل البحث. حاول مرة أخرى.",
+    "description": "Event participants picker"
+  },
+  "participantsNoEmail": {
+    "message": "لا يوجد بريد إلكتروني",
+    "description": "Event participants picker"
+  },
+  "participantsTypeContact": {
+    "message": "جهة اتصال",
+    "description": "Event participants picker"
+  },
+  "participantsTypeLead": {
+    "message": "عميل محتمل",
+    "description": "Event participants picker"
+  },
+  "participantsRemove": {
+    "message": "إزالة {name}",
+    "description": "Event participants picker"
+  },
+  "participantsRsvpPending": {
+    "message": "لم يرد",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpAccepted": {
+    "message": "قبل",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpDeclined": {
+    "message": "رفض",
+    "description": "Participant invitation response"
+  },
+  "participantsRsvpTentative": {
+    "message": "ربما",
+    "description": "Participant invitation response"
   }
 }

@@ -42,6 +42,7 @@ const TEMPLATE_FIELDS = [
   'meetingLink',
   'conferenceProvider',
   'attendees',
+  'participants',
   'agendaNotes',
   'geoRequired',
   'geoLocation',

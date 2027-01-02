@@ -208,6 +208,7 @@ async function getEffectiveRelationships(organizationId, appKey, moduleKey) {
   try {
     // Get all platform relationships for this module
     const platformRelationships = await RelationshipDefinition.find({
+      organizationId: RelationshipDefinition.visibleTo(organizationId),
       $or: [
         { 'source.appKey': appKey.toLowerCase(), 'source.moduleKey': moduleKey.toLowerCase() },
         { 'target.appKey': appKey.toLowerCase(), 'target.moduleKey': moduleKey.toLowerCase() }

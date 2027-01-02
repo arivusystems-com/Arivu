@@ -76,7 +76,8 @@ export function resolveFieldContextToken(field) {
       ? String(field.context).trim().toLowerCase()
       : 'global';
 
-  if (raw === 'global') return 'global';
+  // 'vertical_preset' records where the field came from, not which app it belongs to
+  if (raw === 'global' || raw === 'vertical_preset') return 'global';
   if (raw === 'app') {
     const fromAppKey = appKeyToFieldContextToken(field.appKey);
     return fromAppKey || 'app';

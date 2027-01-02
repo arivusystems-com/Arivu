@@ -1149,6 +1149,7 @@
       v-if="showAddRelatedRecordDrawer && addRelatedRecordModuleKey"
       :isOpen="showAddRelatedRecordDrawer"
       :moduleKey="addRelatedRecordModuleKey"
+      :initialData="addRelatedRecordInitialData"
       @close="closeAddRelatedRecordDrawer"
       @saved="handleAddRelatedRecordSaved"
     />
@@ -1376,6 +1377,7 @@ import { isAddonEntitled } from '@/utils/addonEntitlement';
 import { openRecordDiscussChat } from '@/utils/internalChatApi';
 import RelatedLearningPanel from '@/components/learning/RelatedLearningPanel.vue';
 import { buildDuplicateInitialData } from '@/utils/duplicateRecord';
+import { buildParentInitialData, wasParentReplaced } from '@/utils/relatedRecordParent';
 import { fetchModuleDefinitionCached } from '@/utils/tenantSchemaApiCache';
 import {
   fetchUsersListCached,
@@ -4176,6 +4178,15 @@ const handleLinkRecordDrawerLinked = async ({ moduleKey, ids, context, relations
   await fetchDeal();
 };
 
+const addRelatedParentRef = computed(() => ({
+  moduleKey: 'deals',
+  id: deal.value?._id,
+  name: deal.value?.name
+}));
+const addRelatedRecordInitialData = computed(() =>
+  buildParentInitialData(addRelatedRecordModuleKey.value, addRelatedParentRef.value)
+);
+
 const handleLinkRecordDrawerCreate = (payload = {}) => {
   const moduleKey = String(payload?.moduleKey || '').toLowerCase().trim();
   if (!moduleKey) return;
@@ -4193,6 +4204,7 @@ const handleAddRelatedRecordSaved = async (savedRecord) => {
     return;
   }
   closeAddRelatedRecordDrawer();
+  if (wasParentReplaced(payload.moduleKey, addRelatedParentRef.value, savedRecord)) return;
   await handleLinkRecordDrawerLinked({
     moduleKey: payload.moduleKey,
     ids: [createdId],

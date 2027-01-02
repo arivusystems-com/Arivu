@@ -64,7 +64,7 @@ const props = defineProps<{
 
 defineEmits<{ (e: 'select'): void }>();
 
-const { t } = useI18n();
+const { t, te } = useI18n();
 
 const reportable = computed(() => props.module.reportable !== false);
 const disabled = computed(() => !reportable.value);
@@ -87,7 +87,6 @@ const iconComponent = computed(
 
 const description = computed(() => {
   const key = `analytics.builderModuleDesc_${props.module.moduleKey}`;
-  const translated = t(key);
-  return translated !== key ? translated : t('analytics.builderModuleDescDefault');
+  return te(key) ? t(key) : t('analytics.builderModuleDescDefault');
 });
 </script>

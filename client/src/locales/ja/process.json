@@ -2432,7 +2432,7 @@
     "description": "Schedule minute input label"
   },
   "settingsScheduleRunnerHint": {
-    "message": "Scheduled runs require the process schedule runner to be enabled on the server.",
+    "message": "プロセスが有効な間、予定時刻に実行されます。短時間の停止で実行できなかった分は後から実行されます。すぐに実行するには「今すぐ実行」を使用します。",
     "description": "Schedule trigger server requirement warning"
   },
   "settingsWebhookUrlHeading": {
@@ -2620,7 +2620,7 @@
     "description": "Core trigger description"
   },
   "designerTriggerDescSchedule": {
-    "message": "Runs on a repeating schedule (hourly, daily, or weekly). Scheduled execution uses the process schedule runner when enabled.",
+    "message": "毎時、毎日、毎週、毎月、毎年、または指定日に1回実行します。",
     "description": "Core trigger description"
   },
   "designerTriggerDescWebhook": {
@@ -2720,7 +2720,7 @@
     "description": "Process scope summary for hourly schedule"
   },
   "designerScopeScheduleWeekly": {
-    "message": "Runs weekly at {time}",
+    "message": "毎週{days}の{time}に実行",
     "description": "Process scope summary for weekly schedule"
   },
   "designerScopeScheduleDaily": {
@@ -2864,7 +2864,7 @@
     "description": "Monthly schedule day label"
   },
   "setupDayOfMonthHint": {
-    "message": "Use 1–28 so every month has this day.",
+    "message": "その月に存在しない日は、月末日に実行されます。",
     "description": "Monthly schedule day hint"
   },
   "setupIncludeClosedRecords": {
@@ -2908,7 +2908,7 @@
     "description": "Schedule weekday option"
   },
   "designerScopeScheduleMonthly": {
-    "message": "Runs monthly on day {day} at {time}",
+    "message": "毎月{days}日の{time}に実行",
     "description": "Process scope summary for monthly schedule"
   },
   "setupPeriod": {
@@ -3778,5 +3778,32 @@
   "controlPlaneConfigure": {
     "message": "設定する",
     "description": "Control plane card call to action"
+  },
+  "designerScheduleYearly": {
+    "message": "毎年"
+  },
+  "designerScheduleOnce": {
+    "message": "指定日"
+  },
+  "setupYearlyDates": {
+    "message": "日付"
+  },
+  "setupYearlyDatesHint": {
+    "message": "日付を選んで追加します。月と日のみが使われます。2月29日は、うるう年以外は2月28日に実行されます。"
+  },
+  "setupRunDate": {
+    "message": "日付"
+  },
+  "setupRemoveDate": {
+    "message": "{date}を削除"
+  },
+  "designerScopeScheduleYearly": {
+    "message": "毎年{dates}の{time}に実行"
+  },
+  "designerScopeScheduleOnce": {
+    "message": "{date}の{time}に1回実行"
+  },
+  "designerScopeScheduleOnceCompleted": {
+    "message": "完了：{date}の{time}に1回実行しました"
   }
 }

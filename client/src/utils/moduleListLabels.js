@@ -36,7 +36,6 @@ const SYSTEM_VIEW_KEYS = {
     'assigned-to-me': 'organizations.listViewMy',
     unassigned: 'common.listStatUnassigned',
     active: 'organizations.listViewActive',
-    trial: 'organizations.listViewTrial',
   },
   tasks: {
     all: 'tasks.listViewAll',
@@ -131,7 +130,6 @@ const MODULE_STAT_KEYS = {
     totalOrganizations: 'organizations.listStatTotal',
     myOrganizations: 'organizations.listViewMy',
     activeOrganizations: 'organizations.listStatActive',
-    trialOrganizations: 'organizations.listStatTrial',
   },
   tasks: {
     totalTasks: 'tasks.listStatTotal',

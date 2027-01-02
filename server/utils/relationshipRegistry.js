@@ -17,6 +17,7 @@
  */
 
 const RelationshipDefinition = require('../models/RelationshipDefinition');
+const { getTenantOrganizationId } = require('./tenantContext');
 const AppDefinition = require('../models/AppDefinition');
 const ModuleDefinition = require('../models/ModuleDefinition');
 
@@ -35,7 +36,8 @@ let _reverseByTarget = new Map();
 async function refreshRelationshipKeyCache() {
   try {
     const docs = await RelationshipDefinition.find({ enabled: true })
-      .select('relationshipKey source target')
+      .select('organizationId relationshipKey source target')
+      .setOptions({ allTenants: true })
       .lean();
     _enabledKeysSet = new Set();
     _definitionsByKey = new Map();
@@ -53,11 +55,13 @@ async function refreshRelationshipKeyCache() {
           moduleKey: (doc.target?.moduleKey || '').toString().toLowerCase()
         }
       };
+      const owner = String(doc.organizationId || '');
       _enabledKeysSet.add(k);
-      _definitionsByKey.set(k, def);
+      if (!_definitionsByKey.has(k)) _definitionsByKey.set(k, new Map());
+      _definitionsByKey.get(k).set(owner, def);
       const targetKey = `${def.target.appKey}.${def.target.moduleKey}`;
       if (!_reverseByTarget.has(targetKey)) _reverseByTarget.set(targetKey, []);
-      _reverseByTarget.get(targetKey).push({ relationshipKey: k, source: def.source, target: def.target });
+      _reverseByTarget.get(targetKey).push({ relationshipKey: k, organizationId: owner, source: def.source, target: def.target });
     }
   } catch (error) {
     console.error('[relationshipRegistry] Error refreshing relationshipKey cache:', error);
@@ -65,6 +69,11 @@ async function refreshRelationshipKeyCache() {
     _definitionsByKey = new Map();
     _reverseByTarget = new Map();
   }
+}
+
+/** The cache holds every tenant's rows, so each read filters by the request's tenant. */
+function currentOwner() {
+  return String(getTenantOrganizationId() || '');
 }
 
 /** Normalize key before registry access so case/whitespace mismatches cannot slip through. */
@@ -81,7 +90,7 @@ function normalizeKey(key) {
  */
 function has(key) {
   if (!key) return false;
-  return _enabledKeysSet.has(normalizeKey(key));
+  return !!get(key);
 }
 
 /**
@@ -92,7 +101,8 @@ function has(key) {
  */
 function get(key) {
   if (!key) return undefined;
-  return _definitionsByKey.get(normalizeKey(key));
+  const byOwner = _definitionsByKey.get(normalizeKey(key));
+  return byOwner?.get('') || byOwner?.get(currentOwner());
 }
 
 /**
@@ -101,7 +111,7 @@ function get(key) {
  * @returns {Set<string>}
  */
 function getEnabledKeysSet() {
-  return _enabledKeysSet;
+  return new Set([..._enabledKeysSet].filter(has));
 }
 
 /**
@@ -187,7 +197,8 @@ function getIncomingRelationships(appKey, moduleKey) {
   if (!appKey || !moduleKey) return [];
   const targetKey = `${String(appKey).trim().toLowerCase()}.${String(moduleKey).trim().toLowerCase()}`;
   const list = _reverseByTarget.get(targetKey) || [];
-  return list.slice();
+  const owner = currentOwner();
+  return list.filter((entry) => !entry.organizationId || entry.organizationId === owner);
 }
 
 /**

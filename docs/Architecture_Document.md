@@ -140,7 +140,7 @@ Arivu/
 | `services/sla/` | Cross-module SLA policy engine |
 | `services/contentStudio/`, `services/contentPlatform/` | Articles/blog/templates/themes |
 | `services/marketing/` | Campaigns, audiences, assets |
-| `services/analytics/` | Reports, widgets, dashboards, queues |
+| `services/analytics/` | Reports, views, dashboards, queues |
 | `services/provisioning/` | K8s / instance lifecycle |
 | `permissions/` | Permission constants (`peoplePermissions`, `analyticsPermissions`, …) |
 | `constants/` | `appKeys`, `addonKeys`, `domainEvents`, `caseLifecycle`, … |
@@ -376,8 +376,22 @@ Queues: `campaignSendQueueService`. Public marketing + headless blog content.
 
 ### Analytics Platform
 
-`AnalyticsReport`, `AnalyticsWidget`, `AnalyticsDashboard`, `AnalyticsSchedule`, `AnalyticsSnapshot`, `AnalyticsAlert`, `AnalyticsApiToken`, `AnalyticsEmbedToken`, `AnalyticsFolder`, `AnalyticsFavorite`, `AnalyticsExecution`.  
+`AnalyticsReport`, `AnalyticsReportView`, `AnalyticsDashboard`, `AnalyticsSchedule`, `AnalyticsSnapshot`, `AnalyticsAlert`, `AnalyticsApiToken`, `AnalyticsEmbedToken`, `AnalyticsFolder`, `AnalyticsFavorite`, `AnalyticsExecution`. `AnalyticsWidget` is migration-only (no API; `/analytics/widgets` removed).  
 Queues: `analyticsQueueService`, `analyticsScheduleQueueService`. Embed + public API tokens.
+
+**Model: Report → Views → Tiles.**
+- **Report** (`/reports`): one query over any module. Sources = static registry + dynamic fallback from `EXPORT_MODULES` (all apps, inventory, learning) + `CustomModuleRecord`. `appKey` derived from catalog on create. No draft gate (`status: published`).
+- **View** (`AnalyticsReportView`): output of a report — `table | summary | matrix | chart | kpi` with `config {chartType, dimensions, measures, series, sort, limit}`. Every report has a locked default Table view. Every view is a dashboard widget.
+- **Dashboard** (`/dashboards`, sidebar): `tiles[{viewId, layout, titleOverride, filterOverride}]` + `globalFilters`. `category: 'app'` + `appKey` → accepts only same-app views (`APP_MISMATCH`), admin-only create. Custom dashboards accept any view; "Duplicate to My Dashboards" creates a custom copy.
+- **Drill-down**: `POST /api/analytics/reports/:id/drill {path[{field,value}], nextField?}` — fields restricted to report `rowGroups | columnGroups | drillPath`; server rebuilds filters; last level returns records.
+- **Dashboard data**: `POST /api/analytics/dashboards/:id/data` — batched per report+filter hash, concurrency 4; per-tile `ok | no_access | removed | error` (`computeTileData`, shared by `/dashboards/:id/execute` and embed).
+- **Single view**: `POST /api/analytics/reports/views/:viewId/run` → `{view, report, result}` (Platform Home analytics items, `viewId`-bound).
+- **Alerts**: bound to `viewId`; evaluated on tile/view runs and by scheduler (as owner); create requires report view access.
+- **Public v1** `/widgets` endpoints are backed by `AnalyticsReportView` (response field `widgetId` kept for compatibility).
+
+**Security.** Tenant `organizationId` on every query; report visibility/sharing via `analyticsReportAccessService` (also applied to dashboards); record scope + FLS enforced by the engine on run, drill, and tile data. Mutations audited via `createSettingsAuditMiddleware({ surface: 'analytics' })` (read-style POSTs skipped); exports audited as `invoke`. Pin to dashboard requires dashboard edit access. Permissions: `analytics_reports`, `analytics_dashboards`, `analytics_admin` (no `publish`).
+
+**Migration.** `node server/scripts/migrateAnalyticsToReportViews.js [--dry-run]` (idempotent): drafts → published, report `appKey` backfill, default views, widgets → views (`legacyWidgetId`), dashboard `layout` → `tiles`, alerts `widgetId` → `viewId` (unmapped paused), Platform Home items → `viewId`.
 
 ---
 

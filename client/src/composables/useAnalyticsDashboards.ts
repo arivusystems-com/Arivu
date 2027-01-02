@@ -3,7 +3,9 @@ import apiClient from '@/utils/apiClient';
 import type {
   AnalyticsDashboardLayoutItem,
   AnalyticsDashboardRecord,
-  AnalyticsExecuteResult,
+  AnalyticsDashboardTile,
+  AnalyticsFilterNode,
+  AnalyticsTileData,
 } from '@/types/analytics.types';
 
 export interface AnalyticsDashboardTemplate {
@@ -14,32 +16,6 @@ export interface AnalyticsDashboardTemplate {
   appKey?: string | null;
   icon?: string;
   suggestedWidgets?: string[];
-}
-
-export interface AnalyticsDashboardWidgetPayload {
-  instanceId: string;
-  widgetId: string;
-  name?: string;
-  chartType: string;
-  columnMapping?: Record<string, unknown>;
-  thresholds?: Array<{ min: number | null; max: number | null; color: string }> | null;
-  kpiValueField?: string | null;
-  kpiLabel?: string | null;
-  kpiPrefix?: string | null;
-  kpiSuffix?: string | null;
-  showLegend?: boolean;
-  orientation?: string;
-  stacked?: boolean;
-  smooth?: boolean;
-  showDataLabels?: boolean;
-  error?: string;
-  result: AnalyticsExecuteResult | null;
-}
-
-export interface AnalyticsDashboardExecutePayload {
-  dashboardId: string;
-  widgets: AnalyticsDashboardWidgetPayload[];
-  meta: { executionMs: number };
 }
 
 export interface AnalyticsDashboardListMeta {
@@ -53,7 +29,6 @@ export function useAnalyticsDashboards() {
   const dashboards = ref<AnalyticsDashboardRecord[]>([]);
   const dashboard = ref<AnalyticsDashboardRecord | null>(null);
   const templates = ref<AnalyticsDashboardTemplate[]>([]);
-  const executePayload = ref<AnalyticsDashboardExecutePayload | null>(null);
   const loading = ref(false);
   const saving = ref(false);
   const executing = ref(false);
@@ -129,22 +104,6 @@ export function useAnalyticsDashboards() {
     }
   }
 
-  async function executeDashboard(
-    id: string,
-    body: Record<string, unknown> = {},
-  ) {
-    executing.value = true;
-    try {
-      const response = await apiClient.post(`/analytics/dashboards/${id}/execute`, body);
-      if (response?.success) {
-        executePayload.value = response.data;
-      }
-      return response;
-    } finally {
-      executing.value = false;
-    }
-  }
-
   async function archiveDashboard(id: string) {
     return apiClient.delete(`/analytics/dashboards/${id}`);
   }
@@ -178,15 +137,64 @@ export function useAnalyticsDashboards() {
     }
   }
 
-  function widgetPayloadByInstance(instanceId: string) {
-    return executePayload.value?.widgets.find((w) => w.instanceId === instanceId) || null;
+  const tileData = ref<AnalyticsTileData[]>([]);
+  let tileDataController: AbortController | null = null;
+
+  async function fetchTileData(id: string, globalFilters?: AnalyticsFilterNode | null) {
+    tileDataController?.abort();
+    tileDataController = new AbortController();
+    executing.value = true;
+    try {
+      const response = await apiClient.post(
+        `/analytics/dashboards/${id}/data`,
+        globalFilters === undefined ? {} : { globalFilters },
+        { signal: tileDataController.signal },
+      );
+      if (response?.success) tileData.value = response.data ?? [];
+      return response;
+    } finally {
+      executing.value = false;
+    }
+  }
+
+  async function addTiles(id: string, viewIds: string[]) {
+    saving.value = true;
+    try {
+      const response = await apiClient.post(`/analytics/dashboards/${id}/tiles`, { viewIds });
+      if (response?.success) dashboard.value = response.data;
+      return response;
+    } finally {
+      saving.value = false;
+    }
+  }
+
+  async function saveTiles(id: string, tiles: AnalyticsDashboardTile[], globalFilters?: AnalyticsFilterNode | null) {
+    saving.value = true;
+    try {
+      const response = await apiClient.put(`/analytics/dashboards/${id}/tiles`, {
+        tiles,
+        ...(globalFilters === undefined ? {} : { globalFilters }),
+      });
+      if (response?.success) dashboard.value = response.data;
+      return response;
+    } finally {
+      saving.value = false;
+    }
+  }
+
+  async function duplicateToMine(id: string) {
+    saving.value = true;
+    try {
+      return await apiClient.post(`/analytics/dashboards/${id}/duplicate-to-mine`, {});
+    } finally {
+      saving.value = false;
+    }
   }
 
   return {
     dashboards,
     dashboard,
     templates,
-    executePayload,
     loading,
     saving,
     executing,
@@ -197,11 +205,14 @@ export function useAnalyticsDashboards() {
     createDashboard,
     updateDashboard,
     publishDashboard,
-    executeDashboard,
     archiveDashboard,
     duplicateDashboard,
     fetchDefaultDashboard,
-    widgetPayloadByInstance,
+    tileData,
+    fetchTileData,
+    addTiles,
+    saveTiles,
+    duplicateToMine,
   };
 }
 

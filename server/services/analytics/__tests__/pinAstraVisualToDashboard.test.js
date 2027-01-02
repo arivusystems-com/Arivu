@@ -85,6 +85,7 @@ describe('pinAstraVisualToDashboard helpers', () => {
       metric: 'amount',
       name: 'Deals ≥ $50K (Astra)',
       question: visual.pinSource.question,
+      filterTree: { logic: 'AND', children: [{ fieldKey: 'amount', operator: 'gte', value: 50000 }] },
     });
     assert.equal(preset.type, 'summary');
     assert.equal(preset.rowGroups[0].field, 'name');

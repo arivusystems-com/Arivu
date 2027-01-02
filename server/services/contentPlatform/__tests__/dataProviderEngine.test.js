@@ -1,6 +1,7 @@
 'use strict';
 
-const { describe, it, beforeEach, afterEach, mock } = require('node:test');
+const { after, afterEach, before, beforeEach, describe, it, mock } = require('node:test');
+const { MongoMemoryServer } = require('mongodb-memory-server');
 const assert = require('node:assert/strict');
 const mongoose = require('mongoose');
 
@@ -12,6 +13,17 @@ const {
   enrichLinesWithLiveItemCatalog,
   RECORD_LOADERS
 } = require('../engines/dataProviderEngine');
+
+// The engine also looks up related records; give it an empty database to read
+let mongo;
+before(async () => {
+  mongo = await MongoMemoryServer.create();
+  await mongoose.connect(mongo.getUri('data-provider-engine'));
+});
+after(async () => {
+  await mongoose.disconnect();
+  await mongo.stop();
+});
 
 describe('dataProviderEngine live record loading', () => {
   /** @type {typeof RECORD_LOADERS.quotes | null} */
@@ -32,7 +44,7 @@ describe('dataProviderEngine live record loading', () => {
   it('loads quote context by recordId and exposes Quote alias', async () => {
     RECORD_LOADERS.quotes = async () => ({
       record: {
-        _id: 'quote-1',
+        _id: '000000000000000000000001',
         quoteNumber: 'QT-9001',
         grandTotal: 1500,
         currency: 'USD'
@@ -44,11 +56,11 @@ describe('dataProviderEngine live record loading', () => {
     });
 
     const scope = await assembleRuntimeContext({
-      organizationId: 'org-1',
+      organizationId: '0000000000000000000000aa',
       userId: null,
       moduleScope: 'quotes',
       runtimeContext: {
-        recordId: 'quote-1',
+        recordId: '000000000000000000000001',
         recordModuleKey: 'quotes',
         organization: { name: 'Acme Corp' }
       }
@@ -64,13 +76,14 @@ describe('dataProviderEngine live record loading', () => {
   it('loads related contact into People scope for quote records', async () => {
     RECORD_LOADERS.quotes = async () => ({
       record: {
-        _id: 'quote-2',
+        _id: '000000000000000000000002',
         quoteNumber: 'QT-9002',
         contactId: {
-          _id: 'person-1',
+          _id: '000000000000000000000003',
           first_name: 'Jane',
           last_name: 'Doe',
-          email: 'jane@example.com'
+          email: 'jane@example.com',
+          organization: null // already populated, so it is not fetched again
         }
       },
       lines: [],
@@ -78,10 +91,10 @@ describe('dataProviderEngine live record loading', () => {
     });
 
     const scope = await assembleRuntimeContext({
-      organizationId: 'org-1',
+      organizationId: '0000000000000000000000aa',
       moduleScope: 'quotes',
       runtimeContext: {
-        recordId: 'quote-2',
+        recordId: '000000000000000000000002',
         recordModuleKey: 'quotes',
         organization: { name: 'Acme Corp' }
       }
@@ -94,7 +107,7 @@ describe('dataProviderEngine live record loading', () => {
   it('loads people context by recordId and exposes People alias', async () => {
     RECORD_LOADERS.people = async () => ({
       record: {
-        _id: 'person-1',
+        _id: '000000000000000000000003',
         first_name: 'Jane',
         last_name: 'Roe',
         email: 'jane@example.com'
@@ -104,10 +117,10 @@ describe('dataProviderEngine live record loading', () => {
     });
 
     const scope = await assembleRuntimeContext({
-      organizationId: 'org-1',
+      organizationId: '0000000000000000000000aa',
       moduleScope: 'people',
       runtimeContext: {
-        recordId: 'person-1',
+        recordId: '000000000000000000000003',
         recordModuleKey: 'people',
         organization: { name: 'Acme Corp' }
       }
@@ -120,7 +133,7 @@ describe('dataProviderEngine live record loading', () => {
   it('resolves Organization merge tags from a contact related CRM organization', async () => {
     RECORD_LOADERS.people = async () => ({
       record: {
-        _id: 'person-1',
+        _id: '000000000000000000000003',
         first_name: 'Jane',
         last_name: 'Roe',
         organization: {
@@ -135,10 +148,10 @@ describe('dataProviderEngine live record loading', () => {
     });
 
     const scope = await assembleRuntimeContext({
-      organizationId: 'org-1',
+      organizationId: '0000000000000000000000aa',
       moduleScope: 'people',
       runtimeContext: {
-        recordId: 'person-1',
+        recordId: '000000000000000000000003',
         recordModuleKey: 'people',
         organization: { name: 'Tenant Workspace' }
       }
@@ -154,10 +167,10 @@ describe('dataProviderEngine live record loading', () => {
   it('falls back to contact organization for quote merge tags when organizationRefId is missing', async () => {
     RECORD_LOADERS.quotes = async () => ({
       record: {
-        _id: 'quote-3',
+        _id: '000000000000000000000004',
         quoteNumber: 'QT-9003',
         contactId: {
-          _id: 'person-2',
+          _id: '000000000000000000000005',
           first_name: 'Alex',
           organization: {
             _id: 'crm-org-2',
@@ -171,10 +184,10 @@ describe('dataProviderEngine live record loading', () => {
     });
 
     const scope = await assembleRuntimeContext({
-      organizationId: 'org-1',
+      organizationId: '0000000000000000000000aa',
       moduleScope: 'quotes',
       runtimeContext: {
-        recordId: 'quote-3',
+        recordId: '000000000000000000000004',
         recordModuleKey: 'quotes',
         organization: { name: 'Tenant Workspace' }
       }
@@ -187,7 +200,7 @@ describe('dataProviderEngine live record loading', () => {
 
   it('uses preview sample for people module when no record is selected', async () => {
     const scope = await assembleRuntimeContext({
-      organizationId: 'org-1',
+      organizationId: '0000000000000000000000aa',
       moduleScope: 'people',
       preview: true,
       runtimeContext: {
@@ -205,7 +218,7 @@ describe('dataProviderEngine live record loading', () => {
   it('loads invoice context by recordId and exposes Invoice alias', async () => {
     RECORD_LOADERS.invoices = async () => ({
       record: {
-        _id: 'inv-1',
+        _id: '00000000000000000000000f',
         invoiceNumber: 'INV-0042',
         amountDue: 880,
         dueDate: '2026-07-01'
@@ -217,11 +230,11 @@ describe('dataProviderEngine live record loading', () => {
     });
 
     const scope = await assembleRuntimeContext({
-      organizationId: 'org-1',
+      organizationId: '0000000000000000000000aa',
       userId: null,
       moduleScope: 'invoices',
       runtimeContext: {
-        recordId: 'inv-1',
+        recordId: '00000000000000000000000f',
         recordModuleKey: 'invoices',
         organization: { name: 'Contoso Ltd' }
       }
@@ -240,10 +253,10 @@ describe('dataProviderEngine live record loading', () => {
     });
 
     const scope = await assembleRuntimeContext({
-      organizationId: 'org-1',
+      organizationId: '0000000000000000000000aa',
       moduleScope: 'quotes',
       runtimeContext: {
-        recordId: 'quote-1',
+        recordId: '000000000000000000000001',
         recordModuleKey: 'quotes',
         record: { quoteNumber: 'QT-INLINE', grandTotal: 99 },
         organization: { name: 'Inline Org' }
@@ -257,7 +270,7 @@ describe('dataProviderEngine live record loading', () => {
 
   it('does not map tenant organization onto Organization for quotes without a customer org', async () => {
     const scope = await assembleRuntimeContext({
-      organizationId: 'org-1',
+      organizationId: '0000000000000000000000aa',
       moduleScope: 'quotes',
       runtimeContext: {
         recordModuleKey: 'quotes',
@@ -274,7 +287,7 @@ describe('dataProviderEngine live record loading', () => {
     const crmOrgId = new mongoose.Types.ObjectId();
     RECORD_LOADERS.quotes = async () => ({
       record: {
-        _id: 'quote-linked-org',
+        _id: '000000000000000000000006',
         quoteNumber: 'QT-9004',
         organizationRefId: crmOrgId
       },
@@ -301,10 +314,10 @@ describe('dataProviderEngine live record loading', () => {
     }));
 
     const scope = await assembleRuntimeContext({
-      organizationId: 'org-1',
+      organizationId: '0000000000000000000000aa',
       moduleScope: 'quotes',
       runtimeContext: {
-        recordId: 'quote-linked-org',
+        recordId: '000000000000000000000006',
         recordModuleKey: 'quotes',
         organization: { name: 'Arivu Systems', isTenant: true }
       }
@@ -319,10 +332,10 @@ describe('dataProviderEngine live record loading', () => {
   it('resolves customer org from deal accountId when organizationRefId is missing', async () => {
     RECORD_LOADERS.quotes = async () => ({
       record: {
-        _id: 'quote-deal-account',
+        _id: '000000000000000000000007',
         quoteNumber: 'QT-9005',
         dealId: {
-          _id: 'deal-1',
+          _id: '000000000000000000000008',
           accountId: {
             _id: 'crm-org-3',
             name: 'Deal Account Co',
@@ -335,10 +348,10 @@ describe('dataProviderEngine live record loading', () => {
     });
 
     const scope = await assembleRuntimeContext({
-      organizationId: 'org-1',
+      organizationId: '0000000000000000000000aa',
       moduleScope: 'quotes',
       runtimeContext: {
-        recordId: 'quote-deal-account',
+        recordId: '000000000000000000000007',
         recordModuleKey: 'quotes',
         organization: { name: 'Tenant Workspace' }
       }
@@ -408,7 +421,7 @@ describe('dataProviderEngine live catalog enrichment', () => {
     const originalQuoteLoader = RECORD_LOADERS.quotes;
     RECORD_LOADERS.quotes = async () => ({
       record: {
-        _id: 'quote-1',
+        _id: '000000000000000000000001',
         quoteNumber: 'QT-9001',
         grandTotal: 1500,
         currency: 'USD'
@@ -429,7 +442,7 @@ describe('dataProviderEngine live catalog enrichment', () => {
       userId: null,
       moduleScope: 'quotes',
       runtimeContext: {
-        recordId: 'quote-1',
+        recordId: '000000000000000000000001',
         recordModuleKey: 'quotes',
         organization: { name: 'Acme Corp' }
       }

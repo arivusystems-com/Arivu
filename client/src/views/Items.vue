@@ -255,9 +255,7 @@ const formatCurrency = (amount) => {
   return (
     formatCurrencyValue(amount, {
       currencyCode: resolveOrgCurrencyCode(authStore.organization),
-      orgCurrency: authStore.organization,
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
+      orgCurrency: authStore.organization
     }) || '—'
   );
 };

@@ -149,7 +149,7 @@ export function useReportBuilder(reportId?: string | null) {
     name: '',
     apiName: '',
     description: '',
-    primaryModule: 'deals',
+    primaryModule: '',
     type: 'tabular',
     folderId: '',
     tags: [] as string[],
@@ -180,9 +180,7 @@ export function useReportBuilder(reportId?: string | null) {
   });
 
   const groupByField = ref('stage');
-  const metrics = ref<ReportBuilderMetric[]>([
-    { fn: 'count', field: '_id', label: 'count' },
-  ]);
+  const metrics = ref<ReportBuilderMetric[]>([]);
   const selectedFields = ref<string[]>([]);
   const relatedModules = ref<string[]>([]);
   const rowGroups = ref<string[]>([]);
@@ -339,6 +337,10 @@ export function useReportBuilder(reportId?: string | null) {
     );
     return heuristic.length ? heuristic : moduleFields.value.filter((key) => key !== '_id');
   });
+
+  const fieldLabelByKey = computed(
+    () => new Map(moduleFieldOptions.value.map((field) => [field.key, field.label])),
+  );
 
   const numericFieldOptions = computed(() => {
     const labelByKey = Object.fromEntries(
@@ -551,6 +553,7 @@ export function useReportBuilder(reportId?: string | null) {
       payload.selectedFields = selectedFields.value.map((field) => ({
         field,
         role: 'dimension',
+        label: fieldLabelByKey.value.get(field) || field,
       }));
     } else {
       payload.rowGroups = rowGroups.value.map((field) => ({ field }));
@@ -565,6 +568,7 @@ export function useReportBuilder(reportId?: string | null) {
         payload.selectedFields = selectedFields.value.map((field) => ({
           field,
           role: 'dimension',
+          label: fieldLabelByKey.value.get(field) || field,
         }));
       }
     }
@@ -1224,14 +1228,6 @@ function onFilterStateChange(nextState: ReportFilterState | null) {
         }
       }
       isHydratingReport.value = false;
-    } else {
-      const firstReportable =
-        catalogModules.value.find((mod) => mod.reportable !== false) ||
-        catalogModules.value[0];
-      if (firstReportable) {
-        form.primaryModule = firstReportable.moduleKey || 'deals';
-      }
-      applyModuleDefaults();
     }
 
     autoPreview.value = true;

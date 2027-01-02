@@ -32,7 +32,7 @@ describe('headlessContentShaper', () => {
     assert.equal(summary.presentation, undefined);
   });
 
-  it('shapes detail payloads with blocks and without hosted presentation fields', async () => {
+  it('shapes detail payloads with blocks and with default presentation settings', async () => {
     const blocks = {
       type: 'doc',
       content: [
@@ -70,7 +70,7 @@ describe('headlessContentShaper', () => {
     assert.equal(detail.coverImage, null);
     assert.equal(detail.bodyHtml, undefined);
     assert.equal(detail.appearance, undefined);
-    assert.equal(detail.presentation, undefined);
+    assert.equal(detail.presentation.coverPosition, 'below-title');
   });
 
   it('preserves src urls in blocks without asset lookup', async () => {

@@ -9,6 +9,7 @@ const crypto = require('crypto');
 const UserCalendarConnection = require('../models/UserCalendarConnection');
 const Event = require('../models/Event');
 const { getGoogleCalendarClient } = require('./userCalendarOAuthService');
+const { isRescheduled, resetResponses, applyCalendarResponses } = require('./eventRsvpService');
 
 const FULL_SYNC_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
 const WATCH_TTL_MS = 6 * 24 * 60 * 60 * 1000; // ~6 days (Google max is 7)
@@ -266,6 +267,8 @@ async function applyUpsertGoogleEvent({ connection, gEvent }) {
       event.cancellationReason = null;
     }
 
+    if (isRescheduled(event, { startDateTime: start, endDateTime: end })) resetResponses(event);
+    applyCalendarResponses(event, gEvent.attendees);
     event.eventName = eventName;
     event.startDateTime = start;
     event.endDateTime = end;

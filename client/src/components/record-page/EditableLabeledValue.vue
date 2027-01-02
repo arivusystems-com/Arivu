@@ -115,7 +115,8 @@
           </Transition>
           </div>
         </Listbox>
-        <p v-if="saveHttpError" class="text-xs text-red-600 dark:text-red-400 leading-snug w-full min-w-0 break-words pl-0.5">{{ saveHttpError }}</p>
+        <!-- mt-2.5 clears the control's -my-1 overhang plus its error ring -->
+        <p v-if="saveHttpError" class="mt-2.5 text-xs text-red-600 dark:text-red-400 leading-snug w-full min-w-0 break-words pl-0.5">{{ saveHttpError }}</p>
       </div>
       <!-- Row: multi-select picklist — chip display + dropdown -->
       <div
@@ -155,8 +156,8 @@
           @blur="handlePhoneRowBlur"
           @escape="handlePhoneRowCancel"
         />
-        <p v-if="phoneError" class="mt-1 text-xs text-red-600 dark:text-red-400 leading-snug w-full min-w-0 break-words pl-0.5">{{ phoneError }}</p>
-        <p v-else-if="saveHttpError" class="mt-1 text-xs text-red-600 dark:text-red-400 leading-snug w-full min-w-0 break-words pl-0.5">{{ saveHttpError }}</p>
+        <p v-if="phoneError" class="mt-2.5 text-xs text-red-600 dark:text-red-400 leading-snug w-full min-w-0 break-words pl-0.5">{{ phoneError }}</p>
+        <p v-else-if="saveHttpError" class="mt-2.5 text-xs text-red-600 dark:text-red-400 leading-snug w-full min-w-0 break-words pl-0.5">{{ saveHttpError }}</p>
       </div>
       <!-- Select/User/Entity read-only: tag or dash -->
       <div
@@ -799,7 +800,7 @@ import { useI18n } from 'vue-i18n';
 import { Listbox, ListboxButton, ListboxOptions, ListboxOption } from '@headlessui/vue';
 import HeadlessSelect from '@/components/ui/HeadlessSelect.vue';
 
-const { t } = useI18n();
+const { t, te } = useI18n();
 import {
   CheckIcon,
   ChevronUpDownIcon,
@@ -820,7 +821,8 @@ import PeopleFirstNameWithSalutationField from '@/components/people/PeopleFirstN
 import DatePicker from '@/components/common/DatePicker.vue';
 import DateTimePicker from '@/components/common/DateTimePicker.vue';
 import { sanitizeInternationalPhone, validatePhoneValue } from '@/utils/phoneInput';
-import { getApiErrorMessage } from '@/utils/httpErrors';
+import { getApiErrorMessage, getRequiredFieldKeys } from '@/utils/httpErrors';
+import { resolveFieldLabel } from '@/utils/fieldLabelResolver';
 
 import {
   FORM_FIELD_CONTROL_CLASS,
@@ -1030,6 +1032,20 @@ const phoneError = ref(null);
 /** Server / validation error after commitSave fails */
 const saveHttpError = ref(null);
 
+/** Required-field errors read as "<label> is required."; other errors pass through unchanged. */
+function getFieldSaveErrorMessage(err) {
+  const message = getApiErrorMessage(err);
+  const keys = getRequiredFieldKeys(message);
+  if (!keys.length) return message;
+  return keys
+    .map((key) => t('records.editableFieldRequired', {
+      field: key === props.fieldKey && props.label
+        ? props.label
+        : resolveFieldLabel(props.moduleKey, { key }, t, te)
+    }))
+    .join(' ');
+}
+
 /** Right-pane Details tab — DynamicFormField / quick create drawer control classes. */
 const compactDrawerControlClass = computed(() => {
   const hasErr = Boolean(saveHttpError.value || (props.type === 'phone' && phoneError.value));
@@ -1205,7 +1221,7 @@ async function commitPeopleFirstNameSave() {
         isEditing.value = false;
       }
     } catch (e) {
-      saveHttpError.value = getApiErrorMessage(e);
+      saveHttpError.value = getFieldSaveErrorMessage(e);
       if (!isPeopleFirstNameInlineEditor.value) {
         await nextTick();
         inputRef.value?.focus?.({ preventScroll: true });
@@ -1467,7 +1483,7 @@ const handleMultiSelectChange = async (value) => {
       emit('update:value', next);
       emit('save', next);
     } catch (e) {
-      saveHttpError.value = getApiErrorMessage(e);
+      saveHttpError.value = getFieldSaveErrorMessage(e);
     }
     return;
   }
@@ -1596,7 +1612,7 @@ const handleSelectChange = async (value) => {
       emit('update:value', value);
       emit('save', value);
     } catch (e) {
-      saveHttpError.value = getApiErrorMessage(e);
+      saveHttpError.value = getFieldSaveErrorMessage(e);
     }
     return;
   }
@@ -1665,7 +1681,7 @@ async function savePhoneValue() {
       emit('save', valueToSave);
       return true;
     } catch (e) {
-      saveHttpError.value = getApiErrorMessage(e);
+      saveHttpError.value = getFieldSaveErrorMessage(e);
       return false;
     }
   }
@@ -1721,7 +1737,7 @@ const handleBlur = async () => {
         emit('save', valueToSave);
         isEditing.value = false;
       } catch (e) {
-        saveHttpError.value = getApiErrorMessage(e);
+        saveHttpError.value = getFieldSaveErrorMessage(e);
         // Keep localValue as typed — do not reset from props or the invalid input disappears
         await nextTick();
         if (inputRef.value) inputRef.value.focus?.({ preventScroll: true });

@@ -2432,7 +2432,7 @@
     "description": "Schedule minute input label"
   },
   "settingsScheduleRunnerHint": {
-    "message": "Scheduled runs require the process schedule runner to be enabled on the server.",
+    "message": "Выполняется в запланированное время, пока процесс активен. Запуски, пропущенные из-за краткого сбоя, выполняются позже. Нажмите «Запустить сейчас», чтобы выполнить немедленно.",
     "description": "Schedule trigger server requirement warning"
   },
   "settingsWebhookUrlHeading": {
@@ -2620,7 +2620,7 @@
     "description": "Core trigger description"
   },
   "designerTriggerDescSchedule": {
-    "message": "Runs on a repeating schedule (hourly, daily, or weekly). Scheduled execution uses the process schedule runner when enabled.",
+    "message": "Выполняется ежечасно, ежедневно, еженедельно, ежемесячно, ежегодно или один раз в указанную дату.",
     "description": "Core trigger description"
   },
   "designerTriggerDescWebhook": {
@@ -2720,7 +2720,7 @@
     "description": "Process scope summary for hourly schedule"
   },
   "designerScopeScheduleWeekly": {
-    "message": "Runs weekly at {time}",
+    "message": "Выполняется еженедельно: {days} в {time}",
     "description": "Process scope summary for weekly schedule"
   },
   "designerScopeScheduleDaily": {
@@ -2864,7 +2864,7 @@
     "description": "Monthly schedule day label"
   },
   "setupDayOfMonthHint": {
-    "message": "Use 1–28 so every month has this day.",
+    "message": "Дни, которых нет в месяце, выполняются в его последний день.",
     "description": "Monthly schedule day hint"
   },
   "setupIncludeClosedRecords": {
@@ -2908,7 +2908,7 @@
     "description": "Schedule weekday option"
   },
   "designerScopeScheduleMonthly": {
-    "message": "Runs monthly on day {day} at {time}",
+    "message": "Выполняется ежемесячно, число: {days}, в {time}",
     "description": "Process scope summary for monthly schedule"
   },
   "setupPeriod": {
@@ -3778,5 +3778,32 @@
   "controlPlaneConfigure": {
     "message": "Configure",
     "description": "Control plane card call to action"
+  },
+  "designerScheduleYearly": {
+    "message": "Ежегодно"
+  },
+  "designerScheduleOnce": {
+    "message": "В определённую дату"
+  },
+  "setupYearlyDates": {
+    "message": "Даты"
+  },
+  "setupYearlyDatesHint": {
+    "message": "Выберите дату, чтобы добавить её. Учитываются только месяц и день; 29 февраля в другие годы выполняется 28 февраля."
+  },
+  "setupRunDate": {
+    "message": "Дата"
+  },
+  "setupRemoveDate": {
+    "message": "Удалить {date}"
+  },
+  "designerScopeScheduleYearly": {
+    "message": "Выполняется ежегодно: {dates} в {time}"
+  },
+  "designerScopeScheduleOnce": {
+    "message": "Выполняется один раз {date} в {time}"
+  },
+  "designerScopeScheduleOnceCompleted": {
+    "message": "Завершено: выполнено один раз {date} в {time}"
   }
 }

@@ -240,7 +240,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import TemplateHtmlPreviewPanel from '@/modules/template/components/TemplateHtmlPreviewPanel.vue';
@@ -291,7 +291,8 @@ const versions = ref([]);
 const validationResult = ref(null);
 const recordId = ref('');
 
-const templateId = computed(() => props.id || route.params.id);
+// Kept alive across tabs: pin the id, since route.params follows the active tab.
+const templateId = ref(props.id || String(route.params.id || ''));
 
 const canCreate = computed(() => authStore.can('templates', 'create'));
 const canEdit = computed(() => authStore.can('templates', 'edit'));
@@ -381,7 +382,7 @@ async function loadTemplate() {
     versions.value = await listVersions(templateId.value);
     validationResult.value = null;
     const tabId = activeTabId.value;
-    if (tabId && route.name === 'template-detail') {
+    if (tabId && route.name === 'template-detail' && route.params.id === templateId.value) {
       const tab = findTabById(tabId);
       if (tab?.path) {
         const name = String(template.value?.name || '').trim() || t('templates.detailTitle');
@@ -513,10 +514,6 @@ async function handlePreviewPdf() {
     renderBusy.value = false;
   }
 }
-
-watch(templateId, () => {
-  if (templateId.value) loadTemplate();
-});
 
 onMounted(() => {
   if (templateId.value) loadTemplate();

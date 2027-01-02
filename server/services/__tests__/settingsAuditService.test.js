@@ -1,5 +1,6 @@
 'use strict';
 
+const { describe, test, expect } = require('../../tests/helpers/jestStyle');
 const {
   redactSensitive,
   actionFromHttpMethod

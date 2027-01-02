@@ -192,8 +192,10 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { dismissCanvasInlineEditing } from '@/modules/template/editor/rteToolbar';
+import { flushTableSheetEdits } from '@/modules/template/editor/tableSheetEditor';
 import { useI18n } from 'vue-i18n';
 import { useBuilderUi } from '@/composables/useBuilderUi';
 import { useNotifications } from '@/composables/useNotifications';
@@ -263,7 +265,8 @@ const htmlEditorDirty = ref(false);
 const htmlSyncing = ref(false);
 const canvasContentRevision = ref(0);
 let lastAppliedHtmlSource = '';
-const templateId = computed(() => String(route.params.id || ''));
+// Kept alive across tabs: pin the id, since route.params follows the active tab.
+const templateId = ref(String(route.params.id || ''));
 
 /** Prefer route id; fall back to loaded meta only when route is empty (tab/route races). */
 function resolveRenderTemplateId() {
@@ -887,6 +890,25 @@ onMounted(async () => {
   }
 });
 
+/** The canvas reloads on tab return, so text still being typed must be in the model first. */
+function commitOpenTextEdits() {
+  if (!editor.value) return;
+  flushTableSheetEdits(editor.value);
+  dismissCanvasInlineEditing(editor.value);
+}
+
+// Kept alive across tabs: only the visible builder may handle shortcuts.
+onActivated(() => {
+  window.addEventListener('keydown', onBuilderKeydown);
+  // An autosave while hidden can reopen the last text block for editing.
+  commitOpenTextEdits();
+});
+
+onDeactivated(() => {
+  window.removeEventListener('keydown', onBuilderKeydown);
+  commitOpenTextEdits();
+});
+
 onBeforeUnmount(() => {
   setLogoHydrationHandler(null);
   setAutosaveBlockedChecker(null);
@@ -929,22 +951,11 @@ watch(
   }
 );
 
-watch(templateId, async (id, prevId) => {
-  projectLoadedFor.value = '';
-  importSnapshot.value = null;
-  if (!id || id === prevId) return;
-  try {
-    await loadTemplate();
-  } catch (error) {
-    notifications.error(error?.message || t('templates.loadFailed'));
-  }
-});
-
 watch(
   () => [activeTabId.value, route.name, templateName.value],
   () => {
     const tabId = activeTabId.value;
-    if (!tabId || route.name !== 'template-builder') return;
+    if (!tabId || route.name !== 'template-builder' || route.params.id !== templateId.value) return;
     const tab = findTabById(tabId);
     if (!tab?.path || !String(tab.path).includes('/builder')) return;
     const name = String(templateName.value || '').trim() || t('templates.detailTitle');

@@ -8,7 +8,6 @@ const {
   listReportExecutions,
   getExecution,
 } = require('../controllers/analyticsReportController');
-const { getWidgetTemplates } = require('../controllers/analyticsWidgetController');
 const { getDashboardTemplates } = require('../controllers/analyticsDashboardController');
 const {
   getAnalyticsHome,
@@ -92,12 +91,6 @@ router.get(
   '/catalog',
   checkAnalyticsPermission(ANALYTICS_MODULE_KEYS.REPORTS, 'read'),
   getAnalyticsCatalog
-);
-
-router.get(
-  '/catalog/widget-templates',
-  checkAnalyticsPermission(ANALYTICS_MODULE_KEYS.WIDGETS, 'read'),
-  getWidgetTemplates
 );
 
 router.get(

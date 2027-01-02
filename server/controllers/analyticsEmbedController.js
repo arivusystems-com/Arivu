@@ -1,14 +1,10 @@
 const AnalyticsDashboard = require('../models/AnalyticsDashboard');
-const AnalyticsWidget = require('../models/AnalyticsWidget');
-const AnalyticsReport = require('../models/AnalyticsReport');
-const { runAnalyticsReportWithLogging } = require('../services/analytics/analyticsExecutionService');
-const { buildOrgPermissionContext } = require('../services/runtimePermissionResolver');
+const { computeTileData, buildDateRangeRuntimeFilters } = require('./analyticsReportViewController');
 const {
   listEmbedTokensForDashboard,
   createEmbedToken,
   revokeEmbedToken,
 } = require('../services/analytics/analyticsEmbedTokenService');
-const { evaluateAlertsForWidgetExecution } = require('../services/analytics/analyticsAlertEvaluator');
 
 function handleError(res, error, fallbackMessage) {
   console.error(fallbackMessage, error);
@@ -18,40 +14,6 @@ function handleError(res, error, fallbackMessage) {
     message: error.message || fallbackMessage,
     code: error.code,
   });
-}
-
-function buildExecutionContext(req, body = {}) {
-  return {
-    user: req.user,
-    organizationId: req.user.organizationId,
-    orgContext: req.organization ? buildOrgPermissionContext(req.organization) : undefined,
-    runtimeFilters: body.runtimeFilters || null,
-    preview: false,
-  };
-}
-
-async function resolveBoundReport(widget, organizationId) {
-  let report = await AnalyticsReport.findOne({
-    _id: widget.reportId,
-    organizationId,
-    status: 'published',
-  }).lean();
-  return report;
-}
-
-function normalizeLayout(layout) {
-  if (!Array.isArray(layout)) return [];
-  return layout.filter((item) => item && item.widgetId && item.instanceId);
-}
-
-function buildDateRangeRuntimeFilters(dateRange) {
-  if (!dateRange || typeof dateRange !== 'object') return null;
-  const field = String(dateRange.field || 'createdAt');
-  const children = [];
-  if (dateRange.from) children.push({ field, operator: 'gte', value: dateRange.from });
-  if (dateRange.to) children.push({ field, operator: 'lte', value: dateRange.to });
-  if (!children.length) return null;
-  return { logic: 'AND', children };
 }
 
 async function executeEmbedDashboard(req, res) {
@@ -67,51 +29,13 @@ async function executeEmbedDashboard(req, res) {
       return res.status(404).json({ success: false, message: 'Dashboard not found or not published' });
     }
 
-    const body = req.body || {};
-    const layout = normalizeLayout(dashboard.layout);
-    const dashboardFilters = buildDateRangeRuntimeFilters(body.variables?.dateRange);
-    const context = buildExecutionContext(req, body);
-
-    const widgetsById = new Map(
-      (
-        await AnalyticsWidget.find({
-          _id: { $in: layout.map((i) => i.widgetId) },
-          organizationId: req.user.organizationId,
-          status: 'published',
-        }).lean()
-      ).map((w) => [String(w._id), w])
+    const dateFilter = buildDateRangeRuntimeFilters(req.body?.variables?.dateRange);
+    const filters = [dashboard.globalFilters, dateFilter].filter(Boolean);
+    const tiles = await computeTileData(
+      req,
+      dashboard,
+      filters.length > 1 ? { logic: 'AND', children: filters } : filters[0] || null
     );
-
-    const widgets = [];
-    for (const item of layout) {
-      const widget = widgetsById.get(String(item.widgetId));
-      if (!widget) continue;
-      const report = await resolveBoundReport(widget, req.user.organizationId);
-      if (!report) continue;
-
-      const { result } = await runAnalyticsReportWithLogging(report, {
-        ...context,
-        runtimeFilters: dashboardFilters,
-      });
-
-      evaluateAlertsForWidgetExecution({
-        organizationId: req.user.organizationId,
-        widget,
-        result,
-      }).catch(() => {});
-
-      widgets.push({
-        instanceId: item.instanceId,
-        widgetId: widget._id,
-        chartType: widget.chartType,
-        columnMapping: widget.columnMapping,
-        thresholds: widget.thresholds,
-        kpiValueField: widget.kpiValueField,
-        kpiLabel: widget.kpiLabel,
-        name: widget.name,
-        result,
-      });
-    }
 
     return res.json({
       success: true,
@@ -119,11 +43,11 @@ async function executeEmbedDashboard(req, res) {
         dashboard: {
           _id: dashboard._id,
           name: dashboard.name,
-          layout,
+          tiles: dashboard.tiles || [],
           variables: dashboard.variables,
           allowViewerDateChange: dashboard.allowViewerDateChange,
         },
-        widgets,
+        tiles,
       },
     });
   } catch (error) {
@@ -139,7 +63,7 @@ async function getEmbedDashboardMeta(req, res) {
       organizationId: req.user.organizationId,
       status: 'published',
     })
-      .select('name layout variables allowViewerDateChange category appKey')
+      .select('name tiles variables allowViewerDateChange category appKey')
       .lean();
 
     if (!dashboard) {

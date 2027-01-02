@@ -101,3 +101,71 @@ test('applyListFilterQueryParam: createdBy via filterQuery AST', () => {
     $and: [{ createdBy: userId }],
   });
 });
+
+test('date params never replace tenant or soft-delete scope', () => {
+  const scope = { organizationId: 'org1', deletedAt: null };
+  for (const [suffix, extra] of [['Op', 'notEmpty'], ['Op', 'empty'], ['Preset', 'today']]) {
+    const query = applyListFilterQueryParam(
+      scope,
+      { [`organizationId${suffix}`]: extra, [`deletedAt${suffix}`]: extra },
+      'tasks',
+      { userId }
+    );
+    assert.equal(query.organizationId, 'org1');
+    assert.equal(query.deletedAt, null);
+    assert.ok(query.$and.length >= 2);
+  }
+});
+
+test('date params: plain fields keep their top-level condition and operators are ignored', () => {
+  const query = applyListFilterQueryParam(
+    { organizationId: 'org1' },
+    { dueDateOp: 'notEmpty', $orOp: 'notEmpty' },
+    'tasks'
+  );
+  assert.deepEqual(query, { organizationId: 'org1', dueDate: { $exists: true, $ne: null } });
+});
+
+test('identity params narrow an existing visibility scope instead of replacing it', () => {
+  const other = '507f1f77bcf86cd799439022';
+  const visible = { organizationId: 'org1', assignedTo: userId };
+  for (const [raw, clause] of [
+    [other, { assignedTo: other }],
+    ['unassigned', { $or: [{ assignedTo: null }, { assignedTo: { $exists: false } }] }],
+    ['assigned', { assignedTo: { $ne: null, $exists: true } }],
+  ]) {
+    const query = applyListFilterQueryParam(visible, { assignedTo: raw }, 'invoices', { userId });
+    assert.deepEqual(query, { ...visible, $and: [clause] });
+  }
+  assert.deepEqual(
+    applyListFilterQueryParam(visible, { assignedTo: 'me' }, 'invoices', { userId }),
+    visible
+  );
+  const scopedCreator = { createdBy: { $in: [userId] } };
+  assert.deepEqual(applyListFilterQueryParam(scopedCreator, { createdBy: other }, 'people', {}), {
+    ...scopedCreator,
+    $and: [{ createdBy: other }],
+  });
+});
+
+test('identity params: a raw token copied by the builder is still dropped', () => {
+  const query = applyListFilterQueryParam(
+    { organizationId: 'org1', assignedTo: 'unassigned' },
+    { assignedTo: 'unassigned' },
+    'deals',
+    { userId }
+  );
+  assert.equal('assignedTo' in query, false);
+});
+
+test('deals list: request assignedTo cannot widen the ownership filter', async () => {
+  const { buildDealsListQuery } = require('../listQueryBuilders/dealsListQuery');
+  const query = await buildDealsListQuery({
+    user: { _id: userId, organizationId: 'org1' },
+    filterByUser: userId,
+    sharingOwnerField: 'assignedTo',
+    query: { assignedTo: '507f1f77bcf86cd799439022' },
+  });
+  assert.deepEqual(query.$and, [{ assignedTo: userId }]);
+  assert.equal(query.assignedTo, '507f1f77bcf86cd799439022');
+});

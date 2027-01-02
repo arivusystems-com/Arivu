@@ -105,6 +105,8 @@ const detectAppFromRoute = (path) => {
     '/documents',
     '/templates',
     '/analytics',
+    '/reports',
+    '/dashboards',
     '/imports',
   ];
   if (corePrefixes.some((prefix) => normalizedPath === prefix || normalizedPath.startsWith(prefix + '/'))) {

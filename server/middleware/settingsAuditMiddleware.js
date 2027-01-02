@@ -105,6 +105,7 @@ function resolveSettingsApiSurface(path) {
  * @param {string} [options.surface]
  * @param {(req: import('express').Request) => string} [options.surfaceResolver]
  * @param {string} [options.entityType]
+ * @param {(req: import('express').Request) => boolean} [options.skip]
  * @returns {import('express').RequestHandler}
  */
 function createSettingsAuditMiddleware(options = {}) {
@@ -118,7 +119,7 @@ function createSettingsAuditMiddleware(options = {}) {
     }
 
     const path = req.originalUrl || req.path || '';
-    if (shouldSkipPath(path)) {
+    if (shouldSkipPath(path) || options.skip?.(req)) {
       return next();
     }
 

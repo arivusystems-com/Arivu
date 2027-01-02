@@ -1,42 +1,35 @@
 const AnalyticsAlert = require('../../models/AnalyticsAlert');
-const AnalyticsWidget = require('../../models/AnalyticsWidget');
+const AnalyticsReportView = require('../../models/AnalyticsReportView');
+const AnalyticsReport = require('../../models/AnalyticsReport');
 const User = require('../../models/User');
 const { runAnalyticsReportWithLogging } = require('./analyticsExecutionService');
 const { materializeRuntimePermissionsOnUser } = require('../runtimePermissionResolver');
 const { runWithOrganizationTenantContext } = require('../../utils/runWithOrganizationTenant');
-const { evaluateAlertsForWidgetExecution } = require('./analyticsAlertEvaluator');
+const { evaluateAlertsForView } = require('./analyticsAlertEvaluator');
 const { acquireSchedulerLock } = require('../../lib/schedulerLock');
 
 const ALERT_SCHEDULER_INTERVAL_MS = 15 * 60 * 1000;
 let schedulerTimer = null;
 
-async function resolveWidgetReport(widget, organizationId) {
-  const AnalyticsReport = require('../../models/AnalyticsReport');
-  const query = {
-    _id: widget.reportId,
-    organizationId,
-    status: 'published',
-  };
-  if (widget.reportVersion) query.version = widget.reportVersion;
-  return AnalyticsReport.findOne(query).lean();
-}
-
 async function evaluateAlertForSchedule(alert) {
   return runWithOrganizationTenantContext(alert.organizationId, async () => {
-    const widget = await AnalyticsWidget.findOne({
-      _id: alert.widgetId,
+    const view = await AnalyticsReportView.findOne({
+      _id: alert.viewId,
+      organizationId: alert.organizationId,
+      deletedAt: null,
+    }).lean();
+    if (!view) return;
+
+    const report = await AnalyticsReport.findOne({
+      _id: view.reportId,
       organizationId: alert.organizationId,
       status: 'published',
     }).lean();
+    if (!report) return;
 
-    if (!widget) return;
-
-    const user = await User.findById(alert.ownerId || widget.ownerId);
+    const user = await User.findById(alert.ownerId);
     if (!user) return;
     await materializeRuntimePermissionsOnUser(user);
-
-    const report = await resolveWidgetReport(widget, alert.organizationId);
-    if (!report) return;
 
     const { result } = await runAnalyticsReportWithLogging(report, {
       organizationId: alert.organizationId,
@@ -44,11 +37,7 @@ async function evaluateAlertForSchedule(alert) {
       preview: false,
     });
 
-    await evaluateAlertsForWidgetExecution({
-      organizationId: alert.organizationId,
-      widget,
-      result,
-    });
+    await evaluateAlertsForView({ organizationId: alert.organizationId, view, result });
   });
 }
 
@@ -57,7 +46,7 @@ async function runScheduledAlertEvaluation() {
   if (!acquired) return;
 
   const alerts = await AnalyticsAlert.find({ status: 'active' })
-    .select('_id organizationId widgetId ownerId')
+    .select('_id organizationId viewId ownerId')
     .limit(200)
     .lean();
 

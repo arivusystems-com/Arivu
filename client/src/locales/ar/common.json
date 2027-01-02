@@ -2377,7 +2377,7 @@
     "description": "Module list empty state description"
   },
   "listEmptyNoMatchFilters": {
-    "message": "No {module} match your filters",
+    "message": "لا توجد نتائج مطابقة",
     "description": "List empty title when filters are active"
   },
   "listEmptyNoMatchSearchAndFilters": {
@@ -2389,7 +2389,7 @@
     "description": "List empty message when search is active"
   },
   "listEmptyNoMatchFiltersOnly": {
-    "message": "No {module} match your filters. Try adjusting or clearing them to see more results.",
+    "message": "لا توجد نتائج تطابق عوامل التصفية. حاول تعديلها أو مسحها لعرض المزيد.",
     "description": "List empty message when only filters are active"
   },
   "listClearSearchAndFilters": {
